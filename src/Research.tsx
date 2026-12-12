@@ -1,0 +1,524 @@
+import { useState, useEffect } from 'react'
+import { Search, ArrowUpRight, ArrowRight, ChevronRight, Plus } from 'lucide-react'
+import {
+  type Problem,
+  type Run,
+  type State,
+  type CatalogItem,
+  type Attempt,
+  policies,
+  strategy,
+  summary,
+} from '../shared.ts'
+import { api, Export, Modal, Statement, Select, Status, elapsed } from './common.tsx'
+import { Runs } from './Overview.tsx'
+
+export function Problems({
+  problems,
+  create,
+}: {
+  problems: Problem[]
+  create: (id: string) => void
+}) {
+  const [source, setSource] = useState('suite'),
+    [q, search] = useState(''),
+    [items, setItems] = useState<CatalogItem[]>([]),
+    [error, err] = useState(''),
+    [busy, loading] = useState(false)
+  const [target, view] = useState<Problem | CatalogItem>(),
+    [reload, retry] = useState(0)
+  const remote = source === 'lts'
+  useEffect(() => {
+    if (!remote) return
+    let current = true
+    loading(true)
+    err('')
+    const timer = setTimeout(
+      () =>
+        api<{ items: CatalogItem[] }>('catalog?q=' + encodeURIComponent(q))
+          .then((d) => {
+            if (current) setItems(d.items)
+          })
+          .catch((e) => {
+            if (current) err(e.message)
+          })
+          .finally(() => {
+            if (current) loading(false)
+          }),
+      300,
+    )
+    return () => {
+      clearTimeout(timer)
+      current = false
+    }
+  }, [q, remote, reload])
+  const list = remote
+    ? items
+    : problems.filter((p) =>
+        [p.id, p.source, p.name, p.field].join(' ').toLowerCase().includes(q.toLowerCase()),
+      )
+  async function detail(p: Problem | CatalogItem) {
+    if ('goal' in p) {
+      view(p)
+      return
+    }
+    loading(true)
+    try {
+      view(await api<CatalogItem>('catalog?id=' + encodeURIComponent(p.id)))
+    } catch (e) {
+      err((e as Error).message)
+    } finally {
+      loading(false)
+    }
+  }
+  return (
+    <>
+      <div className="toolbar">
+        <Select
+          label="Problem source"
+          value={source}
+          options={{ suite: 'Local Lean suite', lts: 'Left to Solve' }}
+          onChange={(v) => {
+            setSource(v)
+            search('')
+            err('')
+            loading(false)
+          }}
+        />
+        <label className="search">
+          <Search />
+          <input
+            aria-label="Search problems"
+            placeholder="Search problems"
+            value={q}
+            onChange={(e) => search(e.target.value)}
+          />
+        </label>
+      </div>
+      {remote && (
+        <p className="soft">
+          Live catalogue · Browse open problems and export research packets. Only reviewed local
+          targets run here.
+        </p>
+      )}
+      <section className="panel list">
+        {busy ? (
+          <p>Loading catalogue…</p>
+        ) : error ? (
+          <p>
+            {error}{' '}
+            <button className="link" onClick={() => retry(reload + 1)}>
+              Retry
+            </button>
+          </p>
+        ) : list.length ? (
+          list.map((p) => (
+            <button key={p.id} onClick={() => detail(p)}>
+              <div>
+                <b>{'goal' in p ? p.name : p.title}</b>
+                <span>
+                  {p.id} · {'goal' in p ? p.field : p.fields.join(', ')}
+                  {'scope' in p && p.scope ? ' · Left to Solve subproblem' : ''}
+                </span>
+              </div>
+              <ChevronRight className="end" />
+            </button>
+          ))
+        ) : (
+          <p>No problems found.</p>
+        )}
+      </section>
+      {target && (
+        <Modal
+          title={'goal' in target ? 'Local theorem' : 'Left to Solve'}
+          close={() => view(undefined)}
+        >
+          {'goal' in target ? (
+            <>
+              <Statement p={target} />
+              <button
+                className="primary"
+                onClick={() => {
+                  view(undefined)
+                  create(target.id)
+                }}
+              >
+                <Plus />
+                New run
+              </button>
+            </>
+          ) : (
+            <>
+              <h3>{target.title}</h3>
+              <p>{target.statement?.replaceAll('**', '') || target.id}</p>
+              {target.lean ? (
+                <pre>{target.lean}</pre>
+              ) : (
+                <p>There is no Lean declaration in this record.</p>
+              )}
+              <p className="soft">
+                {target.source} · Read-only. Export includes the source link and any pinned
+                declaration available.
+              </p>
+              {problems
+                .filter((p) => p.source === target.id)
+                .map((p) => (
+                  <button key={p.id} className="outline" onClick={() => view(p)}>
+                    Local target · {p.name}
+                    <ArrowRight />
+                  </button>
+                ))}
+              <div className="actions">
+                <a
+                  className="outline"
+                  href={'https://lefttosolve.com/p/' + encodeURIComponent(target.id)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  View original <ArrowUpRight />
+                </a>
+                <Export
+                  label="Research packet"
+                  name={target.id + '.json'}
+                  data={{
+                    ...target,
+                    url: 'https://lefttosolve.com/p/' + encodeURIComponent(target.id),
+                  }}
+                />
+              </div>
+            </>
+          )}
+        </Modal>
+      )}
+    </>
+  )
+}
+
+export function Experiments({
+  runs,
+  demo,
+  library,
+  open,
+}: {
+  runs: Run[]
+  demo: boolean
+  library: boolean
+  open: (r: Run) => void
+}) {
+  const [q, search] = useState(''),
+    [filter, set] = useState('all')
+  const list = runs.filter(
+    (r) =>
+      (!library || r.status === 'Verified') &&
+      (filter === 'all' || r.policy === filter) &&
+      (r.problem + ' ' + r.target.name).toLowerCase().includes(q.toLowerCase()),
+  )
+  return (
+    <>
+      {!library && !demo && (
+        <section className="panel tableScroll">
+          <table>
+            <thead>
+              <tr>
+                {['Policy', 'Solved', 'Attempts', 'Duplicates', 'Shared uses', 'Tokens'].map(
+                  (h) => (
+                    <th key={h}>{h}</th>
+                  ),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(policies).map(([key, title]) => {
+                const s = summary(
+                  runs.filter(
+                    (r) => r.policy === key && ['Verified', 'Exhausted'].includes(r.status),
+                  ),
+                )
+                return (
+                  <tr key={key}>
+                    <td>{title}</td>
+                    <td>
+                      {s.verified} / {s.completed}
+                    </td>
+                    <td>{s.attempts}</td>
+                    <td>{s.duplicates}</td>
+                    <td>{s.reused}</td>
+                    <td>
+                      {s.tokens}
+                      {s.missingUsage ? '+' : ''}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </section>
+      )}
+      {!demo && !library && (
+        <div className="soft">
+          Completed runs in this session. Shared uses count attempts supplied with a lemma from
+          another branch. Compare matching budgets and engines in the export.
+        </div>
+      )}
+      <div className="toolbar">
+        <label className="search">
+          <Search />
+          <input
+            aria-label="Search runs"
+            value={q}
+            onChange={(e) => search(e.target.value)}
+            placeholder="Search by problem"
+          />
+        </label>
+        <Select
+          label="Policy"
+          value={filter}
+          onChange={set}
+          options={{ all: 'All policies', ...policies }}
+        />
+        {!demo && list.length > 0 && <Export data={list} name="proofswarm.json" />}
+      </div>
+      <Runs runs={list} demo={demo} open={open} />
+    </>
+  )
+}
+
+type NewProps = {
+  state: State
+  initial: string
+  launch: (data: object) => Promise<void>
+  close: () => void
+}
+export function NewRun({ state, initial, launch, close }: NewProps) {
+  const [policy, setPolicy] = useState('adaptive'),
+    [problem, setProblem] = useState(initial || state.problems[0].id),
+    [engine, setEngine] = useState('local')
+  const [agents, count] = useState(3),
+    [budget, change] = useState(9),
+    [minutes, limit] = useState(10),
+    [sending, send] = useState(false),
+    [error, err] = useState('')
+  const target = state.problems.find((p) => p.id === problem)!
+  const blocked = sending || !state.lean || state.busy || (engine === 'codex' && !state.codex)
+  return (
+    <Modal title="New run" close={close}>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault()
+          send(true)
+          try {
+            await launch({
+              problem,
+              engine,
+              policy: policy === 'paired' ? 'independent' : policy,
+              paired: policy === 'paired',
+              agents,
+              budget,
+              minutes,
+            })
+          } catch (e) {
+            err((e as Error).message)
+            send(false)
+          }
+        }}
+      >
+        <label>
+          Research target
+          <Select
+            label="Research target"
+            value={problem}
+            options={Object.fromEntries(state.problems.map((p) => [p.id, p.id + ' · ' + p.name]))}
+            onChange={setProblem}
+          />
+        </label>
+        {target.scope && (
+          <div className="soft">{target.scope} This does not settle the source problem.</div>
+        )}
+        <label>
+          Engine
+          <Select
+            label="Engine"
+            value={engine}
+            options={{ local: 'Local tactics · Lean 4', codex: 'Codex CLI · ChatGPT' }}
+            onChange={setEngine}
+          />
+        </label>
+        <label>
+          Search policy
+          <Select
+            label="Search policy"
+            value={policy}
+            options={{ ...policies, paired: 'Compare independent vs. adaptive' }}
+            onChange={setPolicy}
+          />
+        </label>
+        <div className="soft">
+          {
+            {
+              single: 'One worker with private memory.',
+              independent: 'Round-robin strategies with separate attempt histories.',
+              adaptive: 'Share verified lemmas and failures. Favor branches that prove a lemma.',
+              paired:
+                'Two sequential runs with the same limits per policy. Each starts with empty memory.',
+            }[policy]
+          }
+        </div>
+        <div className="fields">
+          <label>
+            Agents
+            <input
+              type="number"
+              min="1"
+              max="5"
+              required
+              disabled={policy === 'single'}
+              value={policy === 'single' ? 1 : agents || ''}
+              onChange={(e) => count(+e.target.value)}
+            />
+          </label>
+          <label>
+            Attempts
+            <input
+              type="number"
+              min="1"
+              max="30"
+              required
+              value={budget || ''}
+              onChange={(e) => change(+e.target.value)}
+            />
+          </label>
+          <label>
+            Minutes
+            <input
+              type="number"
+              min="1"
+              max="120"
+              required
+              value={minutes || ''}
+              onChange={(e) => limit(+e.target.value)}
+            />
+          </label>
+        </div>
+        {engine === 'codex' ? (
+          <div className="notice">
+            {state.codex
+              ? 'Uses your signed-in ChatGPT allowance. Up to ' +
+                budget * (policy === 'paired' ? 2 : 1) +
+                ' Codex calls. No token cap. Model · ' +
+                state.model
+              : 'Sign in using codex login, then refresh Settings.'}
+          </div>
+        ) : (
+          <div className="soft">Deterministic search. No model usage.</div>
+        )}
+        {state.busy && <p>Another run is active. Wait for it to finish or pause it.</p>}
+        {!state.lean && <p>Lean 4.19.0 is required. Check Settings.</p>}
+        {error && <p role="alert">{error}</p>}
+        <div className="actions end">
+          <button type="button" onClick={close}>
+            Cancel
+          </button>
+          <button disabled={blocked} className="primary">
+            {sending ? 'Starting…' : policy === 'paired' ? 'Start comparison' : 'Start run'}
+            <ArrowRight />
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+export type Selection = { r: Run; a?: Attempt; branch?: number }
+export function Detail({
+  item,
+  demo,
+  close,
+  action,
+  focus,
+}: {
+  item: Selection
+  demo: boolean
+  close: () => void
+  action: (r: Run, act: string) => void
+  focus: () => void
+}) {
+  const { r, a, branch } = item
+  const list = r.attempts.filter((m) => branch == null || m.branch === branch)
+  const proof = r.attempts.find((m) => m.stage === 'goal' && m.state === 'verified')
+  return (
+    <Modal title={branch == null ? r.problem : strategy(r, branch)} close={close} wide>
+      {demo ? (
+        <>
+          <div className="notice">
+            Demo session · Illustrative data only. No theorem or model result is claimed.
+          </div>
+          <h3>{r.target.name}</h3>
+          <p className="math">{r.target.goal}</p>
+          <p>
+            {a
+              ? strategy(r, a.branch) + ' · Attempt ' + a.index + ' · ' + a.state
+              : branch != null
+                ? list.length + ' example attempts'
+                : policies[r.policy] + ' · ' + r.agents + ' agents · ' + elapsed(r)}
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="actions">
+            <Status status={r.status} />
+            {policies[r.policy]} · {r.model} · {elapsed(r)}
+          </div>
+          <Statement p={r.target} />
+          <div className="soft">
+            {r.attempts.length} / {r.budget} attempts · {r.agents} agents · {r.minutes} min limit ·{' '}
+            {new Date(r.created).toLocaleString()}
+          </div>
+          {r.reason && <div className="notice">{r.reason}</div>}
+          <div className="actions">
+            <button className="outline" onClick={focus}>
+              View graph
+            </button>
+            {['Running', 'Paused'].includes(r.status) && (
+              <>
+                <button
+                  className="outline"
+                  disabled={r.status === 'Paused' && (!!r.since || r.attempts.length >= r.budget)}
+                  onClick={() => action(r, r.status === 'Paused' ? 'resume' : 'pause')}
+                >
+                  {r.status === 'Paused' ? 'Resume' : 'Pause'}
+                </button>
+                <button className="outline" onClick={() => action(r, 'stop')}>
+                  Stop
+                </button>
+              </>
+            )}
+            {proof && (
+              <Export name={r.problem + '.lean'} label="Save Lean proof" data={proof.code} />
+            )}
+            <Export name={r.problem + '.json'} data={r} />
+          </div>
+          <h3>Attempts</h3>
+          {list
+            .slice()
+            .reverse()
+            .map((m) => (
+              <details key={m.index} open={a?.index === m.index || (!a && m === proof)}>
+                <summary>
+                  #{m.index} · {strategy(r, m.branch)} · {m.stage} · {m.state}
+                </summary>
+                {m.sharedFrom != null && <p>Lemma from {strategy(r, m.sharedFrom)}</p>}
+                {m.notes && <p>{m.notes}</p>}
+                <pre>{m.code || m.tactic || 'Waiting for proposal'}</pre>
+                <pre>{m.log || 'Running…'}</pre>
+                {m.tokens != null && (
+                  <p>
+                    {m.tokens} tokens · {m.output} output · {m.cached} cached input
+                  </p>
+                )}
+              </details>
+            ))}
+        </>
+      )}
+    </Modal>
+  )
+}

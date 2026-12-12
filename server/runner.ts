@@ -1,0 +1,124 @@
+import { replay, witnessMenu } from './witness.ts'
+import { randomUUID } from 'node:crypto'
+import { duration, type Config, type Run, type Attempt } from '../shared.ts'
+import { problems } from './problems.ts'
+import { allocate, localAction, plan, source } from './search.ts'
+import { verify, codex, model } from './adapters.ts'
+
+export function createRun(c: Config, cohort?: string): Run {
+  const target = problems.find((p) => p.id === c.problem)
+  if (!target) throw Error('Unknown problem')
+  return {
+    ...c,
+    target,
+    agents: c.policy === 'single' ? 1 : c.agents,
+    id: randomUUID(),
+    model: c.engine === 'codex' ? model : 'Tactic portfolio v1',
+    status: 'Running',
+    created: Date.now(),
+    elapsed: 0,
+    attempts: [],
+    cohort,
+  }
+}
+export function finish(r: Run, status: Run['status'], reason?: string) {
+  r.elapsed = duration(r)
+  delete r.since
+  r.status = status
+  r.reason = reason
+}
+export function recover(r: Run, checkpoint: number) {
+  if (!r.since && r.status !== 'Running') return
+  for (const a of r.attempts.filter((a) => a.state === 'active')) {
+    a.state = 'error'
+    a.log = 'Worker interrupted'
+    a.ended = checkpoint
+  }
+  if (r.since) r.elapsed += Math.max(0, checkpoint - r.since)
+  delete r.since
+  if (r.status !== 'Stopped')
+    finish(
+      r,
+      r.attempts.some((a) => a.state === 'verified' && a.stage === 'goal') ? 'Verified' : 'Paused',
+      'Runner restarted. Reserved attempts still count.',
+    )
+}
+type Save = (r: Run) => void
+export async function drive(r: Run, save: Save, worker = verify, propose = codex) {
+  r.since = Date.now()
+  const remaining = () => r.minutes * 60000 - duration(r)
+  save(r)
+  while (r.status === 'Running') {
+    if (r.attempts.length >= r.budget || remaining() <= 0) {
+      finish(r, 'Exhausted', 'Run limit reached')
+      break
+    }
+    const finite = r.problem === replay.id && r.engine === 'local'
+    const space = finite
+      ? witnessMenu.length * (r.policy === 'independent' ? r.agents : 1)
+      : Infinity
+    const count = Math.min(r.agents, r.budget - r.attempts.length, space - r.attempts.length)
+    if (count <= 0) {
+      finish(r, 'Exhausted', 'Witness search space exhausted')
+      break
+    }
+    const slots = allocate(r, count)
+    const reserved = new Set<string>()
+    const batch = slots.map((branch, i) => {
+      const a: Attempt = {
+        index: r.attempts.length + i + 1,
+        branch,
+        ...plan(r, branch),
+        started: Date.now(),
+        state: 'active',
+      }
+      if (r.engine === 'local') {
+        a.tactic = localAction(r, a, reserved)
+        if (r.policy === 'adaptive') reserved.add(a.stage + a.tactic)
+      }
+      return a
+    })
+    // Reserve the entire batch before spending any allowance.
+    r.attempts.push(...batch)
+    save(r)
+    const snapshot = structuredClone(r)
+    await Promise.all(
+      batch.map(async (a) => {
+        try {
+          if (r.engine === 'codex')
+            Object.assign(a, await propose(snapshot, a, Math.max(1, Math.min(180000, remaining()))))
+          if (remaining() <= 0) throw Error('Run limit reached')
+          a.code = source(r, a, a.tactic!)
+          const result = await worker(
+            a.code,
+            a.stage === 'lemma' ? 'helper' : 'candidate',
+            Math.min(15000, remaining()),
+          )
+          a.state = result.ok ? 'verified' : 'pruned'
+          a.log = result.log
+        } catch (error) {
+          a.state = 'error'
+          a.log = error instanceof Error ? error.message : 'Worker failed'
+        }
+        a.ended = Date.now()
+        save(r)
+      }),
+    )
+    const failed = batch.find((a) => a.state === 'error')
+    if ((r.status as string) === 'Stopped') break
+    if (batch.some((a) => a.stage === 'goal' && a.state === 'verified')) finish(r, 'Verified')
+    else if (remaining() <= 0) finish(r, 'Exhausted', 'Time limit reached')
+    else if (failed)
+      finish(
+        r,
+        'Paused',
+        failed.log +
+          (r.attempts.length >= r.budget
+            ? ' Attempt limit reached. Start a new run to retry.'
+            : ''),
+      )
+    else if (r.attempts.length === r.budget) finish(r, 'Exhausted', 'Attempt limit reached')
+  }
+  if (r.since) finish(r, r.status, r.reason)
+  save(r)
+}

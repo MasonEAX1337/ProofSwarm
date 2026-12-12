@@ -1,1 +1,94 @@
 # ProofSwarm
+
+ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check their work, and reallocates attempts using a UCB1 scheduler. The research question is whether sharing verified lemmas and failed attempts helps a team solve more theorems under the same attempt limit.
+
+[Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
+
+## First experiment
+
+Both policies solved the same six of eight tasks. Adaptive search needed **60 attempts instead of 66**. All six saved attempts came from two finite problems where sharing previous failures moved the successful tactic earlier.
+
+| Local portfolio | Verified tasks | Attempts | Exact repeats | Cross-branch lemma supplies |
+|---|---:|---:|---:|---:|
+| Independent | 6/8 | 66 | 4 | 0 |
+| Adaptive | 6/8 | 60 | 0 | 9 |
+
+Three worker slots, nine attempts per policy per task, and a deterministic tactic library. This small development set cannot isolate the effect of UCB1 or establish any savings in model usage. The optional Codex adapter has been tested with an offline CLI fixture. A live model comparison remains future work.
+
+![Recorded benchmark dashboard showing 12 successful runs across two policies, a proof search tree, and the latest Lean checks](docs/benchmark.png)
+
+The dashboard counts each successful run. The 12 successes above represent six tasks solved by both policies.
+
+## Run it
+
+Use Node.js 24.6+ and Lean 4.19.0. On a machine with [elan](https://github.com/leanprover/elan) installed, in this folder run
+
+```sh
+elan toolchain install leanprover/lean4:v4.19.0
+npm ci
+npm test
+npm run dev
+```
+
+Open [localhost:3000](http://localhost:3000). The dev command builds the UI and starts one Node process. After a build, use `npm start`. To use a standalone Lean installation, set `LEAN_BIN` to the absolute path of the 4.19.0 executable. The runner also detects the unpacked Linux distribution in `~/.local/lean-4.19.0-linux`. No Mathlib download is required. Tests explicitly skip the real Lean integration test if this toolchain is missing.
+
+### Three-minute tour
+
+1. Change **Demo session** to **Benchmark**. The demo is entirely illustrative, including identifiers, activity and charts. Benchmark is a frozen, measured local experiment. Open **Experiments** to see the two policies side by side.
+2. Choose **New run → Prime witnesses for 2 through 19 → Local tactics → Adaptive swarm**. Keep three workers and nine attempts. Click a leaf of the graph to see what Lean checked. Open **Proof library**, select the result and save the Lean file.
+3. Compare the policies on **Doubling by recursion** with the same attempt cap. Inspect who supplied the supporting lemma. Use **Export JSON** for the raw attempts. Session data is in `.data/research.sqlite` and survives restarts.
+4. In **Problems** select **Left to Solve**. Search A119591, open the record and follow a local target or export the research packet. The live search reads up to 20 open catalogue results per query. The local suite works offline.
+
+## A real Left to Solve replay
+
+[OEIS A119591](https://lefttosolve.com/p/OeisA119591.conjecture) asks whether for every integer n ≥ 2 there exists k > 0 with 2nᵏ − 1 prime. The catalogue marks reduction **OeisA119591.conjecture.R1.H1** as solved. It restricts n to 2 through 19. ProofSwarm reproduces that finite step with a local divisor-based definition of primality.
+
+[Certificate generator](server/witness.ts) searches bounded exponents and proposes trial-division certificates. [Prime.lean](lean/Prime.lean) proves that checking divisors below a bound whose square exceeds the candidate suffices. Lean rechecks each integer witness and uses arithmetic to close the remaining range. For n = 14 it verifies k = 4 and prime 76,831. The included [Replay.lean](lean/Replay.lean) is independently checkable.
+
+```sh
+lean lean/Replay.lean
+```
+
+Its axiom report lists propext, Classical.choice and Quot.sound. This is a replay of an existing result. The full conjecture remains outside this local proof. The upstream [contribution guide](https://github.com/lefttosolve2/open-math-agents/blob/main/CONTRIBUTING.md) requires the official pinned statement and checker for acceptance. The catalogue adapter only reads public data. No claims, telemetry, submissions or automatic pull requests. The other source-linked exercises are smaller, explicitly scoped subproblems.
+
+## Reproduce the benchmark
+
+Run `npm run benchmark` to generate a timestamped JSON trace under `.data/`. The dashboard's Benchmark view reads [the checked-in trace](benchmarks/local.json), so rerunning the CLI leaves it unchanged. See [experiment notes](benchmarks/README.md) for methods, limitations and a follow-up study.
+
+## Optional Codex execution
+
+Use a current [Codex CLI](https://developers.openai.com/codex/cli/) supporting `exec --json --ignore-user-config --ephemeral --output-schema`. Sign in with ChatGPT on the machine running the server and confirm the login type.
+
+```sh
+codex login
+codex login status
+```
+
+Use **Settings → Refresh connections** and select **Codex CLI** in New run. Start with one worker and one attempt to check access. The app checks the login type again before each call, removes common API-key and provider override variables, forces ChatGPT authentication and the OpenAI provider, and has no API fallback. Model access, usage limits and additional usage billing depend on your account settings. No specific model entitlement is assumed. To pin a model supported by your account, set `PROOFSWARM_MODEL` before starting the process. Otherwise the CLI selects its default.
+
+A worker is a fresh read-only CLI process. The harness supplies the [research instructions](skills/proof-search.md), problem, action menu, recent permitted attempts and checker feedback. It accepts only action IDs and a short note. The worker selects tactics or a search bound. It cannot insert arbitrary source into the checker. Model calls consume allowance. An attempt cap bounds invocations, not tokens, internal tool calls or money. Token totals include reported input and output. Missing usage is flagged. A pause or stop drains already reserved work. Resume is manual and keeps the same cap. Errors and interrupted calls consume their reserved slots. If the cap has been reached, a fresh run is necessary.
+
+For a full model experiment, `npm run benchmark -- --codex` opts into up to **144 CLI calls** at default limits. Set `ATTEMPTS` from 1 to 30 to change the per-policy, per-problem cap. The CLI stops on a provider error and saves a partial trace. The interactive dashboard supports resume.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI[React dashboard] --> Runner[Node.js runner]
+    Runner --> Allocator[Round robin or UCB1]
+    Allocator --> Workers[Concurrent workers]
+    Workers -->|Local tactics or Codex action IDs| Lean[Lean 4 and axiom audit]
+    Lean -->|Results and feedback| Runner
+    Runner -->|Checkpoints| DB[(SQLite)]
+    Runner -->|Read only| Catalog[Left to Solve catalogue]
+```
+
+## Implementation
+
+- [Runner](server/runner.ts) reserves batches before launching workers with Promise.all. Each round reads a snapshot so completion order does not leak information across concurrent proposals. Up to five workers run on one machine.
+- [Search](server/search.ts) implements round-robin allocation and UCB1 with virtual visits. Independent strategies see private histories. Adaptive strategies see shared outcomes and deduplicate local proposals. Only checked lemmas can enter a later proof.
+- [Verification](server/adapters.ts) runs Lean in a fresh temporary directory with a timeout and checks both the exit status and named axiom report. Only fixed declarations and trusted tactics can enter executable Lean. Temporary directories are not a security sandbox. Never pass uploaded or arbitrary Lean to this process.
+- [Server](server/index.ts) checkpoints run snapshots in SQLite. On restart an in-flight batch becomes paused and its unfinished attempts are marked interrupted. A paired run executes independent then adaptive. If interrupted, resume each remaining run manually.
+- [Dashboard](src/main.tsx) uses React, SVG and Vite. A graph displays the latest three attempts per branch. Click the strategy for all attempts or the root for the whole run. Verified proofs count solved runs, including repetitions. Solve rate excludes paused, stopped and active runs.
+
+This is a single-user lab. Keep the HTTP server on loopback or behind an owner-only authenticated proxy. It has no multi-user authentication. Publish scrubbed benchmark data separately from the runner. Review exports before sharing. Logs, notes, problem text and local identifiers can appear in them.
