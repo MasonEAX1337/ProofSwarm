@@ -9,7 +9,10 @@
     "build": "tsc && vite build",
     "benchmark": "node server/benchmark.ts",
     "verifier:build": "sh verifier/build.sh",
-    "smoke": "node server/smoke.ts"
+    "smoke": "node server/smoke.ts",
+    "mathlib:setup": "node verifier/official/run.ts setup",
+    "mathlib:lint": "node verifier/official/run.ts lint",
+    "mathlib:check": "node verifier/official/run.ts check"
   },
   "type": "module",
   "dependencies": {

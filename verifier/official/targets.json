@@ -1,0 +1,28 @@
+{
+  "checker": "c4a65d308c4f46f57c4bc2e4a5a4558d55fdf115",
+  "formalConjectures": "9097e2f90e66d2f6244209cb1c07f7120d17ec53",
+  "mathlib": "0df444a360eaa60ab8c11dca51a86af692955474",
+  "toolchain": "leanprover/lean4:v4.33.1",
+  "targets": [
+    {
+      "id": "OeisA119591.conjecture.R1.H1",
+      "parent": "OeisA119591.conjecture",
+      "name": "Prime witnesses for 2 through 19",
+      "module": "OMAReductions.R_OeisA119591_conjecture_R1",
+      "target": "OMA.R_OeisA119591_conjecture_R1.H1",
+      "goal": "∀ n : ℕ, 2 ≤ n → n ≤ 19 → ∃ k > 0, (2 * n ^ k - 1).Prime",
+      "path": "reductions/OeisA119591.conjecture.R1.lean",
+      "scope": "Solved reduction by @dogaozden. This replay checks 18 witnesses using Mathlib’s Nat.Prime. The case n > 19 is outside the proof."
+    },
+    {
+      "id": "OeisA158110.a_0",
+      "parent": "OeisA158110.a_0",
+      "name": "Constant term of an exponential series",
+      "module": "FormalConjectures.OEIS.«158110»",
+      "target": "type_of% @OeisA158110.a_0",
+      "goal": "OeisA158110.a 0 = 1",
+      "path": "FormalConjectures/OEIS/158110.lean",
+      "scope": "Catalogue warmup. The inner power series has zero constant term, so only the degree-zero term of the exponential contributes."
+    }
+  ]
+}

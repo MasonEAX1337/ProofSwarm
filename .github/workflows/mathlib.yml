@@ -1,0 +1,37 @@
+name: Check official Mathlib targets
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'verifier/official/**'
+      - '.github/workflows/mathlib.yml'
+  pull_request:
+    paths:
+      - 'verifier/official/**'
+      - '.github/workflows/mathlib.yml'
+permissions:
+  contents: read
+jobs:
+  mathlib:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm run mathlib:lint
+      - name: Install elan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y elan
+      - run: npm run mathlib:setup
+      - run: npm run mathlib:check
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: mathlib-verdicts
+          path: .data/mathlib/results/*.json
+          include-hidden-files: true
