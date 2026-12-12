@@ -2,12 +2,15 @@ import { execFileSync } from 'node:child_process'
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
+  rmSync,
   readFileSync,
   renameSync,
   copyFileSync,
   writeFileSync,
 } from 'node:fs'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
 import {
   sha,
   root,
@@ -24,29 +27,66 @@ import {
 function run(cwd: string, cmd: string, ...args: string[]) {
   execFileSync(cmd, args, { cwd, stdio: 'inherit' })
 }
+// Fetch the pinned tree without blobs. Materialize only the listed paths in a
+// temporary checkout, then verify each file before it reaches the checker.
 function pinnedSources(download: boolean) {
-  for (const { digest, file, output } of sources()) {
-    if (download && !existsSync(output)) {
+  const missing = download ? sources().filter(({ output }) => !existsSync(output)) : []
+  const repo =
+    missing.length && process.env.PROOFSWARM_CHECKER_GIT === '1'
+      ? mkdtempSync(resolve(tmpdir(), 'proofswarm-sources-'))
+      : undefined
+  try {
+    if (repo) {
+      run(repo, 'git', 'init', '-q')
       run(
-        oma,
-        'curl',
-        '-fsSL',
-        '--retry',
-        '4',
-        '--create-dirs',
-        '-o',
-        output + '.tmp',
-        'https://raw.githubusercontent.com/lefttosolve2/open-math-agents/' +
-          pins.checker +
-          '/' +
-          file,
+        repo,
+        'git',
+        'remote',
+        'add',
+        'origin',
+        'https://github.com/lefttosolve2/open-math-agents.git',
       )
-      if (sha(readFileSync(output + '.tmp')) !== digest)
-        throw Error('Unexpected download for ' + file)
-      renameSync(output + '.tmp', output)
+      run(
+        repo,
+        'git',
+        'fetch',
+        '--quiet',
+        '--depth=1',
+        '--filter=blob:none',
+        '--no-tags',
+        'origin',
+        pins.checker,
+      )
+      run(repo, 'git', 'checkout', pins.checker, '--', ...missing.map(({ file }) => file))
     }
+    for (const { digest, file, output } of missing) {
+      const temp = output + '.tmp'
+      if (repo) {
+        mkdirSync(dirname(output), { recursive: true })
+        copyFileSync(resolve(repo, file), temp)
+      } else {
+        run(
+          oma,
+          'curl',
+          '-fsSL',
+          '--retry',
+          '4',
+          '--create-dirs',
+          '-o',
+          temp,
+          'https://raw.githubusercontent.com/lefttosolve2/open-math-agents/' +
+            pins.checker +
+            '/' +
+            file,
+        )
+      }
+      if (sha(readFileSync(temp)) !== digest) throw Error('Unexpected download for ' + file)
+      renameSync(temp, output)
+    }
+    assertPinned()
+  } finally {
+    if (repo) rmSync(repo, { recursive: true, force: true })
   }
-  assertPinned()
 }
 function checkout(path: string, url: string, rev: string, download: boolean) {
   if (download && !existsSync(resolve(path, '.git'))) {

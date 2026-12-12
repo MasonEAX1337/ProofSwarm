@@ -42,6 +42,8 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm run mathlib:lint
+        env:
+          PROOFSWARM_CHECKER_GIT: "1"
       - name: Install elan
         run: |
           sudo apt-get update
