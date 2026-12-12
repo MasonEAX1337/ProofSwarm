@@ -1351,3 +1351,36 @@ details p {
 .ciResult > p {
   margin: 7px 0 12px;
 }
+.studyStatus {
+  padding: 20px 22px;
+}
+.studyStatus > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.studyStatus dl {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr repeat(3, 1fr);
+  margin: 20px 0;
+  gap: 14px;
+}
+.studyStatus dt {
+  font-size: 14px;
+  color: var(--soft);
+}
+.studyStatus dd {
+  margin: 4px 0 0;
+  font-weight: 600;
+  font-size: 17px;
+}
+@media (max-width: 900px) {
+  .studyStatus dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .studyStatus dl div:nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+}

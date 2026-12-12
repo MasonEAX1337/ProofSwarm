@@ -1,3 +1,4 @@
+import { StudyProgress } from './StudyStatus.tsx'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { House, FileText, FlaskConical, Layers, Settings, Plus, RefreshCw, X } from 'lucide-react'
@@ -180,6 +181,7 @@ function App() {
             open={open}
           />
         )}
+        {tab === 2 && session === 'local' && <StudyProgress />}
       </main>
       {dialog === 'settings' && (
         <Modal title="Runner settings" close={() => show('')}>

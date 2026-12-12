@@ -1,3 +1,4 @@
+import { studyStatus } from './study-status.ts'
 import { reference } from './evidence.ts'
 import { mathlibReady } from './mathlib.ts'
 import { browse, official, refreshSnapshot, snapshotSize } from './official.ts'
@@ -95,6 +96,13 @@ app.get('/api/state', (_req, res) =>
     authIssue,
   }),
 )
+app.get('/api/studies', (_req, res) => {
+  try {
+    res.json(studyStatus())
+  } catch {
+    res.status(503).json({ error: 'Study journal unavailable' })
+  }
+})
 app.get('/api/benchmark', (_req, res) => res.json(traces))
 app.get('/api/benchmark/repair', (_req, res) => res.json(repairTraces))
 app.post('/api/check', async (_req, res) => {
