@@ -1,6 +1,7 @@
 // No provider access or Lean calls. Exercise the complete journal reader in memory.
 import assert from 'node:assert/strict'
 
+import { crosscheck } from './crosscheck.mjs'
 import { inputsFor } from './controls.mjs'
 import { build, schedule, proposalInputs } from './protocol.mjs'
 import { checkerKill, unexpectedEvent, remainingLimit } from './interruption.ts'
@@ -153,6 +154,12 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
   append({ type: 'end', allowance, ended: Date.now() })
   const data = lines.join('\n')
   const result = reviewSimulation(stage, data)
+  if (stage === 'study') {
+    crosscheck(result, manifest)
+    const bad = structuredClone(result)
+    bad.matchedAnalysis.interval95[1] = 1
+    assert.throws(() => crosscheck(bad, manifest))
+  }
   assert.equal(result.readyForReview, false)
   assert.throws(() => review(stage, data), /Synthetic journal/)
   assert.equal(result.calls, rows.length * 6 - (faultAt >= 0 ? 4 : 0) - (discardAt >= 0 ? 5 : 0))

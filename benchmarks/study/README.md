@@ -27,7 +27,11 @@ After all controls, run `node benchmarks/study/simulate.mjs` to check the journa
 
 Only `node benchmarks/study/execute.mjs --live pilot` starts the pilot. Its between-call limit includes input and output tokens. A single call can overshoot. Provider errors, unknown usage, changed pins or verifier faults stop execution. Every reserved slot counts, even after interruption. Never delete or overwrite a partial journal to resume. Review it manually. `node benchmarks/study/report.mjs pilot` verifies the recorded source, prompts, ancestry, usage and positive rechecks. The hash chain catches accidental edits and is not an external signature.
 
-The study requires a separate `study.approval.json` with stage `study` and an additional `pilotReview` equal to the approved pilot report SHA-256. Only then use the same commands with `study`. Neither stage automatically starts the next. The report refuses incomplete journals and faulty runs. Keep the full ledger local. For a fault, adjudicate manually under the frozen protocol before computing any complete-case sensitivity estimate.
+The study requires a separate `study.approval.json` with stage `study` and an additional `pilotReview` equal to the approved pilot report SHA-256. Only then use the same commands with `study`. Neither stage automatically starts the next. The report refuses incomplete journals and faults without a recorded adjudication. Keep the full ledger local. For a fault, adjudicate manually under the frozen protocol before computing any complete-case sensitivity estimate.
+
+## Checking a completed comparison
+
+After producing the study report, run `node benchmarks/study/crosscheck.mjs`. This read-only check reconciles the report with the journal and reconstructs both the primary and matched-token contrasts from all 72 rows. It enumerates each of the 531,441 ordered resamples directly, keeping each target’s two repetitions together. This checks the estimator’s arithmetic. A second human review and fresh certificate replays are separate steps.
 
 ## Optional follow-up pilot
 

@@ -7,13 +7,15 @@ ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check the
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
-## Research branch
+## v0.4 · Controlled diagnostics comparison
 
 The [controlled study](benchmarks/study/README.md) measures sharing failed attempts and diagnostics. Its pilot and comparison have separate budgets, journals and approval gates. On the local dashboard, choose **Experiments → Local session** to see counters for any journals present. Dashboard session exports exclude study data.
 
 The [specialist runner](benchmarks/team/README.md) adds dependency planning, verified Mathlib helpers, an optional SQLite library and five search arms. Its serial decisions differ from the frozen three-arm protocol. Keep results from the two designs separate.
 
-See the [milestone evidence and remaining evaluations](docs/research.md). The latest released version remains v0.3.1.
+The report accounts for all 72 scheduled runs, including reviewed interruptions and any missing usage. A second calculation checks the paired estimates by enumerating every stratified resample. Use the [replay guide](docs/replication.md) to reconcile accepted proofs with the full run count. Study records stay local.
+
+See the [milestone evidence and remaining evaluations](docs/research.md) for the scope of each experiment.
 
 ## v0.3.1 · Docker Desktop on macOS
 

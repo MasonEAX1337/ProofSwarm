@@ -2,9 +2,9 @@
 
 Development code and synthetic tests alone cannot establish a performance improvement. Run the [diagnostics study](../benchmarks/study/README.md) and [specialist search](../benchmarks/team/README.md) separately. Private study files, provider output and SQLite stores stay out of Git. All live drivers require explicit invocation. No GitHub workflow starts inference.
 
-| Milestone | Implementation on this branch | Evidence needed for a research claim |
+| Milestone | Implementation | Evidence needed for a research claim |
 | --- | --- | --- |
-| v0.4 | Reproducible panel and schedule, frozen serial waves, isolated feedback, metering, receipt replay, paired estimator | Separately authorized and adjudicated 72-run comparison. The pilot is excluded. |
+| v0.4 | Reproducible panel and schedule, frozen serial waves, isolated feedback, metering, receipt replay, paired estimator and exhaustive cross-check | Separately authorized and adjudicated 72-run comparison. The pilot is excluded. |
 | v0.5 | Individually checked supporting propositions, named receipts, final inlining, deletion controls | A complete certificate must pass the upstream checker. Count use only on a relevant failed deletion. |
 | v0.6 | Structured planner, dependency validation, closed conjunction and equivalence splitter, ready-step selection | Record attempted plans, invalid graphs, accepted helpers and blocked descendants on held-out targets. |
 | v0.7 | Budgeted specialist prompts and round-robin versus adaptive allocation | Compare those two arms under identical graph rules, model settings and per-run budgets. Report the allocation and actual intermediate rewards. |
@@ -13,7 +13,7 @@ Development code and synthetic tests alone cannot establish a performance improv
 
 ## Reproducing the engineering checks
 
-Use the [Mathlib setup](mathlib.md) before running the integration checks. The branch adds a separate helper test to Linux CI. It reconstructs a **known reference**. The first [Linux check](https://github.com/MasonEAX1337/ProofSwarm/actions/runs/48929462007) verified a zero constant coefficient, a dependent substitution condition, the full reference, and rejection after deleting each helper. A [cross-target Linux check](https://github.com/MasonEAX1337/ProofSwarm/actions/runs/48932386647) closed and reopened the temporary library, rechecked both dependencies, then used them to prove the first coefficient on a different declaration. Both deletion controls broke the second proof. This scripted exercise tests the transfer mechanism. It supplies no comparison of model performance.
+Use the [Mathlib setup](mathlib.md) before running the integration checks. Linux CI includes a separate helper test. It reconstructs a **known reference**. The first [Linux check](https://github.com/MasonEAX1337/ProofSwarm/actions/runs/48929462007) verified a zero constant coefficient, a dependent substitution condition, the full reference, and rejection after deleting each helper. A [cross-target Linux check](https://github.com/MasonEAX1337/ProofSwarm/actions/runs/48932386647) closed and reopened the temporary library, rechecked both dependencies, then used them to prove the first coefficient on a different declaration. Both deletion controls broke the second proof. This scripted exercise tests the transfer mechanism. It supplies no comparison of model performance.
 
 ```sh
 npm run build
@@ -22,6 +22,8 @@ npm run smoke -- --team
 npm run mathlib:check
 node verifier/official/helpers.ts
 ```
+
+An audited local comparison can be checked with `node benchmarks/study/crosscheck.mjs`. This verifies estimates from the journal, including the result after removing affected triples. It makes no model calls. The public source release excludes all private study data and makes no performance claim.
 
 The [matched panel protocol](../benchmarks/team/README.md#matched-analysis) freezes the assignment for the five-arm and memory comparisons separately. It requires separate verification receipts for accepted proofs before analysis.
 
