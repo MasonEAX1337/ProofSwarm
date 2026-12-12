@@ -48,6 +48,20 @@ function snapshotBytes(dir: string, expected: Snapshot) {
   return bytes
 }
 
+export function inspectSnapshot(dir: string, expected: Snapshot, inspect: (path: string) => void) {
+  const bytes = snapshotBytes(dir, expected)
+  // A fresh copy avoids sidecar state and keeps SQLite off the original file.
+  const tmp = mkdtempSync(resolve(dir, 'review-'))
+  try {
+    const path = resolve(tmp, 'snapshot.sqlite')
+    writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' })
+    inspect(path)
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+  return bytes
+}
+
 // Check the unmodified training snapshot, never the writable evaluation copy.
 // A valid receipt alone does not establish that a helper was in the training set.
 export function verifyRestored(
@@ -56,12 +70,7 @@ export function verifyRestored(
   excluded: string[],
   restored: Lemma[],
 ) {
-  const bytes = snapshotBytes(dir, expected)
-  // A fresh copy avoids sidecar state and keeps SQLite off the original file.
-  const tmp = mkdtempSync(resolve(dir, 'review-'))
-  try {
-    const path = resolve(tmp, 'snapshot.sqlite')
-    writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' })
+  return inspectSnapshot(dir, expected, (path) => {
     const check = new DatabaseSync(path, { readOnly: true })
     try {
       const previous = check.prepare(
@@ -85,10 +94,7 @@ export function verifyRestored(
     } finally {
       check.close()
     }
-  } finally {
-    rmSync(tmp, { recursive: true, force: true })
-  }
-  return bytes
+  })
 }
 
 export function isolatedMemory(dir: string, run: string, expected: Snapshot, excluded: string[]) {

@@ -13,7 +13,7 @@ import { createRun } from '../../server/runner.ts'
 import { replayDecisions } from './decisions.ts'
 import type { Arm } from '../../server/team.ts'
 
-const spec = z
+export const panelSpec = z
   .object({
     name: localName.refine((n) => n.length <= 40),
     seed: z.string().min(1),
@@ -32,7 +32,7 @@ const spec = z
 const cold = ['single', 'independent', 'diagnostics', 'collaborative', 'adaptive'] as const
 type Condition = Arm | 'warm'
 export function design(input: unknown) {
-  const p = spec.parse(input)
+  const p = panelSpec.parse(input)
   const panel = p.targets.map((t) => t.problem)
   assert.equal(new Set(panel).size, panel.length, 'Repeated target')
   const order = <T>(items: readonly T[], key: (x: T) => string) =>
@@ -69,6 +69,16 @@ export function design(input: unknown) {
   }
 }
 type Row = ReturnType<typeof design>['rows'][number]
+export type TrainingRow = {
+  condition: 'adaptive'
+  repetition: 0
+  config: Omit<Row['config'], 'arm' | 'panel' | 'snapshot'> & {
+    arm: 'adaptive'
+    memory: string
+    panel?: never
+    snapshot?: never
+  }
+}
 type Result = {
   condition: Condition
   repetition: number
@@ -182,7 +192,7 @@ export function compare(plan: ReturnType<typeof design>, results: Result[]) {
 const dir = resolve('.data/team')
 const read = (name: string) => readFileSync(resolve(dir, name), 'utf8')
 const asJSON = (v: unknown) => JSON.stringify(v, null, 2) + '\n'
-export function audit(rows: Row[], load = read) {
+export function audit(rows: Row[] | TrainingRow[], load = read) {
   let environment: string | undefined
   let previous = 0
   const ids = new Set<string>()
@@ -205,7 +215,13 @@ export function audit(rows: Row[], load = read) {
     assert.equal(start.type, 'start')
     assert.equal(start.arm, c.arm)
     assert.equal(start.problem, c.problem)
-    assert.equal(start.cold, condition !== 'warm')
+    const training = 'memory' in c
+    if (training) {
+      assert.equal(repetition, 0, 'Training cannot enter the panel')
+      assert.equal(c.arm, 'adaptive')
+      assert.ok(!c.panel && !c.snapshot)
+    }
+    assert.equal(start.cold, !training && condition !== 'warm')
     assert.equal(start.budget, c.budget)
     assert.equal(start.tokenLimit, c.tokenLimit)
     assert.deepEqual(start.settings, { model: c.model, effort: c.effort })
@@ -235,8 +251,9 @@ export function audit(rows: Row[], load = read) {
         settings: start.settings,
       },
       events,
-      c.panel,
+      training ? [] : c.panel,
     )
+    if (training) assert.equal(decisions.restored, 0, 'Expected a new module for each training run')
     if (c.snapshot) {
       assert.ok(c.panel?.includes(c.problem))
       assert.equal(events[2].type, 'restored')

@@ -94,3 +94,13 @@ A block is one target and one repetition across all conditions in the assigned o
 Use `node benchmarks/team/block.ts --live <name> 1` for just the first authorized block. Specify the next one-based number for each later invocation. A scheduling block contains five serial runs and a memory block contains two. The command requires the original worker and checks all earlier journals before starting. It rejects gaps and partial or preexisting assignments, writes each configuration exclusively, and audits each completed row before moving to the next. Each distinct accepted source gets a blinded local certificate and a fresh replay. The runner accepts an existing matching replay in the same environment for a repeated proof. This local check still needs independent review.
 
 A fault or interruption stops the block. Preserve all files and review partial results instead of repeating a slot. Complete the planned panel before running the panel analysis. No command starts a second block.
+
+## Auditing the paired training set
+
+For the screened memory pairs, prepare a private `<name>.design.json` in `.data/team` before training. Set `candidates` to the SHA-256 of the candidate file, `snapshotName` to a fresh snapshot name, `training` to the array of single-run adaptive configurations with one shared writable store, and `evaluation` to a panel specification without a snapshot. Use candidate file order, identical settings and the reviewed definitions for each pair. Begin with no training store. Each training target must use a different module, paired with a distinct evaluation declaration from that module.
+
+1. Run `node benchmarks/team/training.ts check <name>` to validate the design offline. Run each training configuration in order with the single-run driver. Prepare and replay any accepted proofs.
+2. Run `node benchmarks/team/training.ts audit <name>`. This verifies the journals and compares the complete set of saved facts and application records against the actual trials, including unsuccessful applications. The training report is separate from evaluation. An empty library is a reportable training result. It provides no learned treatment to test.
+3. For a nonempty reviewed library, run `node benchmarks/team/training.ts freeze <name>`. This repeats the audit, checks the training report byte for byte, creates the snapshot, checks its contents again, and adds only the snapshot binding to the prespecified evaluation. Use the resulting panel file with the planning and block commands above.
+
+The audit checks consistency across local files. Independent review still requires preserving the files and their digests separately.
