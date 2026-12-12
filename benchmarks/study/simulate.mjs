@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict'
 
 import { inputsFor } from './controls.mjs'
-import { build, schedule, revisionSchema } from './execute.mjs'
-import { review } from './report.mjs'
+import { build, schedule, stageSchema } from './execute.mjs'
+import { review, reviewSimulation } from './report.mjs'
 import { sha } from '../../verifier/official/pins.ts'
 import { studyRun } from '../../server/study.ts'
 
@@ -26,7 +26,8 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
     stage,
     pins: manifest.pins,
     writer: manifest.writerSha256,
-    schema: stage === 'revision' ? sha(JSON.stringify(revisionSchema)) : undefined,
+    fixture: true,
+    schema: sha(JSON.stringify(stageSchema(stage))),
     started: Date.now(),
     approval: { ...settings, tokenLimit: allowance.limit },
     inputs,
@@ -48,11 +49,35 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
   }
   append({ type: 'end', allowance, ended: Date.now() })
   const data = lines.join('\n')
-  const result = review(stage, data)
+  const result = reviewSimulation(stage, data)
+  assert.equal(result.readyForReview, false)
+  assert.throws(() => review(stage, data), /Synthetic journal/)
   assert.equal(result.calls, rows.length * 6)
   assert.equal(result.totals.single.duplicates, (5 * rows.length) / 3)
   assert.equal(result.totals.adaptive.tokensPerVerified, null)
-  assert.throws(() => review(stage, lines.slice(0, -1).join('\n')))
-  assert.throws(() => review(stage, data.replace('"history":[]', '"history":[123]')))
+  assert.throws(() => reviewSimulation(stage, lines.slice(0, -1).join('\n')))
+  assert.throws(() => reviewSimulation(stage, data.replace('"history":[]', '"history":[123]')))
+  // Rebuild the hash chain after each change so semantic checks are exercised.
+  for (const mutate of [
+    (e) => e.at(-1).allowance.limit++,
+    (e) => (e.find((x) => x.type === 'slot').slot.observedModel = 'other'),
+    (e) => e.find((x) => x.type === 'reserve').slots[0].branch++,
+    (e) => e.find((x) => x.type === 'proposal').slot.tokens++,
+    (e) => e.find((x) => x.type === 'outcome').reserved--,
+    (e) => (e[0].schema = 'f'.repeat(64)),
+  ]) {
+    const events = lines.map((line) => JSON.parse(line))
+    mutate(events)
+    let previous = null
+    const changed = events
+      .map((e) => {
+        e.prev = previous
+        const line = JSON.stringify(e)
+        previous = sha(line)
+        return line
+      })
+      .join('\n')
+    assert.throws(() => reviewSimulation(stage, changed))
+  }
   console.log('Validated synthetic', stage, 'records:', result.calls, 'slots')
 }

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { inferenceMetadata, usage } from '../server/adapters.ts'
+import { checkReservation, checkMeter, checkAllowance } from '../server/studyAudit.ts'
 import { studyRun } from '../server/study.ts'
 import { createRun } from '../server/runner.ts'
 import { inspectOfficial } from '../server/mathlib.ts'
@@ -125,4 +126,37 @@ test('drain after success, preserve partial successes and never refill interrupt
   const malformed = await simulate('single', 'invalid')
   assert.equal(malformed.allowance.calls, 6)
   assert.ok(malformed.r.attempts.every((a) => a.state === 'pruned' && !a.code))
+})
+
+test('cross-check reservations and proposal snapshots against actual success and rejection events', async () => {
+  for (const mode of ['solve', 'reject', 'invalid']) {
+    const { entries, allowance } = await simulate('adaptive', mode)
+    const records = JSON.parse(JSON.stringify(entries))
+    const reservation = records[0].slots[0]
+    const before = records.find((e: { type: string }) => e.type === 'proposal')?.slot
+    const after = records.find((e: { type: string }) => e.type === 'slot').slot
+    checkReservation(reservation, after, before)
+    checkMeter(settings, after)
+    checkAllowance(allowance, 5000, 18, allowance.spent, allowance.calls)
+    assert.throws(() => checkReservation({ ...reservation, branch: 2 }, after, before))
+    assert.throws(() => checkReservation(reservation, after, { ...before, tokens: 99 }))
+    assert.throws(() =>
+      checkAllowance({ ...allowance, limit: 10 }, 5000, 18, allowance.spent, allowance.calls),
+    )
+  }
+})
+
+test('allow absent model reports but reject inconsistent observed settings and malformed token counts', () => {
+  const valid = { tokens: 11, cached: 6, output: 5 }
+  checkMeter(settings, { ...valid, observedModel: null, observedEffort: null })
+  checkMeter(settings, { ...valid, observedModel: settings.model, observedEffort: settings.effort })
+  for (const wrong of [
+    { observedModel: 'other' },
+    { observedEffort: 'high' },
+    { output: 6 },
+    { cached: -1 },
+    { tokens: 11.5 },
+    { tokens: '11' },
+  ])
+    assert.throws(() => checkMeter(settings, { ...valid, ...wrong }))
 })

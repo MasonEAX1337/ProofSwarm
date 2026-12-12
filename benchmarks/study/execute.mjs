@@ -54,10 +54,21 @@ export const revisionSchema = {
   properties: { ...proofSchema.properties, proof: { type: 'string', pattern: '\\S' } },
 }
 
-async function runStage(stage) {
+export const limits = Object.freeze({
+  modelMs: 180000,
+  checkerMs: 300000,
+  runMs: 3600000,
+  cpus: 2,
+  memory: '4g',
+  pids: 160,
+})
+export const checkerHash = () => sha(original('../../server/mathlib.ts'))
+export const stageSchema = (stage) => (stage === 'revision' ? revisionSchema : proofSchema)
+
+export function approvedInputs(stage) {
   assert.ok(['pilot', 'revision', 'study'].includes(stage), 'Explicitly choose pilot or study')
-  const { read, path, manifest, instructions, fingerprint } = inputsFor(stage)
-  const schema = stage === 'revision' ? revisionSchema : proofSchema
+  const context = inputsFor(stage)
+  const { read, fingerprint } = context
   const approval = permission.parse(JSON.parse(read(stage + '.approval.json')))
   const inputs = fingerprint()
   assert.equal(approval.manifest, inputs['manifest.json'])
@@ -70,6 +81,13 @@ async function runStage(stage) {
     const recorded = JSON.parse(original('pilot.jsonl').split('\n')[0]).approval
     for (const field of ['model', 'cli', 'effort']) assert.equal(approval[field], recorded[field])
   }
+  return { ...context, approval, inputs }
+}
+
+async function runStage(stage) {
+  const { read, path, manifest, instructions, fingerprint, approval, inputs } =
+    approvedInputs(stage)
+  const schema = stageSchema(stage)
   const rows = schedule(stage)
   assert.equal(rows.length, stage === 'study' ? 72 : 3)
   const packets = JSON.parse(read('packets.json'))
@@ -117,15 +135,8 @@ async function runStage(stage) {
     pins: manifest.pins,
     writer: sha(instructions ?? writer),
     schema: sha(JSON.stringify(schema)),
-    checker: sha(original('../../server/mathlib.ts')),
-    limits: {
-      modelMs: 180000,
-      checkerMs: 300000,
-      runMs: 3600000,
-      cpus: 2,
-      memory: '4g',
-      pids: 160,
-    },
+    checker: checkerHash(),
+    limits,
     started: Date.now(),
   })
   for (const row of rows) {

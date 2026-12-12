@@ -42,3 +42,9 @@ node benchmarks/study/simulate.mjs --revision
 ```
 
 Use the write command once. For existing files, `node benchmarks/study/controls.mjs --revision` recomputes the draw, packet, schedule and prompt and checks the saved negative control. The original approval cannot authorize this stage. A separate approval in `.data/v0.4/revision/revision.approval.json` must set stage `revision`, bind the new manifest hash and original pilot report hash (`pilotReview`), match the original CLI, model and effort, and specify a new token ceiling. Only then use `node benchmarks/study/execute.mjs --live revision` followed by `node benchmarks/study/report.mjs revision`. All follow-up records stay in the revision directory. This does not amend or authorize the held-out study.
+
+## Checking a local journal
+
+Keep the original approval, frozen files, import controls and corresponding checker code alongside the journal. The report reader reconciles the journal with those inputs. It compares the assigned model and effort with observed values where available, checks each reservation against the final slot, matches the pre-verification proposal to its source and cost, and reconciles the final counters with the approved ceilings. The last call can cross the token ceiling. Only a completed stage can produce a review report.
+
+The offline simulation uses a separate reader entry point. Its journal cannot pass the live review path. The simulation rebuilds the entire hash chain after intentional changes to test whether contradictory records are rejected. Someone who controls all local files can change both evidence and checksums. Preserve the original files and hashes independently for a research review.

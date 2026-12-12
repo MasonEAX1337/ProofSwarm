@@ -1,14 +1,23 @@
 import { writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { inputsFor } from './controls.mjs'
-import { schedule, build, revisionSchema } from './execute.mjs'
+import { schedule, build, approvedInputs, checkerHash, stageSchema, limits } from './execute.mjs'
 import { sha } from '../../verifier/official/pins.ts'
 import { frozenPrompt, auditAccepted } from '../../server/study.ts'
 import { generatedSource, repairParent } from '../../server/proofs.ts'
+import { checkMeter, checkReservation, checkAllowance } from '../../server/studyAudit.ts'
 import { estimate } from './estimate.mjs'
 
 const sum = (items, fn) => items.reduce((n, x) => n + fn(x), 0)
 export function review(stage, raw) {
+  return audit(stage, raw, false)
+}
+
+export function reviewSimulation(stage, raw) {
+  return audit(stage, raw, true)
+}
+
+function audit(stage, raw, fixture) {
   const { read, manifest, instructions, fingerprint } = inputsFor(stage)
   const packets = JSON.parse(read('packets.json'))
   let previous = null
@@ -33,14 +42,47 @@ export function review(stage, raw) {
   assert.deepEqual(header.pins, manifest.pins)
   assert.equal(header.writer, manifest.writerSha256)
   assert.deepEqual(header.inputs, fingerprint())
-  if (stage === 'revision') assert.equal(header.schema, sha(JSON.stringify(revisionSchema)))
+  if (fixture) {
+    assert.equal(header.fixture, true)
+    assert.equal(header.approval.model, 'fixture')
+  } else {
+    assert.equal(header.fixture, undefined, 'Synthetic journal cannot authorize a live stage')
+    assert.deepEqual(header.approval, approvedInputs(stage).approval)
+    assert.match(header.revision, /^[a-f0-9]{40}$/)
+    assert.equal(header.checker, checkerHash())
+    assert.deepEqual(header.limits, limits)
+    assert.match(header.docker, /^sha256:[a-f0-9]{64}$/)
+    const controls = read('controls.jsonl')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+    for (const t of manifest.targets)
+      assert.ok(
+        controls.some(
+          (c) =>
+            c.target === t.id &&
+            c.image === header.docker &&
+            c.manifest === header.approval.manifest &&
+            c.pass &&
+            !c.ok,
+        ),
+        'Missing matching import control',
+      )
+  }
+  // Original pilot journals predate the separate schema field.
+  if (stage !== 'pilot' || header.schema !== undefined)
+    assert.equal(header.schema, sha(JSON.stringify(stageSchema(stage))))
+  const rows = schedule(stage)
+  let previousEnd = header.started
+  assert.ok(Number.isSafeInteger(previousEnd))
   const runs = []
   const ids = new Set()
   let spent = 0,
     calls = 0
-  for (const row of schedule(stage)) {
+  for (const row of rows) {
     const start = next('run')
     assert.deepEqual(start.row, row)
+    assert.ok(Number.isSafeInteger(start.started) && start.started >= previousEnd)
     const id = start.run
     assert.ok(id && !ids.has(id))
     ids.add(id)
@@ -55,14 +97,20 @@ export function review(stage, raw) {
       const reservation = next('reserve', id)
       assert.equal(reservation.wave, ++wave)
       assert.equal(reservation.slots.length, r.agents)
+      const waveStart = end
       const batch = []
       for (const [branch, original] of reservation.slots.entries()) {
         const proposal = events[cursor]?.type === 'proposal' ? next('proposal', id) : null
         const event = next('slot', id)
         const a = event.slot
-        assert.equal(event.wave, wave)
-        assert.equal(event.model, header.approval.model)
-        assert.equal(event.effort, header.approval.effort)
+        for (const entry of [reservation, proposal, event].filter(Boolean)) {
+          assert.equal(entry.wave, wave)
+          assert.equal(entry.model, header.approval.model)
+          assert.equal(entry.effort, header.approval.effort)
+        }
+        checkReservation(original, a, proposal?.slot)
+        checkMeter(header.approval, a)
+        assert.ok(a.started >= waveStart && a.started <= a.modelStarted)
         assert.equal(a.index, slots.length + 1)
         assert.equal(a.branch, branch)
         assert.equal(a.stage, 'goal')
@@ -79,7 +127,6 @@ export function review(stage, raw) {
           a.modelStarted >= end && a.modelStarted <= a.modelEnded && a.modelEnded <= a.ended,
         )
         assert.ok(a.ended - start.started <= 3600000)
-        assert.ok(a.tokens > 0 && a.output >= 0 && a.cached >= 0 && a.output + a.cached <= a.tokens)
         assert.ok(spent < header.approval.tokenLimit)
         assert.match(a.outputHash, /^[a-f0-9]{64}$/)
         spent += a.tokens
@@ -105,11 +152,16 @@ export function review(stage, raw) {
     }
     const outcome = next('outcome', id)
     assert.equal(outcome.accepted, solved)
+    assert.equal(outcome.reserved, slots.length)
+    assert.ok(outcome.ended >= end)
+    previousEnd = outcome.ended
     assert.ok(!outcome.fault && (solved || slots.length === 6))
     for (const a of slots.filter((a) => a.result === 'accepted')) {
       const replay = next('replay', id)
       assert.ok(replay.ok && replay.index === a.index)
       auditAccepted(r, a.code, replay.receipt)
+      assert.ok(replay.ended >= previousEnd)
+      previousEnd = replay.ended
     }
     const sources = slots.map((a) => a.sourceHash).filter(Boolean)
     runs.push({
@@ -133,8 +185,8 @@ export function review(stage, raw) {
   }
   const finish = next('end')
   assert.equal(cursor, events.length)
-  assert.equal(finish.allowance.spent, spent)
-  assert.equal(finish.allowance.calls, calls)
+  assert.ok(finish.ended >= previousEnd)
+  checkAllowance(finish.allowance, header.approval.tokenLimit, rows.length * 6, spent, calls)
   const totals = {}
   for (const policy of ['single', 'independent', 'adaptive']) {
     const group = runs.filter((r) => r.policy === policy)
@@ -163,7 +215,7 @@ export function review(stage, raw) {
   return {
     stage,
     journal: sha(raw),
-    readyForReview: true,
+    readyForReview: !fixture,
     calls,
     spent,
     elapsedMs: finish.ended - header.started,
