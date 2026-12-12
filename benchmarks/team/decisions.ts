@@ -5,6 +5,7 @@ import { sha } from '../../verifier/official/pins.ts'
 import { reward, creditReuse } from '../../server/allocation.ts'
 import {
   decision,
+  promptVersion,
   checkPlan,
   matchedSteps,
   type TeamConfig,
@@ -27,7 +28,8 @@ export function replayDecisions(
     assert.equal(e?.type, type, 'Unexpected journal event, expected ' + type)
     return e
   }
-  next('start')
+  const version = next('start').promptVersion
+  assert.ok(version === undefined || version === promptVersion, 'Unknown team prompt version')
   const library: Lemma[] = panel ? [...next('restored').library] : []
   const restored = library.map((l) => l.id)
   assert.ok(restored.length <= 4 && library.every((l) => !panel?.includes(l.origin)))
@@ -41,7 +43,7 @@ export function replayDecisions(
   const branches = Array.from({ length: run.agents }, () => 0)
   let changes = 0
   while (events[cursor]?.type === 'reserve') {
-    const d = decision(run, options, history, graph, library)
+    const d = decision(run, options, history, graph, library, version ?? 'legacy')
     const reserve = next('reserve')
     const usage = next('usage')
     const input = sha(d.prompt)

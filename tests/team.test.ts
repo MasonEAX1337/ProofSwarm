@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRun } from '../server/runner.ts'
-import { teamSearch, checkPlan, type Arm } from '../server/team.ts'
+import { decision, teamSearch, checkPlan, type Arm, type Trial } from '../server/team.ts'
 import { symbolFor, type Lemma } from '../server/lemmas.ts'
 import { inspectOfficial } from '../server/mathlib.ts'
 
@@ -223,4 +223,56 @@ test('discarded provider responses stop the run and retain only safe usage evide
       meter: known ? { tokens: 15, cached: 3, output: 4 } : null,
     })
   }
+})
+
+test('standalone helpers and repairs identify one active proposition and only actual facts', () => {
+  const r = createRun({
+    problem: 'OeisA158110.a_0',
+    budget: 6,
+    minutes: 5,
+    engine: 'proof',
+    agents: 3,
+    policy: 'adaptive',
+  })
+  const options = { arm: 'adaptive', settings, definitions: '', tokenLimit: 1000 } as const
+  const history: Trial[] = [
+    {
+      key: 'plan',
+      role: 'Planner',
+      outcome: 'planned',
+      branch: 0,
+      score: 0,
+      slot: 1,
+      input: '',
+      answer: '',
+      tokens: 1,
+      started: 0,
+    },
+  ]
+  for (const role of ['Prover', 'Repairer']) {
+    const d = decision(r, options, history, graph, [])
+    assert.equal(d.role, role)
+    const packet = JSON.parse(d.prompt.split('\n').at(-1)!)
+    assert.equal(packet.statement, graph.steps[0].statement)
+    assert.equal(packet.theorem, packet.statement)
+    assert.equal(packet.key, 'h1')
+    assert.equal(packet.target, undefined)
+    assert.deepEqual(packet.facts, [])
+    assert.ok(!d.prompt.includes(r.target.goal))
+    assert.doesNotMatch(d.prompt, /by name helper/)
+    assert.ok(decision(r, options, history, graph, [], 'legacy').prompt.includes('by name helper'))
+    history.push({
+      ...history[0],
+      slot: d.slot,
+      role: d.role,
+      branch: d.branch,
+      key: d.key,
+      outcome: 'failed',
+      proof: 'skip',
+      log: 'unsolved goals',
+    })
+  }
+  const next = decision(r, options, history, graph, [])
+  assert.equal(next.key, 'goal')
+  assert.equal(JSON.parse(next.prompt.split('\n').at(-1)!).statement, r.target.goal)
 })

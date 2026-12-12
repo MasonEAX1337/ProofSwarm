@@ -209,7 +209,7 @@ export function audit(rows: Row[] | TrainingRow[], load = read) {
     assert.equal(meta.config, sha(raw))
     assert.equal(meta.snapshot, 'snapshot' in c ? c.snapshot?.sha256 : undefined)
     assert.ok(meta.revision && meta.cli && meta.docker, 'Missing environment metadata')
-    const signature = JSON.stringify([meta.revision, meta.cli, meta.docker])
+    const signature = JSON.stringify([meta.revision, meta.cli, meta.docker, start.promptVersion])
     environment ??= signature
     assert.equal(environment, signature, 'Changed environment')
     assert.equal(start.type, 'start')

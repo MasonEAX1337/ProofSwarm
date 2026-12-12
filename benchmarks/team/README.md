@@ -108,3 +108,7 @@ The audit checks consistency across local files. Independent review still requir
 ### Reviewing a discarded response
 
 An unexpected CLI event halts the run. The terminal fault records only a fixed category and any valid token breakdown from a single completed turn. An unexpected item alone does not establish that a tool ran. The rejected answer and provider logs are discarded. A missing or ambiguous meter has `missingUsage` set to true and the token count then covers known calls only. Keep the run interrupted for review. Never infer a zero cost or repeat a reserved proposal.
+
+### Which statement the prover sees
+
+New runs record prompt version `focused-1`. A helper prover or repairer receives just its current closed statement, the task key, the reviewed context, the available dependency symbols and the shared history. The final writer receives the original goal. History keys name tasks and cannot be used as Lean identifiers. The proposal limit and feedback permissions are unchanged. The audit can reconstruct older prompts for existing journals and refuses mixed prompt versions within a panel. Freeze the worker before starting the panel. Any follow-up after a prompt change needs a separate design and separate results.

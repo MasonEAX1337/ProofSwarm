@@ -129,6 +129,7 @@ test('audit real team journals from a stub provider and refuse changes to histor
   const original = load(path)
   for (const change of [
     '"score":0',
+    '"promptVersion":"focused-1"',
     '"deps":[]',
     '"credits":[',
     '"history":[]',
