@@ -38,3 +38,11 @@ Read the upstream declaration, namespace, hypotheses, local notation and definit
 After recording the blinded verdicts, reconcile each certificate digest with the owner's private index. A source can occur in several positions. Count each verified run once even if several candidates passed, and retain repeated runs for the paired analysis. Check that the numbers of planned, started, completed, faulty and unstarted runs reconcile. Preserve incomplete journals for manual adjudication. Never convert a missing run to a failure to fill a table.
 
 Use the [diagnostics report](../benchmarks/study/README.md) for its three policies and the [specialist audit](../benchmarks/team/README.md#matched-analysis) for the distinct serial designs. Reproduce the estimates and uncertainty from all assigned repetitions. Report absolute rates, paired differences, exclusions, actual tokens, elapsed time and verifier costs. Keep thresholds, matched-token analyses and exploratory contrasts as originally specified. A reviewer should disclose any differences between the reproduction and original results, including cases where the available data cannot settle the claim.
+
+For a completed diagnostics stage with a saved report and certificate directory, the owner can check the returned replay files locally. Substitute the relevant stage name and the directory containing the reviewer's `*.recheck.json` files.
+
+```sh
+node benchmarks/review/reconcile.mjs study /path/to/replay-files
+```
+
+The command repeats the journal audit, rebuilds the private index, and checks the exact set of certificate files. It validates the source and certificate digests, target, checker pins, statement guard and axiom report for each matching replay. One source can cover several accepted attempts. One run can have multiple accepted sources. The summary reports all three counts separately. A missing replay produces an incomplete list and exit status 2. A contradiction fails the check. A stage with no accepted proof is labeled explicitly and earns no replay credit. The reader cannot determine who performed a replay or establish independence. Retain the reviewer's notes and any failed replay logs alongside these counts.

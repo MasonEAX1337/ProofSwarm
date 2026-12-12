@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { coverage } from '../benchmarks/review/coverage.ts'
 import { createRun } from '../server/runner.ts'
 import { generatedSource } from '../server/proofs.ts'
 import { inspectOfficial } from '../server/mathlib.ts'
@@ -56,6 +57,59 @@ test('review files omit arm metadata, require a matching receipt and rebuild the
     set.records.map((r) => r.slot),
     [1, 2],
   )
+  const summary = { ...report, stage: 'pilot' }
+  const format = (value: unknown) => JSON.stringify(value, null, 2) + '\n'
+  const index = {
+    stage: 'pilot',
+    journal: summary.journal,
+    report: sha(format(summary)),
+    runs: 1,
+    verifiedRuns: 1,
+    acceptedSlots: 2,
+    distinctSources: 1,
+    records: set.records,
+  }
+  const replay = {
+    revision: 'a'.repeat(40),
+    docker: 'sha256:' + 'b'.repeat(64),
+    started: 10,
+    ended: 20,
+    certificate: sha(format(item)),
+    problem: r.problem,
+    sha256: item.sha256,
+    receipt,
+  }
+  const files = {
+    index: format(index),
+    names: [item.sha256 + '.json'],
+    proof: () => format(item),
+    receipt: () => format(replay),
+  }
+  const result = coverage(raw, summary, files)
+  assert.equal(result.receiptCoverage, 'complete')
+  assert.deepEqual(
+    [result.runsWithReplay, result.slotsWithReplay, result.checked.length],
+    [1, 2, 1],
+  )
+  const partial = coverage(raw, summary, { ...files, receipt: () => undefined })
+  assert.equal(partial.receiptCoverage, 'incomplete')
+  assert.deepEqual(partial.missing, [item.sha256])
+  assert.equal(partial.runsWithReplay, 0)
+  for (const change of [
+    { certificate: 'wrong' },
+    { ended: 9 },
+    { docker: 'different' },
+    { problem: 'other' },
+    { receipt: { ...receipt, sha256: 'wrong' } },
+  ])
+    assert.throws(() =>
+      coverage(raw, summary, { ...files, receipt: () => format({ ...replay, ...change }) }),
+    )
+  assert.throws(() =>
+    coverage(raw, summary, { ...files, index: format({ ...index, verifiedRuns: 2 }) }),
+  )
+  assert.throws(() => coverage(raw, summary, { ...files, names: [] }))
+  assert.throws(() => coverage(raw, summary, { ...files, proof: () => format(item) + ' ' }))
   assert.throws(() => certificateSet(raw, { ...report, readyForReview: false }))
   assert.throws(() => certificateSet(raw + ' ', report))
   for (const altered of [
