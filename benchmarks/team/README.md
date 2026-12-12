@@ -46,6 +46,8 @@ A writable `memory` name is for training or exploratory work. Keep all evaluatio
 
 For each warm arm include the printed object as `snapshot` in its local JSON file and list **all** evaluation problem IDs in `panel`, including this arm's problem. Omit `memory`. The runner checks the snapshot digest and refuses any overlap with recorded lemma origins or prior applications. It gives each run an exclusive working copy and rechecks every retrieved dependency. For the cold arm omit all three fields. Use the same problem, definitions, model, effort, budget, token limit and search policy. Record wall time including retrieval and verification.
 
+The panel reader checks the snapshot again, even for warm rows that retrieved nothing. It matches every restored fact to its saved module, origin, proof, dependencies and receipt in the frozen database. This checks membership independently of the writable evaluation copy. It does not prove that the ranking algorithm retrieved every useful fact. Keep the standalone frozen file intact and separate from any working SQLite databases.
+
 A match by module is allowed because related statements often share useful facts. Review source families and definitions separately for equivalent or near-duplicate statements. The ID check alone cannot detect semantic duplication or prior exposure in model training.
 
 ## Matched analysis

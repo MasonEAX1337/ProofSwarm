@@ -1,7 +1,9 @@
 import { backup, DatabaseSync } from 'node:sqlite'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
+import type { Lemma } from '../../server/lemmas.ts'
 import { Knowledge } from '../../server/knowledge.ts'
 import { sha } from '../../verifier/official/pins.ts'
 
@@ -34,28 +36,65 @@ export async function freeze(dir: string, memory: string, name: string) {
   }
 }
 
-export function isolatedMemory(
-  dir: string,
-  run: string,
-  expected: z.infer<typeof snapshotSchema>,
-  excluded: string[],
-) {
+type Snapshot = z.infer<typeof snapshotSchema>
+
+function snapshotBytes(dir: string, expected: Snapshot) {
   const snapshot = snapshotSchema.parse(expected)
-  const bytes = readFileSync(file(dir, snapshot.name, '.frozen.sqlite'))
+  const path = file(dir, snapshot.name, '.frozen.sqlite')
+  if (['-wal', '-journal'].some((suffix) => existsSync(path + suffix)))
+    throw Error('Unexpected sidecar on frozen training snapshot')
+  const bytes = readFileSync(path)
   if (sha(bytes) !== snapshot.sha256) throw Error('Changed training snapshot')
+  return bytes
+}
+
+// Check the unmodified training snapshot, never the writable evaluation copy.
+// A valid receipt alone does not establish that a helper was in the training set.
+export function verifyRestored(
+  dir: string,
+  expected: Snapshot,
+  excluded: string[],
+  restored: Lemma[],
+) {
+  const bytes = snapshotBytes(dir, expected)
+  // A fresh copy avoids sidecar state and keeps SQLite off the original file.
+  const tmp = mkdtempSync(resolve(dir, 'review-'))
+  try {
+    const path = resolve(tmp, 'snapshot.sqlite')
+    writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' })
+    const check = new DatabaseSync(path, { readOnly: true })
+    try {
+      const previous = check.prepare(
+        "SELECT 1 FROM lemmas WHERE origin=? OR json_extract(payload,'$.origin')=? UNION ALL SELECT 1 FROM applications WHERE target=? LIMIT 1",
+      )
+      for (const target of excluded)
+        if (previous.get(target, target, target))
+          throw Error('Training overlap with evaluation panel')
+
+      const stored = check.prepare(
+        'SELECT payload FROM lemmas WHERE id=? AND module=? AND origin=?',
+      )
+      const ids = new Set<string>()
+      for (const item of restored) {
+        assert.ok(!ids.has(item.id), 'Duplicate restored helper')
+        ids.add(item.id)
+        const rows = stored.all(item.id, item.module, item.origin)
+        assert.equal(rows.length, 1, 'Helper missing or ambiguous in the frozen training snapshot')
+        assert.deepEqual(JSON.parse(String(rows[0].payload)), item, 'Changed training helper')
+      }
+    } finally {
+      check.close()
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+  return bytes
+}
+
+export function isolatedMemory(dir: string, run: string, expected: Snapshot, excluded: string[]) {
+  const bytes = verifyRestored(dir, expected, excluded, [])
   const path = file(dir, run, '.evaluation.sqlite')
   writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' })
-  const check = new DatabaseSync(path, { readOnly: true })
-  try {
-    const previous = check.prepare(
-      "SELECT 1 FROM lemmas WHERE origin=? OR json_extract(payload,'$.origin')=? UNION ALL SELECT 1 FROM applications WHERE target=? LIMIT 1",
-    )
-    for (const target of excluded)
-      if (previous.get(target, target, target))
-        throw Error('Training overlap with evaluation panel')
-  } finally {
-    check.close()
-  }
   return new Knowledge(path)
 }
 

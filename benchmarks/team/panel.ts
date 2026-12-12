@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
-import { localName, snapshotSchema } from './memory.ts'
+import { localName, snapshotSchema, verifyRestored } from './memory.ts'
 import { sha, versions } from '../../verifier/official/pins.ts'
 import { byId } from '../../server/official.ts'
 import { directModule } from '../../server/lemmas.ts'
@@ -237,6 +237,11 @@ export function audit(rows: Row[], load = read) {
       events,
       c.panel,
     )
+    if (c.snapshot) {
+      assert.ok(c.panel?.includes(c.problem))
+      assert.equal(events[2].type, 'restored')
+      verifyRestored(dir, c.snapshot, c.panel!, events[2].library)
+    }
     let tokens = 0,
       cached = 0,
       output = 0,

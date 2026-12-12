@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { localName } from './memory.ts'
+import { localName, verifyRestored } from './memory.ts'
 import { audit, design } from './panel.ts'
 import { environment, runOne } from './run.ts'
 import { packageAccepted, recheck } from '../../server/evaluation.ts'
@@ -134,6 +134,8 @@ if (import.meta.main) {
   const spec = read(name + '.panel.json')
   const order = read(name + '.order.json')
   const plan = assignment(name, spec, order)
+  const warm = plan.rows.find((row) => row.condition === 'warm')?.config
+  if (warm?.snapshot) verifyRestored(dir, warm.snapshot, warm.panel!, [])
   const worker = environment()
   guard(worker)
   const binding = format({ panel: sha(spec), order: sha(order), worker })
