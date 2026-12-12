@@ -21,7 +21,19 @@ export function StudyProgress() {
   if (!rows) return <p className="notice">Study journal unavailable. Check the local files.</p>
   return rows.map((s) => {
     const pilot = s.stage !== 'study'
-    const status = s.fault ? 'Review required' : s.ended ? 'Finished' : 'Incomplete'
+    const status = s.fault
+      ? 'Review required'
+      : s.ended
+        ? 'Finished'
+        : s.checkpoint
+          ? 'Paused between blocks'
+          : s.awaitingVerdict
+            ? 'Awaiting Lean verdict'
+            : s.reserved
+              ? 'Awaiting proposal'
+              : s.replayDue
+                ? 'Replay pending'
+                : 'Incomplete'
     return (
       <section key={s.stage} className="panel studyStatus">
         <div>

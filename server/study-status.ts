@@ -11,6 +11,10 @@ export function counters(raw: string, stage: 'pilot' | 'revision' | 'study') {
     verified = 0,
     runs = 0,
     limit = 0
+  let pending: { run: string; index: number; tokens: number } | undefined
+  let checkpoint = false
+  let replayDue = 0
+  let reserved = 0
   let ended = false,
     fault = false
   const count = (value: unknown) => {
@@ -26,7 +30,35 @@ export function counters(raw: string, stage: 'pilot' | 'revision' | 'study') {
       limit = count(e.approval.tokenLimit)
     }
     prev = sha(line)
+    // A proposal already consumed usage, even if its verifier is still working.
+    // Keep pending usage separate until its matching terminal event arrives.
+    if (pending && e.type !== 'slot') throw Error('Missing proposal verdict')
+    if (checkpoint && e.type !== 'resume') throw Error('Missing continuation')
+    if (e.type === 'checkpoint') {
+      if (stage !== 'study' || replayDue || fault) throw Error('Invalid checkpoint')
+      checkpoint = true
+    }
+    if (e.type === 'resume') {
+      if (!checkpoint) throw Error('Missing checkpoint')
+      checkpoint = false
+    }
+    if (e.type === 'reserve') reserved += count(e.slots.length)
+    if (e.type === 'proposal') {
+      pending = { run: e.run, index: count(e.slot.index), tokens: count(e.slot.tokens) }
+    }
     if (e.type === 'slot') {
+      if (reserved) reserved--
+      if (pending) {
+        if (
+          pending.run !== e.run ||
+          pending.index !== e.slot.index ||
+          pending.tokens !== e.slot.tokens ||
+          e.slot.result === 'unspent'
+        )
+          throw Error('Proposal mismatch')
+        pending = undefined
+      }
+      if (e.slot.result === 'accepted') replayDue++
       if (e.slot.result === 'unspent') continue
       slots++
       rejected += Number(e.slot.result === 'rejected')
@@ -38,10 +70,33 @@ export function counters(raw: string, stage: 'pilot' | 'revision' | 'study') {
       runs++
       fault ||= Boolean(e.fault)
     }
-    if (e.type === 'replay' && e.ok === true) verified++
-    if (e.type === 'end') ended = true
+    if (e.type === 'replay') {
+      if (!replayDue) throw Error('Unexpected replay')
+      replayDue--
+      if (e.ok === true) verified++
+      else fault = true
+    }
+    if (e.type === 'end') {
+      if (replayDue) throw Error('Missing replay')
+      ended = true
+    }
   }
-  return { stage, slots, tokens, rejected, malformed, verified, runs, limit, ended, fault }
+  return {
+    stage,
+    slots: slots + Number(!!pending),
+    tokens: tokens + (pending?.tokens ?? 0),
+    rejected,
+    malformed,
+    verified,
+    runs,
+    limit,
+    ended,
+    fault,
+    checkpoint,
+    reserved,
+    awaitingVerdict: !!pending,
+    replayDue,
+  }
 }
 export type StudyStatus = ReturnType<typeof counters>
 const cache = new Map<string, { stamp: string; data: StudyStatus }>()
