@@ -12,7 +12,10 @@ import { tactics, visible } from './search.ts'
 const installed = join(homedir(), '.local/lean-4.19.0-linux/bin/lean')
 const lean = process.env.LEAN_BIN || (existsSync(installed) ? installed : 'lean')
 const skill = readFileSync(new URL('../skills/proof-search.md', import.meta.url), 'utf8')
-const writer = readFileSync(new URL('../skills/proof-generation.md', import.meta.url), 'utf8')
+export const writer = readFileSync(
+  new URL('../skills/proof-generation.md', import.meta.url),
+  'utf8',
+)
 export let authIssue: string | undefined
 export function resetAuthIssue() {
   authIssue = undefined
@@ -135,16 +138,30 @@ export function decodeActions(text: string, menu = tactics) {
     .parse(JSON.parse(text))
   return { tactic: data.actions.map((i) => menu[i]).join('\n  '), notes: data.note }
 }
-export function usage(out: string) {
-  const events = out.split('\n').flatMap((line) => {
+function events(out: string) {
+  return out.split('\n').flatMap((line) => {
     try {
       return [JSON.parse(line)]
     } catch {
       return []
     }
   })
-  const turns = events.filter((e) => e?.type === 'turn.completed' && e.usage)
-  if (!turns.length) return {}
+}
+export function usage(out: string) {
+  const turns = events(out).filter((e) => e?.type === 'turn.completed')
+  const valid = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+  if (
+    !turns.length ||
+    turns.some(
+      ({ usage: u }) =>
+        !u ||
+        !valid(u.input_tokens) ||
+        !valid(u.output_tokens) ||
+        (u.cached_input_tokens !== undefined &&
+          (!valid(u.cached_input_tokens) || u.cached_input_tokens > u.input_tokens)),
+    )
+  )
+    return {}
   const sum = (key: string) => turns.reduce((n, e) => n + Number(e.usage[key] || 0), 0)
   return {
     tokens: sum('input_tokens') + sum('output_tokens'),
@@ -152,26 +169,53 @@ export function usage(out: string) {
     output: sum('output_tokens'),
   }
 }
-export async function codex(run: Run, a: Attempt, timeout: number) {
+export type Settings = { model: string; effort: 'low' | 'medium' | 'high' }
+export function inferenceMetadata(out: string, settings: Settings) {
+  const data = events(out)
+  const observed = new Set<string>()
+  const effort = new Set<string>()
+  for (const event of data) {
+    if (!event) continue
+    if (event.model) observed.add(event.model)
+    if (event.model_reasoning_effort) effort.add(event.model_reasoning_effort)
+    if (event.reasoning_effort) effort.add(event.reasoning_effort)
+    if (
+      event.type === 'model.rerouted' ||
+      event.type === 'model_reroute' ||
+      event.type === 'turn.failed' ||
+      event.type === 'error' ||
+      (event.item?.type && !['agent_message', 'reasoning'].includes(event.item.type))
+    ) {
+      throw Error('Unexpected model event or tool invocation')
+    }
+  }
+  if (
+    [...observed].some((x) => x !== settings.model) ||
+    [...effort].some((x) => x !== settings.effort)
+  )
+    throw Error('Inference configuration changed')
+  const totals = usage(out)
+  if (!totals.tokens || data.filter((e) => e?.type === 'turn.completed').length !== 1)
+    throw Error('Missing or ambiguous usage')
+  return {
+    ...totals,
+    observedModel: [...observed][0] ?? null,
+    observedEffort: [...effort][0] ?? null,
+  }
+}
+
+// Study callers supply the entire frozen prompt. Never return raw provider logs.
+export async function requestJSON(
+  prompt: string,
+  outputSchema: object,
+  model: string,
+  timeout: number,
+  effort?: Settings['effort'],
+) {
   if (!(await signedIn())) throw Error('ChatGPT login required. Run codex login, then resume.')
   const dir = await mkdtemp(join(tmpdir(), 'swarm-codex-'))
   try {
-    const writing = run.engine === 'proof'
-    await writeFile(join(dir, 'schema.json'), JSON.stringify(writing ? proofSchema : schema))
-    const menu = run.problem === replay.id ? witnessMenu : tactics
-    const packet = writing
-      ? proofPacket(run, a)
-      : {
-          strategy: strategy(run, a.branch),
-          maxActions: menu === witnessMenu ? 1 : 4,
-          definitions: run.target.definitions,
-          goal: a.stage === 'lemma' ? run.target.lemma : run.target.goal,
-          helper: a.sharedFrom != null ? run.target.lemma : null,
-          history: visible(run, a.branch)
-            .slice(-8)
-            .map((m) => [m.stage, m.tactic, m.state, m.log?.slice(-400), m.notes]),
-          menu: menu.map((s, i) => [i, s]),
-        }
+    await writeFile(join(dir, 'schema.json'), JSON.stringify(outputSchema))
     const result = await execute(
       'codex',
       [
@@ -188,7 +232,25 @@ export async function codex(run: Run, a: Attempt, timeout: number) {
         'forced_login_method="chatgpt"',
         '-c',
         'features.shell_tool=false',
-        ...(run.model === 'Codex default' ? [] : ['-m', run.model]),
+        ...(model === 'Codex default' ? [] : ['-m', model]),
+        ...(effort
+          ? [
+              '-c',
+              'model_reasoning_effort=' + JSON.stringify(effort),
+              '-c',
+              'web_search="disabled"',
+              '--disable',
+              'apps',
+              '--disable',
+              'plugins',
+              '--disable',
+              'memories',
+              '--disable',
+              'multi_agent',
+              '--disable',
+              'unified_exec',
+            ]
+          : []),
         '--output-schema',
         'schema.json',
         '-o',
@@ -197,20 +259,46 @@ export async function codex(run: Run, a: Attempt, timeout: number) {
       ],
       timeout,
       dir,
-      (writing ? writer : skill) + '\n' + JSON.stringify(packet),
+      prompt,
     )
-    Object.assign(a, usage(result.out))
     if (result.code !== 0) throw Error(cliFailure(result.out))
     resetAuthIssue()
-    try {
-      const response = await readFile(join(dir, 'answer.json'), 'utf8')
-      return writing ? decodeProof(response) : decodeActions(response, menu)
-    } catch (err) {
-      if (err instanceof InvalidProof) throw err
-      if (writing) throw new InvalidProof('Return a JSON object with proof and note fields.')
-      throw Error('Codex returned an invalid action sequence.')
-    }
+    const metadata = effort ? inferenceMetadata(result.out, { model, effort }) : usage(result.out)
+    const response = await readFile(join(dir, 'answer.json'), 'utf8').catch(() => '')
+    return { response, metadata }
   } finally {
     await rm(dir, { recursive: true, force: true })
+  }
+}
+
+export async function codex(run: Run, a: Attempt, timeout: number) {
+  const writing = run.engine === 'proof'
+  const menu = run.problem === replay.id ? witnessMenu : tactics
+  const packet = writing
+    ? proofPacket(run, a)
+    : {
+        strategy: strategy(run, a.branch),
+        maxActions: menu === witnessMenu ? 1 : 4,
+        definitions: run.target.definitions,
+        goal: a.stage === 'lemma' ? run.target.lemma : run.target.goal,
+        helper: a.sharedFrom != null ? run.target.lemma : null,
+        history: visible(run, a.branch)
+          .slice(-8)
+          .map((m) => [m.stage, m.tactic, m.state, m.log?.slice(-400), m.notes]),
+        menu: menu.map((s, i) => [i, s]),
+      }
+  const { response, metadata } = await requestJSON(
+    (writing ? writer : skill) + '\n' + JSON.stringify(packet),
+    writing ? proofSchema : schema,
+    run.model,
+    timeout,
+  )
+  Object.assign(a, metadata)
+  try {
+    return writing ? decodeProof(response) : decodeActions(response, menu)
+  } catch (err) {
+    if (err instanceof InvalidProof) throw err
+    if (writing) throw new InvalidProof('Return a JSON object with proof and note fields.')
+    throw Error('Codex returned an invalid action sequence.')
   }
 }
