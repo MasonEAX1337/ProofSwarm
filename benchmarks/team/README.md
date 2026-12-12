@@ -112,3 +112,7 @@ An unexpected CLI event halts the run. The terminal fault records only a fixed c
 ### Which statement the prover sees
 
 New runs record prompt version `focused-1`. A helper prover or repairer receives just its current closed statement, the task key, the reviewed context, the available dependency symbols and the shared history. The final writer receives the original goal. History keys name tasks and cannot be used as Lean identifiers. The proposal limit and feedback permissions are unchanged. The audit can reconstruct older prompts for existing journals and refuses mixed prompt versions within a panel. Freeze the worker before starting the panel. Any follow-up after a prompt change needs a separate design and separate results.
+
+### Where the budget went
+
+After the panel audit, use `node benchmarks/team/breakdown.ts <name>` to reconstruct the assigned runs, compare the audit byte for byte and split proposals and tokens among planning, helpers and final proofs. Each group reports invalid responses, duplicates, Repairer slots, Lean checks and successes. A valid plan contributes no Lean check. A final check after a new helper means that the fact was available. Only a successful deletion control can establish that the final script relied on it.

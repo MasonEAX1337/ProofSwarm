@@ -7,6 +7,10 @@ ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check the
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
+## v0.7 · Comparing specialist schedules
+
+The [five-arm study](benchmarks/team/README.md) separates private histories, shared diagnostics, collaborative planning and adaptive branch allocation. Its primary comparison holds the graph rules and rewards fixed and changes how the next branch is selected. Each completed panel can be audited for assignments, decisions, helper receipts and proof replays. The [budget breakdown](benchmarks/team/README.md#where-the-budget-went) reports how many proposals reached the final theorem.
+
 ## v0.6 · Budgeted proof planning
 
 The [planner](server/decomposition.ts) proposes a dependency graph of closed propositions. A six-attempt search can plan at most four helper steps because planning and final synthesis each need a slot. The schema and prompt share this limit. ProofSwarm rejects cycles, unreachable steps and direct repetitions of the target. A failed prerequisite blocks its descendants. The [specialist experiments](benchmarks/team/README.md) count invalid plans, failed steps and any blocked descendants alongside final outcomes.
