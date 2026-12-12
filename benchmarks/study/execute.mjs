@@ -3,128 +3,23 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { z } from 'zod'
-import { file, image, inputsFor, preflight } from './controls.mjs'
+import { parseArgs } from 'node:util'
+import { image, preflight } from './controls.mjs'
 import { sha, assertPinned } from '../../verifier/official/pins.ts'
 import { writer, requestJSON, signedIn } from '../../server/adapters.ts'
-import { proofSchema } from '../../server/proofs.ts'
+import { approvedInputs, schedule, build, checkerHash, limits, hash } from './protocol.mjs'
 import { checkMathlib } from '../../server/mathlib.ts'
-import { createRun } from '../../server/runner.ts'
+import { reviewCheckpoint } from './report.mjs'
 import { auditAccepted, studyRun } from '../../server/study.ts'
 
-const original = (name) => readFileSync(file(name), 'utf8')
-export function schedule(stage) {
-  const { read } = inputsFor(stage)
-  const [header, ...lines] = read('schedule.csv').trim().split('\n')
-  const columns = header.split(',')
-  return lines
-    .map((line, i) => ({
-      row: i + 1,
-      ...Object.fromEntries(line.split(',').map((v, j) => [columns[j], v])),
-    }))
-    .filter((row) => row.stage === (stage === 'revision' ? 'pilot' : stage))
-    .map((row) => ({ ...row, stage }))
-}
-export function build(row) {
-  const run = createRun({
-    problem: row.target,
-    policy: row.policy,
-    agents: +row.agents,
-    budget: +row.budget,
-    minutes: +row.minutes,
-    engine: row.engine,
-  })
-  assert.ok(run.target.official && !run.target.official.reference && !run.target.lemma)
-  return run
-}
-const hash = z.string().regex(/^[0-9a-f]{64}$/)
-const permission = z
-  .object({
-    stage: z.enum(['pilot', 'revision', 'study']),
-    manifest: hash,
-    model: z.string().regex(/^[a-z0-9][a-z0-9.-]+$/),
-    effort: z.enum(['low', 'medium', 'high']),
-    cli: z.string().regex(/^codex-cli \d+\.\d+\.\d+$/),
-    tokenLimit: z.number().int().positive(),
-    pilotReview: hash.optional(),
-    revisionReview: hash.optional(),
-  })
-  .strict()
 const command = (bin, ...args) => execFileSync(bin, args, { encoding: 'utf8' }).trim()
-export const revisionSchema = {
-  ...proofSchema,
-  properties: { ...proofSchema.properties, proof: { type: 'string', pattern: '\\S' } },
-}
 
-export const limits = Object.freeze({
-  modelMs: 180000,
-  checkerMs: 300000,
-  runMs: 3600000,
-  cpus: 2,
-  memory: '4g',
-  pids: 160,
-})
-export const checkerHash = () => sha(original('../../server/mathlib.ts'))
-// An optional, pre-outcome amendment changes the writer and response schema
-// together for every comparison arm. It cannot change the assigned problems.
-export function proposalInputs(stage, amended = false) {
-  const base = inputsFor(stage)
-  if (!amended)
-    return {
-      ...base,
-      writerHash: base.manifest.writerSha256,
-      schema: stage === 'revision' ? revisionSchema : proofSchema,
-    }
-  assert.equal(stage, 'study', 'Only the comparison can adopt the follow-up writer')
-  const followUp = inputsFor('revision')
-  assert.equal(followUp.manifest.originalManifest, sha(base.design))
-  assert.equal(sha(followUp.instructions), followUp.manifest.writerSha256)
-  const fingerprint = () => ({
-    ...base.fingerprint(),
-    'revision/manifest.json': sha(followUp.read('manifest.json')),
-    'revision/writer.md': sha(followUp.read('writer.md')),
-  })
-  return {
-    ...base,
-    instructions: followUp.instructions,
-    writerHash: followUp.manifest.writerSha256,
-    schema: revisionSchema,
-    fingerprint,
-  }
-}
-
-export function approvedInputs(stage) {
-  assert.ok(['pilot', 'revision', 'study'].includes(stage), 'Explicitly choose pilot or study')
-  const approval = permission.parse(JSON.parse(inputsFor(stage).read(stage + '.approval.json')))
-  const context = proposalInputs(stage, !!approval.revisionReview)
-  const inputs = context.fingerprint()
-  assert.equal(approval.manifest, inputs['manifest.json'])
-  assert.equal(approval.stage, stage)
-  if (stage !== 'pilot') {
-    const report = original('pilot.report.json')
-    assert.equal(approval.pilotReview, sha(report))
-    assert.equal(JSON.parse(report).readyForReview, true)
-    assert.equal(JSON.parse(report).journal, sha(original('pilot.jsonl')))
-    const recorded = JSON.parse(original('pilot.jsonl').split('\n')[0]).approval
-    for (const field of ['model', 'cli', 'effort']) assert.equal(approval[field], recorded[field])
-  }
-  if (approval.revisionReview) {
-    const report = original('revision/revision.report.json')
-    const journal = original('revision/revision.jsonl')
-    const summary = JSON.parse(report)
-    assert.equal(approval.revisionReview, sha(report))
-    assert.equal(summary.stage, 'revision')
-    assert.equal(summary.readyForReview, true)
-    assert.equal(summary.journal, sha(journal))
-    const header = JSON.parse(journal.split('\n')[0])
-    assert.equal(header.stage, 'revision')
-    assert.deepEqual(header.approval, approvedInputs('revision').approval)
-    assert.equal(header.writer, context.writerHash)
-    assert.equal(header.schema, sha(JSON.stringify(context.schema)))
-  }
-  return { ...context, approval, inputs }
-}
-
-async function runStage(stage) {
+async function runStage(stage, options) {
+  const resume = options.resume === undefined ? undefined : hash.parse(options.resume)
+  const blocks =
+    options.blocks === undefined ? 24 : z.coerce.number().int().min(1).max(24).parse(options.blocks)
+  if (resume || options.blocks !== undefined)
+    assert.equal(stage, 'study', 'Only complete comparison blocks can be checkpointed')
   const { read, path, manifest, instructions, fingerprint, approval, inputs, schema, writerHash } =
     approvedInputs(stage)
   const rows = schedule(stage)
@@ -139,6 +34,7 @@ async function runStage(stage) {
     'benchmarks/study',
     'skills/proof-generation.md',
     'package-lock.json',
+    'package.json',
   ]
   assert.equal(
     command('git', 'status', '--porcelain', '--', ...paths),
@@ -158,28 +54,46 @@ async function runStage(stage) {
   }
   guard()
   const log = path(stage + '.jsonl')
-  writeFileSync(log, '', { flag: 'wx', mode: 0o600 })
+  let from = 0
   let prev = null
+  if (resume) {
+    const raw = readFileSync(log, 'utf8')
+    const state = reviewCheckpoint(raw)
+    assert.equal(state.journal, resume, 'Checkpoint changed')
+    assert.equal(state.docker, docker)
+    // Permit unrelated commits between invocations, never a change to runner inputs.
+    command('git', 'diff', '--quiet', state.revision, revision, '--', ...paths)
+    assert.ok(state.allowance.spent < allowance.limit, 'Usage ceiling reached')
+    Object.assign(allowance, state.allowance)
+    from = state.completed
+    prev = sha(raw.trimEnd().split('\n').at(-1))
+    // An exclusive claim prevents two processes from extending the same prefix.
+    writeFileSync(path('study.resume-' + resume), resume + '\n', { flag: 'wx', mode: 0o600 })
+    assert.equal(sha(readFileSync(log)), resume)
+  } else writeFileSync(log, '', { flag: 'wx', mode: 0o600 })
   const append = (event) => {
     const line = JSON.stringify({ prev, ...event })
     appendFileSync(log, line + '\n', { flush: true })
     prev = sha(line)
   }
-  append({
-    type: 'start',
-    stage,
-    approval,
-    inputs,
-    docker,
-    revision,
-    pins: manifest.pins,
-    writer: sha(instructions ?? writer),
-    schema: sha(JSON.stringify(schema)),
-    checker: checkerHash(),
-    limits,
-    started: Date.now(),
-  })
-  for (const row of rows) {
+  if (resume) append({ type: 'resume', checkpoint: resume, revision, started: Date.now() })
+  else
+    append({
+      type: 'start',
+      stage,
+      approval,
+      inputs,
+      docker,
+      revision,
+      pins: manifest.pins,
+      writer: sha(instructions ?? writer),
+      schema: sha(JSON.stringify(schema)),
+      checker: checkerHash(),
+      limits,
+      started: Date.now(),
+    })
+  const to = Math.min(from + blocks * 3, rows.length)
+  for (const row of rows.slice(from, to)) {
     guard()
     assert.ok(allowance.spent < allowance.limit, 'Usage ceiling reached')
     const r = build(row)
@@ -220,10 +134,18 @@ async function runStage(stage) {
     if (outcome.fault) throw Error(outcome.fault)
   }
   guard()
-  append({ type: 'end', allowance, ended: Date.now() })
+  if (to < rows.length) {
+    assert.notEqual(rows[to - 1].block, rows[to].block)
+    append({ type: 'checkpoint', completed: to, allowance, ended: Date.now() })
+    console.log('Verified checkpoint', reviewCheckpoint(readFileSync(log, 'utf8')))
+  } else append({ type: 'end', allowance, ended: Date.now() })
 }
 
 if (import.meta.main) {
   assert.equal(process.argv[2], '--live')
-  await runStage(process.argv[3])
+  const { values } = parseArgs({
+    args: process.argv.slice(4),
+    options: { blocks: { type: 'string' }, resume: { type: 'string' } },
+  })
+  await runStage(process.argv[3], values)
 }

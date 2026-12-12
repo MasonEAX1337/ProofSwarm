@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict'
 
 import { inputsFor } from './controls.mjs'
-import { build, schedule, proposalInputs } from './execute.mjs'
-import { review, reviewSimulation } from './report.mjs'
+import { build, schedule, proposalInputs } from './protocol.mjs'
+import { review, reviewSimulation, reviewCheckpoint } from './report.mjs'
 import { sha } from '../../verifier/official/pins.ts'
 import { studyRun } from '../../server/study.ts'
 
@@ -48,7 +48,7 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
     },
     inputs,
   })
-  for (const row of rows) {
+  for (const [i, row] of rows.entries()) {
     const r = build(row)
     append({ type: 'run', run: r.id, row, started: r.created })
     let sample = 0
@@ -73,6 +73,17 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
       check: async () => ({ ok: false, log: 'fixture' }),
     })
     assert.ok(!outcome.fault)
+    if (stage === 'study' && (i === 2 || i === 8)) {
+      append({ type: 'checkpoint', completed: i + 1, allowance, ended: Date.now() })
+      const prefix = lines.join('\n') + '\n'
+      const state = reviewCheckpoint(prefix, true)
+      assert.equal(state.completed, i + 1)
+      assert.deepEqual(state.allowance, allowance)
+      assert.equal(state.readyForReview, false)
+      assert.throws(() => reviewSimulation(stage, prefix))
+      assert.throws(() => reviewCheckpoint(prefix.trimEnd(), true))
+      append({ type: 'resume', checkpoint: state.journal, started: Date.now() })
+    }
   }
   append({ type: 'end', allowance, ended: Date.now() })
   const data = lines.join('\n')
@@ -95,6 +106,13 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
   assert.throws(() => reviewSimulation(stage, data.replace('"history":[]', '"history":[123]')))
   // Rebuild the hash chain after each change so semantic checks are exercised.
   for (const mutate of [
+    ...(stage === 'study'
+      ? [
+          (e) => e.find((x) => x.type === 'checkpoint').completed--,
+          (e) => e.find((x) => x.type === 'checkpoint').allowance.spent++,
+          (e) => (e.find((x) => x.type === 'resume').checkpoint = sha('bad')),
+        ]
+      : []),
     (e) => e.at(-1).allowance.limit++,
     (e) => (e.find((x) => x.type === 'slot').slot.observedModel = 'other'),
     (e) => e.find((x) => x.type === 'reserve').slots[0].branch++,

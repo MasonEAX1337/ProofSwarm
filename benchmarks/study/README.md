@@ -64,3 +64,16 @@ The default study uses the original writer and schema. If the excluded follow-up
 The amended protocol applies the exact follow-up instructions and nonempty proof schema to **every** proposal in all three arms. The held-out statement packets, imports, target selection, checker, arm order, budgets and analysis remain those of the original study. The writer hash in the study header records the effective instructions. The original manifest remains unchanged. The reader checks both manifests, the prompt, the schema and the link to the reviewed follow-up. Report this as a protocol amendment and disclose the selection rationale.
 
 Use `node benchmarks/study/simulate.mjs --amended` after preparing both sets of offline controls. This checks the alternative inputs, all 432 synthetic comparison slots and rejection of a journal that changes protocols. It has no access to provider calls and does not authorize inference.
+
+## Pausing between matched blocks
+
+The study can stop after a whole number of additional three-policy blocks. For example, start with one block and inspect its checkpoint locally.
+
+```sh
+node benchmarks/study/execute.mjs --live study --blocks 1
+node benchmarks/study/report.mjs study --checkpoint
+```
+
+Use the full `journal` digest printed by the checker to continue. For example, after setting `CHECKPOINT` to that digest, run `node benchmarks/study/execute.mjs --live study --resume "$CHECKPOINT" --blocks 3` for three more blocks. Omitting the block count schedules the remainder. Each continuation checks every previous reservation, outcome and positive replay, the cumulative usage, the Docker image, the frozen inputs and the tracked runner files against the original commit. It records the current commit and exclusively claims the checkpoint before appending. The final report records time between invocations separately as `idleMs` when positive.
+
+A checkpoint is for operational checks only. It cannot produce an interim effect estimate. Keep the full assignment and stopping rules fixed. A partial wave, crash, failed replay or usage stop is never a clean checkpoint. Preserve the journal and any claim file for review. Do not restart from an earlier prefix.

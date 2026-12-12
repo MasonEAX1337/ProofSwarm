@@ -1,7 +1,14 @@
 import { writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { inputsFor } from './controls.mjs'
-import { schedule, build, approvedInputs, checkerHash, proposalInputs, limits } from './execute.mjs'
+import {
+  schedule,
+  build,
+  approvedInputs,
+  checkerHash,
+  proposalInputs,
+  limits,
+} from './protocol.mjs'
 import { sha } from '../../verifier/official/pins.ts'
 import { frozenPrompt, auditAccepted } from '../../server/study.ts'
 import { generatedSource, repairParent } from '../../server/proofs.ts'
@@ -17,17 +24,21 @@ export function reviewSimulation(stage, raw) {
   return audit(stage, raw, true)
 }
 
-function audit(stage, raw, fixture) {
+// A clean checkpoint can authorize the next assigned block, never a result.
+// Recompute the entire prefix, including positive replays and usage, first.
+export function reviewCheckpoint(raw, fixture = false) {
+  return audit('study', raw, fixture, true)
+}
+
+function audit(stage, raw, fixture, checkpoint = false) {
   let previous = null
-  const events = raw
-    .trimEnd()
-    .split('\n')
-    .map((line) => {
-      const event = JSON.parse(line)
-      assert.equal(event.prev, previous)
-      previous = sha(line)
-      return event
-    })
+  const lines = raw.trimEnd().split('\n')
+  const events = lines.map((line) => {
+    const event = JSON.parse(line)
+    assert.equal(event.prev, previous)
+    previous = sha(line)
+    return event
+  })
   let cursor = 0
   function next(type, run) {
     const e = events[cursor++]
@@ -90,7 +101,38 @@ function audit(stage, raw, fixture) {
   const ids = new Set()
   let spent = 0,
     calls = 0
+  let idleMs = 0
   for (const row of rows) {
+    if (events[cursor]?.type === 'checkpoint') {
+      assert.equal(stage, 'study')
+      const pause = next('checkpoint')
+      assert.ok(
+        runs.length > 0 && runs.length % 3 === 0 && rows[runs.length - 1].block !== row.block,
+        'Checkpoint inside a block',
+      )
+      assert.equal(pause.completed, runs.length)
+      assert.ok(Number.isSafeInteger(pause.ended) && pause.ended >= previousEnd)
+      checkAllowance(pause.allowance, header.approval.tokenLimit, rows.length * 6, spent, calls)
+      const digest = sha(lines.slice(0, cursor).join('\n') + '\n')
+      if (checkpoint && cursor === events.length) {
+        assert.equal(sha(raw), digest, 'Checkpoint must end with a full journal line')
+        return {
+          stage,
+          readyForReview: false,
+          completed: runs.length,
+          allowance: pause.allowance,
+          journal: digest,
+          revision: header.revision,
+          docker: header.docker,
+        }
+      }
+      const resume = next('resume')
+      assert.equal(resume.checkpoint, digest)
+      if (!fixture) assert.match(resume.revision, /^[a-f0-9]{40}$/)
+      assert.ok(Number.isSafeInteger(resume.started) && resume.started >= pause.ended)
+      idleMs += resume.started - pause.ended
+      previousEnd = resume.started
+    }
     const start = next('run')
     assert.deepEqual(start.row, row)
     assert.ok(Number.isSafeInteger(start.started) && start.started >= previousEnd)
@@ -215,6 +257,7 @@ function audit(stage, raw, fixture) {
       wallMs: outcome.ended - start.started,
     })
   }
+  assert.ok(!checkpoint, 'Study already complete')
   const finish = next('end')
   assert.equal(cursor, events.length)
   assert.ok(finish.ended >= previousEnd)
@@ -259,6 +302,7 @@ function audit(stage, raw, fixture) {
     calls,
     spent,
     elapsedMs: finish.ended - header.started,
+    ...(idleMs ? { idleMs } : {}),
     totals,
     runs,
     analysis: stage === 'study' ? estimate(runs) : undefined,
@@ -269,6 +313,11 @@ function audit(stage, raw, fixture) {
 if (import.meta.main) {
   const stage = process.argv[2]
   const { read, path } = inputsFor(stage)
+  if (process.argv[3] === '--checkpoint') {
+    assert.equal(stage, 'study')
+    console.log(reviewCheckpoint(read('study.jsonl')))
+    process.exit(0)
+  }
   const report = review(stage, read(stage + '.jsonl'))
   const body = JSON.stringify(report, null, 2) + '\n'
   writeFileSync(path(stage + '.report.json'), body, { flag: 'wx', mode: 0o600 })
