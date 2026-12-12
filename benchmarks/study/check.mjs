@@ -157,6 +157,7 @@ assert.deepEqual(tied.interval95, [0, 0])
 assert.equal(tied.bootstrapResamples, 531441)
 const allWins = estimate(fixture.map((r) => ({ ...r, verified: r.policy === 'adaptive' })))
 assert.equal(allWins.wins, 24)
+assert.equal(allWins.passesNumericalThreshold, true)
 assert.deepEqual(allWins.interval95, [1, 1])
 const one = structuredClone(fixture)
 one.find((r) => r.policy === 'independent').verified = true
@@ -165,6 +166,17 @@ const result = estimate(one)
 assert.equal(result.losses, 1)
 assert.equal(result.adaptiveMinusIndependent, -1 / 24)
 assert.equal(result.faults.length, 1)
+assert.deepEqual(result.withoutFaultyBlocks, {
+  blocks: 23,
+  excluded: 1,
+  adaptiveMinusIndependent: 0,
+})
+assert.equal(
+  estimate(fixture.map((r) => ({ ...r, fault: true }))).withoutFaultyBlocks
+    .adaptiveMinusIndependent,
+  null,
+)
+assert.equal(result.passesNumericalThreshold, false)
 assert.deepEqual(result.interval95, [-3 / 24, 0])
 assert.throws(() => estimate(fixture.slice(1)))
 assert.throws(() => estimate([...fixture, fixture[0]]))

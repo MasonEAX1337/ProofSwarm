@@ -7,6 +7,14 @@ ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check the
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
+## Research branch
+
+The [controlled study](benchmarks/study/README.md) measures sharing failed attempts and diagnostics. Its pilot and comparison have separate budgets, journals and approval gates. On the local dashboard, choose **Experiments → Local session** to see counters for any journals present. Dashboard session exports exclude study data.
+
+The [specialist runner](benchmarks/team/README.md) adds dependency planning, verified Mathlib helpers, an optional SQLite library and five search arms. Its serial decisions differ from the frozen three-arm protocol. Keep results from the two designs separate.
+
+See the [milestone evidence and remaining evaluations](docs/research.md). The latest released version remains v0.3.1.
+
 ## v0.3.1 · Docker Desktop on macOS
 
 The dashboard and Codex CLI run natively on the Mac. Docker provisions separate Linux Lean toolchains for [Std proof generation](docs/proof-repair.md) and [official Mathlib checks](docs/mathlib.md). Generated proofs still run in network-disabled, non-root containers with read-only inputs. Linux CI retains the existing elan and bind-mount workflow.

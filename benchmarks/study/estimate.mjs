@@ -72,10 +72,29 @@ export function estimate(outcomes) {
       if (accumulated >= q * weight) return value / (panel.length * 2)
     }
   }
+  // If any arm was faulty, remove the entire target × repetition triple for
+  // this secondary estimate. Keep the denominator explicit, including zero.
+  const block = (r) => JSON.stringify([r.target, r.repetition])
+  const removed = new Set(outcomes.filter((r) => r.fault).map(block))
+  const retained = outcomes.filter((r) => !removed.has(block(r)))
+  const blocks = retained.length / policies.length
+  const successes = (policy) => retained.filter((r) => r.policy === policy && r.verified).length
+  const gain = (wins - losses) / (panel.length * 2)
+  const interval95 = [quantile(0.025), quantile(0.975)]
   return {
     rates,
-    adaptiveMinusIndependent: (wins - losses) / (panel.length * 2),
-    interval95: [quantile(0.025), quantile(0.975)],
+    adaptiveMinusIndependent: gain,
+    adaptiveMinusSingle: rates.adaptive - rates.single,
+    independentMinusSingle: rates.independent - rates.single,
+    interval95,
+    passesNumericalThreshold: gain >= 0.1 && interval95[0] > 0,
+    withoutFaultyBlocks: {
+      blocks,
+      excluded: removed.size,
+      adaptiveMinusIndependent: blocks
+        ? (successes('adaptive') - successes('independent')) / blocks
+        : null,
+    },
     wins,
     losses,
     ties: 2 * panel.length - wins - losses,
