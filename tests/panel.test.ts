@@ -1,0 +1,105 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { design, compare, audit } from '../benchmarks/team/panel.ts'
+import { sha, versions } from '../verifier/official/pins.ts'
+import { teamSearch } from '../server/team.ts'
+import { createRun } from '../server/runner.ts'
+
+const input = {
+  name: 'fixture',
+  seed: 'study',
+  model: 'fixture',
+  effort: 'medium',
+  minutes: 10,
+  budget: 6,
+  tokenLimit: 1000,
+  targets: [{ problem: 'OeisA158110.a_0', definitions: '' }],
+}
+
+test('reverse matched orders, pair repetitions by target and detect missing or duplicate results', () => {
+  const targets = Array.from({ length: 5 }, (_, i) => ({ problem: 'test' + i, definitions: '' }))
+  const p = design({ ...input, targets })
+  assert.deepEqual(p, design({ ...input, targets }))
+  assert.equal(p.maximumCalls, 300)
+  const first = p.rows.filter((r) => r.repetition === 1)
+  assert.equal(new Set(first.filter((_, i) => i % 5 === 0).map((r) => r.condition)).size, 5)
+  for (const t of targets) {
+    const arms = p.rows.filter((r) => r.config.problem === t.problem).map((r) => r.condition)
+    assert.deepEqual(arms.slice(0, 5), arms.slice(5).reverse())
+  }
+  const synthetic = p.rows.map((r) => ({
+    problem: r.config.problem,
+    repetition: r.repetition,
+    condition: r.condition,
+    solved: r.condition === 'adaptive',
+    calls: 6,
+    tokens: 60,
+    wallMs: 100,
+    lemmas: 0,
+    reused: 0,
+    invalid: 0,
+    duplicates: 0,
+  }))
+  const result = compare(p, synthetic)
+  assert.equal(result.contrasts[0].wins, 10)
+  assert.deepEqual(result.contrasts[0].interval95, [1, 1])
+  assert.deepEqual(result.contrasts[1].interval95, [0, 0])
+  assert.throws(() => compare(p, synthetic.slice(1)))
+  assert.throws(() => compare(p, [synthetic[1], ...synthetic.slice(1)]))
+  assert.throws(() => design({ ...input, targets: [targets[0], targets[0]] }))
+  const memory = design({ ...input, targets, snapshot: { name: 'frozen', sha256: 'a'.repeat(64) } })
+  assert.equal(memory.rows.length, 20)
+  for (const { condition, config } of memory.rows) {
+    assert.equal(config.arm, 'adaptive')
+    assert.equal(!!config.snapshot, condition === 'warm')
+    if (condition === 'warm') assert.equal(config.panel?.length, 5)
+  }
+})
+
+test('audit real team journals from a stub provider and refuse changes to history, settings and costs', async () => {
+  const plan = design(input)
+  const files = new Map<string, string>()
+  for (const { config: c } of plan.rows) {
+    const raw = JSON.stringify(c)
+    files.set(c.name + '.json', raw)
+    const events: object[] = [
+      { config: sha(raw), pins: versions, cli: 'fixture', docker: 'offline', revision: 'test' },
+    ]
+    const r = createRun({
+      problem: c.problem,
+      budget: c.budget,
+      engine: 'proof',
+      agents: c.arm === 'single' ? 1 : 3,
+      policy: c.arm === 'single' || c.arm === 'independent' ? c.arm : 'adaptive',
+      minutes: c.minutes,
+    })
+    await teamSearch(
+      r,
+      {
+        arm: c.arm,
+        tokenLimit: c.tokenLimit,
+        definitions: c.definitions,
+        settings: { model: c.model, effort: c.effort },
+      },
+      {
+        append: (e) => events.push(e),
+        propose: async () => ({ response: '{}', metadata: { tokens: 15 } }),
+        prove: async () => assert.fail('Unexpected worker'),
+        finish: async () => assert.fail('Unexpected checker'),
+      },
+    )
+    files.set(c.name + '.jsonl', events.map((e) => JSON.stringify(e)).join('\n'))
+  }
+  const load = (f: string) => files.get(f)!
+  const rows = audit(plan.rows, load)
+  assert.equal(rows.length, 10)
+  assert.ok(rows.every((r) => r.tokens === 90 && !r.solved && r.invalid === 6))
+  assert.equal(compare(plan, rows).totals.adaptive.tokensPerSuccess, null)
+  const path = plan.rows[0].config.name + '.jsonl'
+  const original = load(path)
+  for (const change of ['"history":[]', '"tokens":15', '"effort":"medium"', '"type":"end"']) {
+    assert.ok(original.includes(change))
+    files.set(path, original.replace(change, '"modified":true'))
+    assert.throws(() => audit(plan.rows, load))
+  }
+})

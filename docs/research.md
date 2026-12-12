@@ -23,6 +23,8 @@ npm run mathlib:check
 node verifier/official/helpers.ts
 ```
 
+The [matched panel protocol](../benchmarks/team/README.md#matched-analysis) freezes the assignment for the five-arm and memory comparisons separately. It requires separate verification receipts for accepted proofs before analysis.
+
 The internal helper worker accepts a deliberately restricted subset of single-line closed propositions and direct Formal Conjectures imports. A pinned helper is valid only for its import and checker environment. Both internal and final checks run in isolated Linux containers. The full final theorem goes to the upstream checker. A positive helper audit alone earns no solved goal.
 
 ## Interpretation
