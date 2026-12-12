@@ -84,3 +84,11 @@ The seed `ProofSwarm-specialists-01` ranks catalogue entries classified Known wi
 For memory, reserve two other families per domain. Pair one training declaration with a distinct evaluation declaration in each module. The resulting 13 statements span nine families. Review names, notation and possible logical equivalences before use. An index label gives no guarantee about formal difficulty, whether an informal result has a Lean proof or what an underlying model has seen.
 
 The candidate file has no approved budget and does not start a comparison. At six proposals per run, the five-arm design would allow 300 calls across 50 runs. A separate memory design would allow 96 calls across 16 evaluation runs, plus any separately budgeted training. Freeze the library before either memory condition sees evaluation data. Retain modules with no retrieved hits to avoid conditioning the comparison on favorable matches.
+
+## Running one matched block
+
+A block is one target and one repetition across all conditions in the assigned order. The block driver is optional. It replaces manually copying configurations into the single-run driver. After planning a panel, review the order, settings, target controls and expected usage. From a clean runner commit, freeze its CLI version, Docker image, commit and panel file hashes with `node benchmarks/team/block.ts freeze <name>`. Freezing never calls a model and creates an exclusive local execution record.
+
+Use `node benchmarks/team/block.ts --live <name> 1` for just the first authorized block. Specify the next one-based number for each later invocation. A scheduling block contains five serial runs and a memory block contains two. The command requires the original worker and checks all earlier journals before starting. It rejects gaps and partial or preexisting assignments, writes each configuration exclusively, and audits each completed row before moving to the next. Each distinct accepted source gets a blinded local certificate and a fresh replay. The runner accepts an existing matching replay in the same environment for a repeated proof. This local check still needs independent review.
+
+A fault or interruption stops the block. Preserve all files and review partial results instead of repeating a slot. Complete the planned panel before running the panel analysis. No command starts a second block.
