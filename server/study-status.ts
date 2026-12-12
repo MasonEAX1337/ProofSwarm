@@ -14,6 +14,7 @@ export function counters(raw: string, stage: 'pilot' | 'revision' | 'study') {
   let pending: { run: string; index: number; tokens: number } | undefined
   let checkpoint = false
   let reviewedFaults = 0
+  let missingUsage = 0
   let replayDue = 0
   let reserved = 0
   let ended = false,
@@ -41,9 +42,15 @@ export function counters(raw: string, stage: 'pilot' | 'revision' | 'study') {
         !fault ||
         replayDue ||
         reserved ||
-        e.decision !== 'retain-checker-oom'
+        !['retain-checker-oom', 'retain-unmetered-event'].includes(e.decision)
       )
         throw Error('Unexpected adjudication')
+      if (e.decision === 'retain-unmetered-event') {
+        const next = tokens + count(e.remaining)
+        if (!missingUsage || next <= tokens || next > limit)
+          throw Error('Invalid continuation limit')
+        limit = next
+      }
       reviewedFaults++
       fault = false
     }
@@ -77,7 +84,8 @@ export function counters(raw: string, stage: 'pilot' | 'revision' | 'study') {
       rejected += Number(e.slot.result === 'rejected')
       malformed += Number(e.slot.result === 'malformed')
       fault ||= e.slot.result === 'fault'
-      tokens += count(e.slot.tokens ?? 0)
+      if (e.slot.tokens == null) missingUsage++
+      else tokens += count(e.slot.tokens)
     }
     if (e.type === 'outcome') {
       runs++
@@ -106,6 +114,7 @@ export function counters(raw: string, stage: 'pilot' | 'revision' | 'study') {
     ended,
     fault,
     reviewedFaults,
+    missingUsage,
     checkpoint,
     reserved,
     awaitingVerdict: !!pending,

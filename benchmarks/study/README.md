@@ -107,3 +107,15 @@ node benchmarks/study/execute.mjs --live study --after-oom "$DIGEST" --evidence 
 The command checks the evidence, records the decision and current revision, and moves to the next scheduled row. It never turns the fault into a clean checkpoint. A partially completed triple counts toward the requested block count. The first application permits an explicit change to the review tools and continuation logic while checking that the live execution loop and proof generation, checker, assignment and estimator inputs remain fixed. Subsequent clean checkpoints require the reviewed runner files.
 
 The primary estimate retains the faulty run, scoring zero absent an accepted goal. The sensitivity estimate removes the entire affected triple. The report separates reserved, charged and unspent slots. Unknown usage cannot be treated as zero. A positive result with any checker fault requires disclosure and further review even if the numerical threshold passes. Exercise the interrupted path on fixtures with `node benchmarks/study/simulate.mjs --amended --oom`.
+
+## Discarded provider events
+
+An unexpected event stops inference. The provider adapter rejects the whole answer before returning a proof or usage. The generic exception alone cannot identify a specific tool invocation, provider error or reroute. Preserve the terminal outcome and entire journal. Do not retry the call, send its answer to Lean, or assume zero cost.
+
+If manual review cannot recover usage, the original numerical ceiling cannot be certified. Keep that limitation explicit. Any continuation needs a separately authorized numerical limit for the remaining rows and must be disclosed in the analysis. After reviewing `node benchmarks/study/report.mjs study --interrupted`, supply the exact journal digest and the **additional** reported-token allowance. This path accepts only a complete fault outcome with the original reservation, known start and end times, and the precise adapter rejection with no response, proposal or usage fields.
+
+```sh
+node benchmarks/study/execute.mjs --live study --after-discard "$DIGEST" --remaining-tokens "$ADDITIONAL" --blocks 1
+```
+
+The runner adds the new allowance to previously reported usage and rejects a combined metered ceiling above the prior one. Interim `allowance.spent` tracks reported usage only. As before, the guard runs between calls. Additional interruptions require fresh review. The report preserves the unknown call in the attempt and fault counts, sets total consumption and affected per-success costs to null, and lists known usage separately. The sensitivity analysis drops whole affected triples. Check both fault paths together with `node benchmarks/study/simulate.mjs --amended --oom --discard`. Never interpret a missing token count as proof of adherence to the initial ceiling.

@@ -9,7 +9,7 @@ import { sha, assertPinned } from '../../verifier/official/pins.ts'
 import { writer, requestJSON, signedIn } from '../../server/adapters.ts'
 import { approvedInputs, schedule, build, checkerHash, limits, hash } from './protocol.mjs'
 import { checkMathlib } from '../../server/mathlib.ts'
-import { boundary, checkOom, checkRepair } from './interruption.ts'
+import { boundary, checkOom, checkRepair, remainingLimit } from './interruption.ts'
 import { reviewCheckpoint, reviewInterrupted } from './report.mjs'
 import { auditAccepted, studyRun } from '../../server/study.ts'
 
@@ -17,16 +17,24 @@ const command = (bin, ...args) => execFileSync(bin, args, { encoding: 'utf8' }).
 
 async function runStage(stage, options) {
   const afterKill = options['after-oom'] !== undefined
+  const afterDiscard = options['after-discard'] !== undefined
+  const repair = afterKill || afterDiscard
   assert.ok(
-    !afterKill || options.resume === undefined,
-    'Choose a clean checkpoint or an interruption',
+    [options.resume, options['after-oom'], options['after-discard']].filter((x) => x !== undefined)
+      .length <= 1,
+    'Choose one continuation',
   )
   assert.equal(
     afterKill,
     options.evidence !== undefined,
-    'Provide matching Docker events only for an interruption',
+    'Docker evidence required only for a memory kill',
   )
-  const digest = afterKill ? options['after-oom'] : options.resume
+  assert.equal(
+    afterDiscard,
+    options['remaining-tokens'] !== undefined,
+    'Set a separate allowance for unmetered events',
+  )
+  const digest = options['after-oom'] ?? options['after-discard'] ?? options.resume
   const resume = digest === undefined ? undefined : hash.parse(digest)
   let decision
   const blocks =
@@ -71,11 +79,11 @@ async function runStage(stage, options) {
   let prev = null
   if (resume) {
     const raw = readFileSync(log, 'utf8')
-    const state = afterKill ? reviewInterrupted(raw) : reviewCheckpoint(raw)
+    const state = repair ? reviewInterrupted(raw) : reviewCheckpoint(raw)
     assert.equal(state.journal, resume, 'Checkpoint changed')
     assert.equal(state.docker, docker)
     // Permit unrelated commits between invocations, never a change to runner inputs.
-    if (afterKill) {
+    if (repair) {
       const changed = command(
         'git',
         'diff',
@@ -90,12 +98,25 @@ async function runStage(stage, options) {
         .filter(Boolean)
       const runner = (ref) => command('git', 'show', ref + ':benchmarks/study/execute.mjs')
       checkRepair(changed, runner(state.revision), runner(revision))
-      const evidence = readFileSync(options.evidence, 'utf8')
-      checkOom(evidence, state.details)
+      assert.equal(
+        afterDiscard,
+        state.details.kind === 'discarded-event',
+        'Wrong interruption type',
+      )
+      const evidence = afterKill ? readFileSync(options.evidence, 'utf8') : undefined
+      if (afterKill) checkOom(evidence, state.details)
+      const remaining = afterDiscard ? Number(options['remaining-tokens']) : undefined
+      if (afterDiscard)
+        state.allowance.limit = remainingLimit(
+          state.allowance.limit,
+          state.allowance.spent,
+          remaining,
+        )
       const run = JSON.parse(raw.trimEnd().split('\n').at(-1)).run
       decision = {
         type: 'adjudication',
-        decision: 'retain-checker-oom',
+        decision: afterKill ? 'retain-checker-oom' : 'retain-unmetered-event',
+        remaining,
         run,
         revision,
         journal: resume,
@@ -103,7 +124,7 @@ async function runStage(stage, options) {
         evidence,
       }
     } else command('git', 'diff', '--quiet', state.revision, revision, '--', ...paths)
-    assert.ok(state.allowance.spent < allowance.limit, 'Usage ceiling reached')
+    assert.ok(state.allowance.spent < state.allowance.limit, 'Usage ceiling reached')
     Object.assign(allowance, state.allowance)
     from = state.completed
     prev = sha(raw.trimEnd().split('\n').at(-1))
@@ -190,6 +211,8 @@ if (import.meta.main) {
       blocks: { type: 'string' },
       resume: { type: 'string' },
       'after-oom': { type: 'string' },
+      'after-discard': { type: 'string' },
+      'remaining-tokens': { type: 'string' },
       evidence: { type: 'string' },
     },
   })

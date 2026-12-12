@@ -13,7 +13,13 @@ import { sha } from '../../verifier/official/pins.ts'
 import { frozenPrompt, auditAccepted } from '../../server/study.ts'
 import { generatedSource, repairParent } from '../../server/proofs.ts'
 import { checkMeter, checkReservation, checkAllowance } from '../../server/studyAudit.ts'
-import { checkOom, checkerKill } from './interruption.ts'
+import {
+  checkOom,
+  checkerKill,
+  unexpectedEvent,
+  checkDiscarded,
+  remainingLimit,
+} from './interruption.ts'
 import { estimate } from './estimate.mjs'
 
 const sum = (items, fn) => items.reduce((n, x) => n + fn(x), 0)
@@ -107,6 +113,8 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
   let spent = 0,
     calls = 0
   let idleMs = 0
+  let ceiling = header.approval.tokenLimit
+  let missingUsage = 0
   let runnerRevision = header.revision
   const interruptions = []
   for (const row of rows) {
@@ -119,7 +127,7 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
       )
       assert.equal(pause.completed, runs.length)
       assert.ok(Number.isSafeInteger(pause.ended) && pause.ended >= previousEnd)
-      checkAllowance(pause.allowance, header.approval.tokenLimit, rows.length * 6, spent, calls)
+      checkAllowance(pause.allowance, ceiling, rows.length * 6, spent, calls)
       const digest = sha(lines.slice(0, cursor).join('\n') + '\n')
       if (checkpoint && cursor === events.length) {
         assert.equal(sha(raw), digest, 'Checkpoint must end with a full journal line')
@@ -128,6 +136,7 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
           readyForReview: false,
           completed: runs.length,
           allowance: pause.allowance,
+          ...(missingUsage ? { missingUsage } : {}),
           journal: digest,
           revision: runnerRevision,
           docker: header.docker,
@@ -151,10 +160,10 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
       matched = false,
       solved = false
     const slots = []
-    let killed
+    let stopped
     let end = start.started
     while (events[cursor]?.type === 'reserve') {
-      assert.ok(!solved && !killed && slots.length < 6)
+      assert.ok(!solved && !stopped && slots.length < 6)
       const reservation = next('reserve', id)
       assert.equal(reservation.wave, ++wave)
       assert.equal(reservation.slots.length, r.agents)
@@ -187,7 +196,7 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
         )
         assert.equal(a.inputHash, sha(frozenPrompt(r, a, packets[row.target], instructions)))
         assert.equal(original.inputHash, a.inputHash)
-        if (killed) {
+        if (stopped) {
           assert.equal(proposal, null)
           assert.ok(a.ended >= end && a.started <= a.ended)
           assert.equal(original.state, 'active')
@@ -209,13 +218,30 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
           slots.push(a)
           continue
         }
+        assert.ok(spent < ceiling)
+        if (a.result === 'fault' && a.log === unexpectedEvent) {
+          assert.equal(stage, 'study')
+          assert.equal(proposal, null)
+          checkDiscarded(original, a)
+          assert.ok(
+            Number.isSafeInteger(a.modelStarted) &&
+              a.modelStarted >= a.started &&
+              a.modelStarted >= end &&
+              a.ended >= a.modelStarted,
+          )
+          calls++
+          missingUsage++
+          stopped = a
+          end = a.ended
+          slots.push(a)
+          continue
+        }
         checkReservation(original, a, proposal?.slot)
         checkMeter(header.approval, a)
         assert.ok(a.started <= a.modelStarted)
         assert.ok(
           a.modelStarted >= end && a.modelStarted <= a.modelEnded && a.modelEnded <= a.ended,
         )
-        assert.ok(spent < header.approval.tokenLimit)
         assert.match(a.outputHash, /^[a-f0-9]{64}$/)
         spent += a.tokens
         calls++
@@ -255,7 +281,7 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
             assert.equal(a.state, 'error')
             assert.equal(a.log, checkerKill)
             assert.equal(a.receipt, undefined)
-            killed = a
+            stopped = a
           } else assert.ok(a.result === 'rejected' && a.state === 'pruned' && a.log)
         }
         end = a.ended
@@ -263,15 +289,15 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
         slots.push(a)
       }
       r.attempts.push(...batch)
-      if (solved && !killed && sum(slots, (a) => a.tokens) <= 50000) matched = true
+      if (solved && !stopped && sum(slots, (a) => a.tokens) <= 50000) matched = true
     }
     const outcome = next('outcome', id)
     assert.equal(outcome.accepted, solved)
     assert.equal(outcome.reserved, slots.length)
     assert.ok(outcome.ended >= end)
     previousEnd = outcome.ended
-    assert.equal(outcome.fault, killed?.log)
-    assert.ok(killed || solved || slots.length === 6)
+    assert.equal(outcome.fault, stopped?.log)
+    assert.ok(stopped || solved || slots.length === 6)
     for (const a of slots.filter((a) => a.result === 'accepted')) {
       const replay = next('replay', id)
       assert.ok(replay.ok && replay.index === a.index)
@@ -279,14 +305,19 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
       assert.ok(replay.ended >= previousEnd)
       previousEnd = replay.ended
     }
-    if (killed) {
+    if (stopped) {
       const journal = sha(lines.slice(0, cursor).join('\n') + '\n')
       const details = {
         row: row.row,
-        slot: killed.index,
-        source: killed.sourceHash,
-        checking: killed.checking,
-        ended: killed.ended,
+        slot: stopped.index,
+        ...(stopped.log === unexpectedEvent
+          ? {
+              kind: 'discarded-event',
+              input: stopped.inputHash,
+              modelStarted: stopped.modelStarted,
+            }
+          : { source: stopped.sourceHash, checking: stopped.checking }),
+        ended: stopped.ended,
       }
       if (interrupted && cursor === events.length) {
         assert.equal(sha(raw), journal)
@@ -294,19 +325,27 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
           stage,
           readyForReview: false,
           completed: runs.length + 1,
-          allowance: { limit: header.approval.tokenLimit, maxCalls: rows.length * 6, spent, calls },
+          allowance: { limit: ceiling, maxCalls: rows.length * 6, spent, calls },
           journal,
           revision: runnerRevision,
           docker: header.docker,
           details,
+          ...(missingUsage ? { missingUsage } : {}),
         }
       }
       const decision = next('adjudication', id)
       assert.equal(decision.journal, journal)
-      assert.equal(decision.decision, 'retain-checker-oom')
       assert.match(decision.revision, /^[a-f0-9]{40}$/)
       assert.deepEqual(decision.details, details)
-      checkOom(decision.evidence, killed)
+      if (details.kind === 'discarded-event') {
+        assert.equal(decision.decision, 'retain-unmetered-event')
+        assert.equal(decision.evidence, undefined)
+        ceiling = remainingLimit(ceiling, spent, decision.remaining)
+      } else {
+        assert.equal(decision.decision, 'retain-checker-oom')
+        assert.equal(decision.remaining, undefined)
+        checkOom(decision.evidence, stopped)
+      }
       assert.ok(Number.isSafeInteger(decision.started) && decision.started >= previousEnd)
       idleMs += decision.started - previousEnd
       previousEnd = decision.started
@@ -315,17 +354,21 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
         ...details,
         journal,
         revision: runnerRevision,
-        evidence: sha(decision.evidence),
+        ...(decision.evidence
+          ? { evidence: sha(decision.evidence) }
+          : { knownAtStop: spent, remaining: decision.remaining }),
       })
     }
     const charged = slots.filter((a) => a.result !== 'unspent')
+    const metered = charged.filter((a) => a.tokens !== undefined)
+    const completeUsage = charged.length === metered.length
     const sources = charged.map((a) => a.sourceHash).filter(Boolean)
     runs.push({
       target: row.target,
       repetition: +row.repetition,
       policy: row.policy,
       verified: solved,
-      fault: !!killed,
+      fault: !!stopped,
       matched,
       attempts: charged.length,
       ...(stage === 'study'
@@ -334,10 +377,16 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
       duplicates: sources.length - new Set(sources).size,
       malformed: slots.filter((a) => a.result === 'malformed').length,
       rejected: slots.filter((a) => a.result === 'rejected').length,
-      tokens: sum(charged, (a) => a.tokens),
-      cached: sum(charged, (a) => a.cached),
-      output: sum(charged, (a) => a.output),
-      modelMs: sum(charged, (a) => a.modelEnded - a.modelStarted),
+      ...(completeUsage
+        ? {}
+        : {
+            missingUsage: charged.length - metered.length,
+            knownTokens: sum(metered, (a) => a.tokens),
+          }),
+      tokens: completeUsage ? sum(metered, (a) => a.tokens) : null,
+      cached: completeUsage ? sum(metered, (a) => a.cached) : null,
+      output: completeUsage ? sum(metered, (a) => a.output) : null,
+      modelMs: sum(charged, (a) => (a.modelEnded ?? a.ended) - a.modelStarted),
       checkerMs: sum(slots, (a) => (a.checking ? a.ended - a.checking : 0)),
       wallMs: outcome.ended - start.started,
     })
@@ -346,7 +395,7 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
   const finish = next('end')
   assert.equal(cursor, events.length)
   assert.ok(finish.ended >= previousEnd)
-  checkAllowance(finish.allowance, header.approval.tokenLimit, rows.length * 6, spent, calls)
+  checkAllowance(finish.allowance, ceiling, rows.length * 6, spent, calls)
   const totals = {}
   for (const policy of ['single', 'independent', 'adaptive']) {
     const group = runs.filter((r) => r.policy === policy)
@@ -367,10 +416,16 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
         'wallMs',
       ].map((key) => [key, sum(group, (r) => Number(r[key]))]),
     )
+    const unknown = sum(group, (r) => r.missingUsage ?? 0)
+    if (unknown) {
+      total.knownTokens = sum(group, (r) => r.knownTokens ?? r.tokens)
+      total.missingUsage = unknown
+      total.tokens = total.output = total.cached = null
+    }
     totals[policy] = {
       ...total,
       runs: group.length,
-      tokensPerVerified: total.verified ? total.tokens / total.verified : null,
+      tokensPerVerified: !unknown && total.verified ? total.tokens / total.verified : null,
     }
   }
   return {
@@ -386,7 +441,9 @@ function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
       : {}),
     invalidBodies: stage === 'revision' ? invalidBodies : undefined,
     calls,
-    spent,
+    ...(missingUsage
+      ? { missingUsage, knownSpent: spent, spent: null, reportedCeiling: ceiling }
+      : { spent }),
     elapsedMs: finish.ended - header.started,
     ...(idleMs ? { idleMs } : {}),
     ...(interruptions.length ? { interruptions } : {}),

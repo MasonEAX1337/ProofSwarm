@@ -1,4 +1,4 @@
-// The admission path is restricted to a fully journaled, metered checker kill.
+// Review a metered worker kill or a discarded provider event separately.
 // A review cannot replace a slot, a missing answer, a changed checker or a replay.
 import assert from 'node:assert/strict'
 
@@ -50,6 +50,7 @@ export function checkRepair(changed: string[], before: string, after: string) {
     'benchmarks/study/interruption.ts',
     'benchmarks/study/simulate.mjs',
     'benchmarks/study/diagnostics.ts',
+    'benchmarks/study/diagnostics.mjs',
     'server/study-status.ts',
   ])
   for (const file of changed) assert.ok(allowed.has(file), 'Frozen runner changed: ' + file)
@@ -60,4 +61,39 @@ export function checkRepair(changed: string[], before: string, after: string) {
     return s.slice(start, end)
   }
   assert.equal(loop(before), loop(after), 'Changed live run loop')
+}
+
+export const unexpectedEvent = 'Unexpected model event or tool invocation'
+
+// A rejected provider event still consumes one attempt. Absent usage stays unknown.
+// A separate continuation allowance can only shrink the remaining metered budget.
+export function remainingLimit(ceiling: number, known: number, additional: number) {
+  assert.ok([ceiling, known, additional].every(Number.isSafeInteger))
+  assert.ok(
+    known >= 0 && additional > 0 && additional <= ceiling - known,
+    'Invalid continuation allowance',
+  )
+  return known + additional
+}
+
+export function checkDiscarded(original: Record<string, unknown>, a: Record<string, unknown>) {
+  const { index, branch, stage, started, history, inputHash, revisionOf } = a
+  const fields = {
+    index,
+    branch,
+    stage,
+    started,
+    history,
+    inputHash,
+    ...(revisionOf === undefined ? {} : { revisionOf }),
+  }
+  assert.deepEqual(original, { ...fields, state: 'active' })
+  assert.deepEqual(a, {
+    ...fields,
+    state: 'error',
+    result: 'fault',
+    modelStarted: a.modelStarted,
+    ended: a.ended,
+    log: unexpectedEvent,
+  })
 }

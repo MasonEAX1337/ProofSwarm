@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import { inputsFor } from './controls.mjs'
 import { build, schedule, proposalInputs } from './protocol.mjs'
-import { checkerKill } from './interruption.ts'
+import { checkerKill, unexpectedEvent, remainingLimit } from './interruption.ts'
 import { summarize } from './diagnostics.ts'
 import { review, reviewSimulation, reviewCheckpoint, reviewInterrupted } from './report.mjs'
 import { sha } from '../../verifier/official/pins.ts'
@@ -38,6 +38,11 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
     stage === 'study' && process.argv.includes('--oom')
       ? rows.findIndex((r, i) => i >= 3 && +r.agents === 3)
       : -1
+  const discardAt =
+    stage === 'study' && process.argv.includes('--discard')
+      ? rows.findIndex((r, i) => i >= 6 && +r.agents === 1)
+      : -1
+  const faults = Number(discardAt >= 0) + Number(faultAt >= 0)
   const allowance = { spent: 0, limit: 500000, calls: 0, maxCalls: rows.length * 6 }
   append({
     type: 'start',
@@ -69,13 +74,16 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
       instructions,
       append,
       guard: () => {},
-      propose: async () => ({
-        metadata: { tokens: 21, cached: 10, output: 1 },
-        response: JSON.stringify({
-          proof: stage === 'revision' ? (malformed[sample++] ?? 'skip') : 'skip',
-          note: '',
-        }),
-      }),
+      propose: async () => {
+        if (i === discardAt) throw Error(unexpectedEvent)
+        return {
+          metadata: { tokens: 21, cached: 10, output: 1 },
+          response: JSON.stringify({
+            proof: stage === 'revision' ? (malformed[sample++] ?? 'skip') : 'skip',
+            note: '',
+          }),
+        }
+      },
       check: async () => {
         if (i === faultAt && ++sample === 2) throw Error(checkerKill)
         return { ok: false, log: 'fixture' }
@@ -109,6 +117,26 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
         evidence,
         started: Date.now(),
       })
+    } else if (i === discardAt) {
+      assert.equal(outcome.fault, unexpectedEvent)
+      const prefix = lines.join('\n') + '\n'
+      const state = reviewInterrupted(prefix, true)
+      assert.equal(state.missingUsage, 1)
+      assert.equal(state.details.kind, 'discarded-event')
+      assert.deepEqual(state.allowance, allowance)
+      assert.throws(() => reviewCheckpoint(prefix, true))
+      const remaining = 100000
+      allowance.limit = remainingLimit(allowance.limit, allowance.spent, remaining)
+      append({
+        type: 'adjudication',
+        run: r.id,
+        decision: 'retain-unmetered-event',
+        details: state.details,
+        journal: state.journal,
+        revision: 'b'.repeat(40),
+        remaining,
+        started: Date.now(),
+      })
     } else assert.ok(!outcome.fault)
     if (stage === 'study' && (i === 2 || i === 8)) {
       append({ type: 'checkpoint', completed: i + 1, allowance, ended: Date.now() })
@@ -127,21 +155,40 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
   const result = reviewSimulation(stage, data)
   assert.equal(result.readyForReview, false)
   assert.throws(() => review(stage, data), /Synthetic journal/)
-  assert.equal(result.calls, rows.length * 6 - (faultAt >= 0 ? 4 : 0))
+  assert.equal(result.calls, rows.length * 6 - (faultAt >= 0 ? 4 : 0) - (discardAt >= 0 ? 5 : 0))
   if (faultAt >= 0) {
     const fault = result.runs[faultAt]
     assert.deepEqual(
       [fault.fault, fault.attempts, fault.reserved, fault.unspent, fault.tokens],
       [true, 2, 3, 1, 42],
     )
-    assert.equal(result.analysis.faults.length, 1)
-    assert.equal(result.analysis.withoutFaultyBlocks.blocks, 23)
-    assert.equal(result.matchedAnalysis.withoutFaultyBlocks.excluded, 1)
-    assert.equal(result.interruptions.length, 1)
+    assert.equal(result.analysis.faults.length, faults)
+    assert.equal(result.analysis.withoutFaultyBlocks.blocks, 24 - faults)
+    assert.equal(result.matchedAnalysis.withoutFaultyBlocks.excluded, faults)
+    assert.equal(result.interruptions.length, faults)
     const d = summarize(data).totals
     assert.equal(d.reasons.checkerFault.calls, 1)
     assert.equal(d.calls, result.calls)
     assert.equal(d.tokens, result.spent)
+  }
+  if (discardAt >= 0) {
+    const r = result.runs[discardAt],
+      g = result.totals.single
+    assert.equal(result.spent, null)
+    assert.equal(result.knownSpent, allowance.spent)
+    assert.equal(result.missingUsage, 1)
+    assert.equal(result.reportedCeiling, allowance.limit)
+    assert.deepEqual(
+      [r.tokens, r.attempts, r.fault, r.unspent, r.missingUsage],
+      [null, 1, true, 0, 1],
+    )
+    assert.deepEqual([g.tokens, g.output, g.cached, g.tokensPerVerified], [null, null, null, null])
+    const d = summarize(data)
+    assert.equal(d.totals.knownTokens, allowance.spent)
+    assert.equal(d.totals.tokens, null)
+    assert.equal(d.totals.reasons.discardedEvent.tokens, null)
+    assert.equal(d.byPolicy.single.knownTokens, g.knownTokens)
+    assert.equal(d.byPolicy.single.reachedLean, g.attempts - 1)
   }
   if (stage === 'revision')
     assert.deepEqual(result.invalidBodies, {
@@ -152,12 +199,21 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
       overBoth: 3,
       other: 3,
     })
-  else assert.equal(result.totals.single.duplicates, (5 * rows.length) / 3)
+  else
+    assert.equal(result.totals.single.duplicates, (5 * rows.length) / 3 - (discardAt >= 0 ? 5 : 0))
   assert.equal(result.totals.adaptive.tokensPerVerified, null)
   assert.throws(() => reviewSimulation(stage, lines.slice(0, -1).join('\n')))
   assert.throws(() => reviewSimulation(stage, data.replace('"history":[]', '"history":[123]')))
   // Rebuild the hash chain after each change so semantic checks are exercised.
   for (const mutate of [
+    ...(discardAt >= 0
+      ? [
+          (e) => e.find((x) => x.decision === 'retain-unmetered-event').remaining++,
+          (e) => (e.find((x) => x.decision === 'retain-unmetered-event').remaining = 1000000),
+          (e) => (e.find((x) => x.slot?.log === unexpectedEvent).slot.tokens = 0),
+          (e) => (e.find((x) => x.slot?.log === unexpectedEvent).slot.log = 'Other provider fault'),
+        ]
+      : []),
     ...(faultAt >= 0
       ? [
           (e) =>

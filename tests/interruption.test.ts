@@ -1,7 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { boundary, checkOom, checkRepair } from '../benchmarks/study/interruption.ts'
+import {
+  boundary,
+  checkOom,
+  checkRepair,
+  checkDiscarded,
+  remainingLimit,
+  unexpectedEvent,
+} from '../benchmarks/study/interruption.ts'
 import { sha } from '../verifier/official/pins.ts'
 import { counters } from '../server/study-status.ts'
 
@@ -65,5 +72,60 @@ test('a reviewed checker fault stays visible after continuation without charging
   assert.deepEqual(
     [after.slots, after.tokens, after.reviewedFaults, after.fault, after.checkpoint],
     [1, 10, 1, false, true],
+  )
+})
+
+test('discarded provider output cannot be recovered as zero usage or as a proposal', () => {
+  const original = {
+    index: 1,
+    branch: 0,
+    history: [],
+    inputHash: sha('fixture'),
+    state: 'active',
+    started: 1,
+    stage: 'goal',
+  }
+  const slot = {
+    ...original,
+    state: 'error',
+    modelStarted: 2,
+    result: 'fault',
+    ended: 3,
+    log: unexpectedEvent,
+  }
+  checkDiscarded(original, slot)
+  for (const field of [
+    { tokens: 0 },
+    { tokens: 12 },
+    { log: 'other' },
+    { tactic: 'skip' },
+    { code: 'present' },
+    { result: 'rejected' },
+  ])
+    assert.throws(() => checkDiscarded(original, { ...slot, ...field }))
+  assert.throws(() => checkDiscarded({ ...original, branch: 1 }, slot))
+  assert.equal(remainingLimit(500, 200, 150), 350)
+  for (const n of [0, -1, 301, 1.5, NaN, Infinity]) assert.throws(() => remainingLimit(500, 200, n))
+})
+test('the dashboard labels unknown usage and shows the reduced metered limit', () => {
+  let prev: string | null = null
+  const raw = [
+    { type: 'start', stage: 'study', approval: { tokenLimit: 500 } },
+    { type: 'slot', slot: { result: 'rejected', tokens: 200 } },
+    { type: 'slot', slot: { result: 'fault', log: unexpectedEvent } },
+    { type: 'outcome', fault: unexpectedEvent },
+    { type: 'adjudication', decision: 'retain-unmetered-event', remaining: 150 },
+    { type: 'slot', slot: { result: 'malformed', tokens: 5 } },
+  ]
+    .map((e) => {
+      const line: string = JSON.stringify({ prev, ...e })
+      prev = sha(line)
+      return line
+    })
+    .join('\n')
+  const data = counters(raw, 'study')
+  assert.deepEqual(
+    [data.limit, data.tokens, data.missingUsage, data.reviewedFaults, data.slots],
+    [350, 205, 1, 1, 3],
   )
 })

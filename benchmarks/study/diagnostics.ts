@@ -7,11 +7,12 @@ type Slot = {
   log?: string
   sourceHash?: string
   result: 'malformed' | 'accepted' | 'rejected' | 'fault' | 'unspent'
-  tokens: number
+  tokens?: number
 }
 
 export function category({ result, log = '' }: Pick<Slot, 'log' | 'result'>) {
-  if (result === 'fault') return 'checkerFault'
+  if (result === 'fault')
+    return log === 'Unexpected model event or tool invocation' ? 'discardedEvent' : 'checkerFault'
   if (result === 'accepted') return 'accepted'
   if (result === 'malformed') {
     if (log.startsWith('Only plain Lean tactics')) return 'plainTacticFilter'
@@ -35,11 +36,13 @@ export function category({ result, log = '' }: Pick<Slot, 'log' | 'result'>) {
 function group() {
   return {
     calls: 0,
-    tokens: 0,
+    tokens: 0 as number | null,
+    knownTokens: 0,
+    missingUsage: 0,
     reachedLean: 0,
     withHistory: 0,
     repeats: { inHistory: 0, sameWave: 0, hiddenEarlier: 0 },
-    reasons: {} as Record<string, { calls: number; tokens: number }>,
+    reasons: {} as Record<string, { calls: number; tokens: number | null }>,
   }
 }
 
@@ -66,12 +69,19 @@ export function summarize(raw: string) {
     const prior = a.sourceHash ? (seen.get(a.sourceHash) ?? []) : []
     for (const g of [totals, byPolicy.get(policy)!]) {
       g.calls++
-      g.tokens += a.tokens
-      g.reachedLean += Number(a.result !== 'malformed')
+      if (a.tokens === undefined) {
+        assert.equal(reason, 'discardedEvent')
+        g.missingUsage++
+        g.tokens = null
+      } else {
+        g.knownTokens += a.tokens
+        if (g.tokens !== null) g.tokens += a.tokens
+      }
+      g.reachedLean += Number(a.result !== 'malformed' && reason !== 'discardedEvent')
       g.withHistory += Number(a.history.length > 0)
       const bin = (g.reasons[reason] ??= { calls: 0, tokens: 0 })
       bin.calls++
-      bin.tokens += a.tokens
+      bin.tokens = a.tokens === undefined || bin.tokens === null ? null : bin.tokens + a.tokens
       if (prior.some((p) => a.history.includes(p.index))) g.repeats.inHistory++
       else if (prior.some((p) => p.wave === e.wave)) g.repeats.sameWave++
       else if (prior.length) g.repeats.hiddenEarlier++
