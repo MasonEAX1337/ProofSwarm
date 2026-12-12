@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { frontier, splitGoal, validateGraph } from '../server/decomposition.ts'
+import { frontier, plannerSchema, splitGoal, validateGraph } from '../server/decomposition.ts'
 import { byId } from '../server/official.ts'
 
 const t = byId('OeisA158110.a_0')!
@@ -49,4 +49,14 @@ test('split outside a reviewed namespace without qualifying unrelated identifier
   assert.equal(splitGoal(item, 3, prefix + '\nend Bounds'), undefined)
   assert.equal(splitGoal(item, 3, 'namespace Other\ndef k : ℕ := 6'), undefined)
   assert.equal(splitGoal(item, 3, prefix + '\nnamespace Inner'), undefined)
+})
+
+test('provider schema leaves budget for planning and synthesis', () => {
+  for (const n of [0, 1.5, 9, NaN]) assert.throws(() => plannerSchema(n))
+  for (const n of [1, 3, 8]) {
+    assert.partialDeepStrictEqual(plannerSchema(n), {
+      additionalProperties: false,
+      properties: { steps: { minItems: 1, maxItems: n }, roots: { minItems: 1, maxItems: n } },
+    })
+  }
 })

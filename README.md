@@ -7,6 +7,10 @@ ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check the
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
+## v0.6 · Budgeted proof planning
+
+The [planner](server/decomposition.ts) proposes a dependency graph of closed propositions. A six-attempt search can plan at most four helper steps because planning and final synthesis each need a slot. The schema and prompt share this limit. ProofSwarm rejects cycles, unreachable steps and direct repetitions of the target. A failed prerequisite blocks its descendants. The [specialist experiments](benchmarks/team/README.md) count invalid plans, failed steps and any blocked descendants alongside final outcomes.
+
 ## v0.5 · Checked supporting lemmas
 
 [Helper verification](server/lemmas.ts) checks each proposed fact against the pinned module, verifies its dependencies and reads Lean’s axiom report. The final script includes the checked proofs as local declarations. Only acceptance by the upstream checker solves a target. Removing a helper must break a relevant reference before the run earns reuse credit.

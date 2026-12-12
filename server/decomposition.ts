@@ -5,9 +5,19 @@ import type { Problem } from '../shared.ts'
 
 const label = z.string().regex(/^h[1-8]$/)
 const node = z.object({ key: label, statement: z.string(), needs: z.array(label).max(7) }).strict()
-export const graphSchema = z
-  .object({ steps: z.array(node).min(1).max(8), roots: z.array(label).min(1).max(8) })
-  .strict()
+const boundedGraph = (maxSteps: number) =>
+  z
+    .object({
+      steps: z.array(node).min(1).max(maxSteps),
+      roots: z.array(label).min(1).max(maxSteps),
+    })
+    .strict()
+export const graphSchema = boundedGraph(8)
+export function plannerSchema(maxSteps: number) {
+  if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 8)
+    throw Error('No valid planning budget')
+  return z.toJSONSchema(boundedGraph(maxSteps))
+}
 export type Graph = z.infer<typeof graphSchema>
 export type Step = Graph['steps'][number]
 

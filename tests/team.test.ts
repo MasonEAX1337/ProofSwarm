@@ -24,9 +24,19 @@ async function simulate(arm: Arm, tokenLimit = 1000, invalid = false, large = fa
     { arm, settings, definitions: '', tokenLimit },
     {
       append: (e) => entries.push(e),
-      propose: async (prompt) => {
+      propose: async (prompt, schema) => {
         prompts.push(prompt)
         const plan = prompt.includes('Propose a small acyclic graph')
+        if (plan) {
+          const packet = JSON.parse(prompt.split('\n').at(-1)!)
+          assert.equal(packet.maxSteps, 4)
+          assert.partialDeepStrictEqual(schema, {
+            properties: {
+              steps: { maxItems: packet.maxSteps },
+              roots: { maxItems: packet.maxSteps },
+            },
+          })
+        }
         return {
           metadata: { tokens: 10 },
           response: plan
