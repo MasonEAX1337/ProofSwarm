@@ -27,6 +27,10 @@ The [matched panel protocol](../benchmarks/team/README.md#matched-analysis) free
 
 The internal helper worker accepts a deliberately restricted subset of single-line closed propositions and direct Formal Conjectures imports. A pinned helper is valid only for its import and checker environment. Both internal and final checks run in isolated Linux containers. The full final theorem goes to the upstream checker. A positive helper audit alone earns no solved goal.
 
+## Prior work and independent review
+
+The [review guide](replication.md) connects earlier work on repair, decomposition, allocation and retrieval to the claims each experiment can support. It also describes how to check certificates before viewing policy assignments and then reconcile each digest with the run denominator.
+
 ## Interpretation
 
 Pre-register matched targets, strategy prompts, seeded arm order, a usage ceiling and endpoints before each new comparison. Keep attempts, failures, tokens, verifier time and wall time for every arm. Separate access to more context from changes to allocation. Preserve incomplete blocks and report any exclusions. The paired comparison's numerical threshold is only a signal for replication.

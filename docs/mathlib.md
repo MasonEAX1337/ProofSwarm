@@ -30,7 +30,7 @@ npm run mathlib:lint
 
 This lightweight command needs GitHub access on first use, curl and Python 3. It downloads the eight [checksummed files](../verifier/official/SHA256SUMS) and runs the upstream linter on the two reference proofs. Refresh connections in Settings or restart the server to reload the index. Lint alone cannot verify a proof.
 
-The pinned catalogue includes 3,925 entries. The importer exposes **3,696 direct targets and one reduction step**. It skips value placeholders that require a separate answer definition and names outside the supported syntax. The index applies the same Erdős status correction as the upstream linter. It contains 1,719 open, 1,809 known and 168 warmup entries plus the reduction. These counts describe the snapshot. Only the two reference targets have been exercised through the complete verification workflow.
+The pinned catalogue includes 3,925 entries. The importer exposes **3,696 direct targets and one reduction step**. It skips value placeholders that require a separate answer definition and names outside the supported syntax. The index applies the same Erdős status correction as the upstream linter. It contains 1,719 open, 1,809 known and 168 warmup entries plus the reduction. These counts describe the snapshot. The released suite verifies two reference targets. The [research branch checks](research.md#reproducing-the-engineering-checks) also exercise helper transfer to a separate declaration.
 
 **Left to Solve** browses the live website. **Find pinned targets** searches the local snapshot. The live record may have changed since the pin. Only the local index supplies runnable identifiers, imports and theorem names. A downloaded template ends in `skip` and leaves the goal open.
 

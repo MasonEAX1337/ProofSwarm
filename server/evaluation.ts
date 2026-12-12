@@ -74,3 +74,60 @@ export async function recheck(raw: unknown) {
     receipt: result.receipt,
   }
 }
+
+// Only call after complete journal review. Deduplicate files for replay but
+// preserve the link from every accepted slot to the original denominator.
+export function certificateSet(
+  raw: string,
+  report: {
+    journal: string
+    readyForReview: boolean
+    runs: { target: string; policy: string; repetition: number; verified: boolean }[]
+  },
+) {
+  if (!report.readyForReview || report.journal !== sha(raw)) throw Error('Unreviewed journal')
+  const proofs = new Map<string, Certificate>()
+  const records = []
+  const verified = new Set<number>()
+  const slots = new Set<string>()
+  let row = -1
+  let run: string | undefined
+  for (const line of raw.trimEnd().split('\n')) {
+    const event = JSON.parse(line)
+    if (event.type === 'run') {
+      const expected = report.runs[++row]
+      if (
+        !expected ||
+        event.row.target !== expected.target ||
+        event.row.policy !== expected.policy ||
+        +event.row.repetition !== expected.repetition
+      )
+        throw Error('Run assignment mismatch')
+      run = event.run
+    }
+    if (event.type !== 'slot' || event.slot.result !== 'accepted') continue
+    const r = report.runs[row]
+    const slot = event.slot
+    const key = JSON.stringify([row, slot.index])
+    if (!r?.verified || !run || event.run !== run || slots.has(key))
+      throw Error('Unmatched accepted slot')
+    slots.add(key)
+    verified.add(row)
+    const item = packageAccepted(r.target, slot.code, slot.receipt)
+    proofs.set(item.sha256, item)
+    records.push({
+      row: row + 1,
+      run,
+      policy: r.policy,
+      repetition: r.repetition,
+      slot: slot.index,
+      sha256: item.sha256,
+    })
+  }
+  if (
+    row + 1 !== report.runs.length ||
+    verified.size !== report.runs.filter((r) => r.verified).length
+  )
+    throw Error('Incomplete certificate coverage')
+  return { records, proofs: [...proofs.values()].sort((a, b) => a.sha256.localeCompare(b.sha256)) }
+}
