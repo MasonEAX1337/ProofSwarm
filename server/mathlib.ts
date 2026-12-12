@@ -87,7 +87,7 @@ export function checkerMounts(installation: Installation) {
     ...['tools', 'data', 'reductions'].flatMap((d) => bind(resolve(oma, d), '/pinned/' + d)),
   ]
 }
-function dockerArgs(name: string) {
+function dockerArgs(name: string, helper = false) {
   const installation = linuxVolume
     ? { volume: linuxVolume }
     : { prefix: readFileSync(prefixFile, 'utf8').trim() }
@@ -118,6 +118,7 @@ function dockerArgs(name: string) {
     '--tmpfs',
     '/tmp:rw,nosuid,nodev,size=1g,mode=1777',
     ...checkerMounts(installation),
+    ...(helper ? ['--entrypoint', '/bin/bash'] : []),
     '-i',
     'proofswarm-mathlib:4.33.1',
   ]
@@ -144,15 +145,7 @@ export async function mathlibReady() {
 export async function checkMathlib(t: Problem, code: string, timeout: number) {
   if (!t.official || !/^[A-Za-z0-9_][A-Za-z0-9_.'-]*$/.test(t.id))
     throw Error('Unknown Mathlib target.')
-  assertPinned()
-  const name = 'proofswarm-' + randomUUID()
-  let result
-  try {
-    result = await execute('docker', [...dockerArgs(name), t.id], timeout, undefined, code)
-  } catch (e) {
-    await execute('docker', ['rm', '--force', name], 5000).catch(() => {})
-    throw e
-  }
+  const result = await mathlibWorker([t.id], code, timeout, false)
   const line = result.out.split('\n')[0]
   if (!line.startsWith('{'))
     throw Error(
@@ -160,4 +153,37 @@ export async function checkMathlib(t: Problem, code: string, timeout: number) {
         result.out.slice(-500),
     )
   return inspectOfficial(t, code, result.code, JSON.parse(line))
+}
+
+const helperScript = readFileSync(resolve(dir, 'helper.sh'), 'utf8')
+export const helperWorkerHash = sha(helperScript)
+
+export function helperWorker(module: string, code: string, timeout: number) {
+  if (!/^FormalConjectures\.[\p{L}0-9_.«»\x27]+$/u.test(module))
+    throw Error('Invalid direct import')
+  return mathlibWorker(
+    [
+      '-c',
+      helperScript,
+      'helper',
+      module,
+      versions.formalConjectures,
+      versions.mathlib,
+      versions.toolchain,
+    ],
+    code,
+    timeout,
+    true,
+  )
+}
+
+async function mathlibWorker(args: string[], code: string, timeout: number, helper: boolean) {
+  assertPinned()
+  const name = 'proofswarm-' + randomUUID()
+  try {
+    return await execute('docker', [...dockerArgs(name, helper), ...args], timeout, undefined, code)
+  } catch (e) {
+    await execute('docker', ['rm', '--force', name], 5000).catch(() => {})
+    throw e
+  }
 }

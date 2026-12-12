@@ -5,6 +5,7 @@ on:
     paths:
       - 'verifier/official/**'
       - 'server/mathlib.ts'
+      - 'server/lemmas.ts'
       - 'server/official.ts'
       - 'server/runner.ts'
       - 'server/proofs.ts'
@@ -16,6 +17,7 @@ on:
     paths:
       - 'verifier/official/**'
       - 'server/mathlib.ts'
+      - 'server/lemmas.ts'
       - 'server/official.ts'
       - 'server/runner.ts'
       - 'server/proofs.ts'
@@ -45,6 +47,8 @@ jobs:
       - run: npm run mathlib:setup
       - run: npm run mathlib:build
       - run: npm run mathlib:check
+      - name: Verify a reference with two dependent helpers and deletion controls
+        run: node verifier/official/helpers.ts
       - uses: actions/upload-artifact@v6
         if: always()
         with:
