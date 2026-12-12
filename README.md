@@ -6,7 +6,17 @@ ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check the
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
-## First experiment
+## v0.2 · Proof generation and repair
+
+Workers can now write multiline Lean tactic proofs, inspect the compiler's response and revise a failed attempt. Each generated proof runs inside a disposable Docker container. The dashboard links revisions to their failed attempts and exports the verified Lean file.
+
+**Try the [product expansion example](lean/Product.lean).** In New run choose Product expansion, Local proof repair, Single agent and two attempts. Lean first reports the remaining goal after a distributive rewrite. The worker reuses the suggested simplification and adds `omega` to finish the arithmetic. Open the run and expand both attempts to compare them.
+
+[Setup and verification](docs/proof-repair.md) · [Recorded repair trials](benchmarks/repair.json) · [Original benchmark](benchmarks/README.md)
+
+The [local repair experiment](benchmarks/repair.json) solved all eight development tasks under both policies. Independent workers used 36 attempts and adaptive workers used 33. The difference came entirely from PS105. This is a deterministic test of a small, known suite. No live Codex results are included.
+
+## Original fixed-tactic experiment
 
 Both policies solved the same six of eight tasks. Adaptive search needed **60 attempts instead of 66**. All six saved attempts came from two finite problems where sharing previous failures moved the successful tactic earlier.
 
@@ -15,7 +25,7 @@ Both policies solved the same six of eight tasks. Adaptive search needed **60 at
 | Independent | 6/8 | 66 | 4 | 0 |
 | Adaptive | 6/8 | 60 | 0 | 9 |
 
-Three worker slots, nine attempts per policy per task, and a deterministic tactic library. This small development set cannot isolate the effect of UCB1 or establish any savings in model usage. The optional Codex adapter has been tested with an offline CLI fixture. A live model comparison remains future work.
+Three worker slots, nine attempts per policy per task, and a deterministic tactic library. This small development set cannot isolate the effect of UCB1 or establish any savings in model usage. The optional Codex adapter has been tested with an offline CLI fixture and real Lean diagnostics. Live testing stopped at a ChatGPT authentication error, so no model results are reported.
 
 ![Recorded benchmark dashboard showing 12 successful runs across two policies, a proof search tree, and the latest Lean checks](docs/benchmark.png)
 
@@ -28,11 +38,13 @@ Use Node.js 24.6+ and Lean 4.19.0. On a machine with [elan](https://github.com/l
 ```sh
 elan toolchain install leanprover/lean4:v4.19.0
 npm ci
+# For the v0.2 engines on Linux with Docker running
+npm run verifier:build
 npm test
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The dev command builds the UI and starts one Node process. After a build, use `npm start`. To use a standalone Lean installation, set `LEAN_BIN` to the absolute path of the 4.19.0 executable. The runner also detects the unpacked Linux distribution in `~/.local/lean-4.19.0-linux`. No Mathlib download is required. Tests explicitly skip the real Lean integration test if this toolchain is missing.
+Open [localhost:3000](http://localhost:3000). The dev command builds the UI and starts one Node process. After a build, use `npm start`. To use a standalone Lean installation, set `LEAN_BIN` to the absolute path of the 4.19.0 executable. The runner also detects the unpacked Linux distribution in `~/.local/lean-4.19.0-linux`. No Mathlib download is required. Without Docker you can skip the image build and use the original tactic engines. Tests skip integrations whose tools are missing. CI requires Docker.
 
 ### Three-minute tour
 
@@ -66,9 +78,9 @@ codex login
 codex login status
 ```
 
-Use **Settings → Refresh connections** and select **Codex CLI** in New run. Start with one worker and one attempt to check access. The app checks the login type again before each call, removes common API-key and provider override variables, forces ChatGPT authentication and the OpenAI provider, and has no API fallback. Model access, usage limits and additional usage billing depend on your account settings. No specific model entitlement is assumed. To pin a model supported by your account, set `PROOFSWARM_MODEL` before starting the process. Otherwise the CLI selects its default.
+Use **Settings → Refresh connections** and select **Codex proof generation** in New run. Start with one worker and one attempt to check access. The app checks the login type again before each call, removes common API-key and provider override variables, forces ChatGPT authentication and the OpenAI provider, and has no API fallback. Model access, usage limits and additional usage billing depend on your account settings. No specific model entitlement is assumed. To pin a model supported by your account, set `PROOFSWARM_MODEL` before starting the process. Otherwise the CLI selects its default.
 
-A worker is a fresh read-only CLI process. The harness supplies the [research instructions](skills/proof-search.md), problem, action menu, recent permitted attempts and checker feedback. It accepts only action IDs and a short note. The worker selects tactics or a search bound. It cannot insert arbitrary source into the checker. Model calls consume allowance. An attempt cap bounds invocations, not tokens, internal tool calls or money. Token totals include reported input and output. Missing usage is flagged. A pause or stop drains already reserved work. Resume is manual and keeps the same cap. Errors and interrupted calls consume their reserved slots. If the cap has been reached, a fresh run is necessary.
+A worker is a fresh read-only CLI process. In **Codex tactic selection**, the [selector](skills/proof-search.md) returns action IDs from a trusted menu. In **Codex proof generation**, the [writer](skills/proof-generation.md) returns a tactic body and a short note. The runner fixes the theorem and passes the latest relevant diagnostic to the next worker. This mode requires Docker. Model calls consume allowance. An attempt cap bounds invocations, not tokens, internal tool calls or money. Token totals include reported input and output. Missing usage is flagged. A pause or stop drains already reserved work. Resume is manual and keeps the same cap. Errors and interrupted calls consume their reserved slots. If the cap has been reached, a fresh run is necessary.
 
 For a full model experiment, `npm run benchmark -- --codex` opts into up to **144 CLI calls** at default limits. Set `ATTEMPTS` from 1 to 30 to change the per-policy, per-problem cap. The CLI stops on a provider error and saves a partial trace. The interactive dashboard supports resume.
 
@@ -79,7 +91,9 @@ flowchart LR
     UI[React dashboard] --> Runner[Node.js runner]
     Runner --> Allocator[Round robin or UCB1]
     Allocator --> Workers[Concurrent workers]
-    Workers -->|Local tactics or Codex action IDs| Lean[Lean 4 and axiom audit]
+    Workers -->|Fixed menu| Lean[Lean 4 and axiom audit]
+    Workers -->|Generated proof| Docker[Isolated Lean 4 and axiom audit]
+    Docker -->|Diagnostics and revisions| Runner
     Lean -->|Results and feedback| Runner
     Runner -->|Checkpoints| DB[(SQLite)]
     Runner -->|Read only| Catalog[Left to Solve catalogue]
@@ -89,7 +103,7 @@ flowchart LR
 
 - [Runner](server/runner.ts) reserves batches before launching workers with Promise.all. Each round reads a snapshot so completion order does not leak information across concurrent proposals. Up to five workers run on one machine.
 - [Search](server/search.ts) implements round-robin allocation and UCB1 with virtual visits. Independent strategies see private histories. Adaptive strategies see shared outcomes and deduplicate local proposals. Only checked lemmas can enter a later proof.
-- [Verification](server/adapters.ts) runs Lean in a fresh temporary directory with a timeout and checks both the exit status and named axiom report. Only fixed declarations and trusted tactics can enter executable Lean. Temporary directories are not a security sandbox. Never pass uploaded or arbitrary Lean to this process.
+- [Host verification](server/adapters.ts) is limited to trusted declarations and fixed tactics. [Generated proofs](server/proofs.ts) always use the [container verifier](server/container.ts). It checks the process status and the axiom report at the expected line. Never run unreviewed exports on your host.
 - [Server](server/index.ts) checkpoints run snapshots in SQLite. On restart an in-flight batch becomes paused and its unfinished attempts are marked interrupted. A paired run executes independent then adaptive. If interrupted, resume each remaining run manually.
 - [Dashboard](src/main.tsx) uses React, SVG and Vite. A graph displays the latest three attempts per branch. Click the strategy for all attempts or the root for the whole run. Verified proofs count solved runs, including repetitions. Solve rate excludes paused, stopped and active runs.
 

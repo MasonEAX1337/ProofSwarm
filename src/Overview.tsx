@@ -107,11 +107,18 @@ function Feed({ r, demo, open }: { r?: Run; demo: boolean; open: Open }) {
                     ? 'Lemma verified'
                     : 'Proof verified'
                   : a.state === 'active'
-                    ? 'Checking ' + a.stage
+                    ? a.checking
+                      ? 'Checking ' + a.stage
+                      : a.revisionOf
+                        ? 'Revising attempt #' + a.revisionOf
+                        : 'Generating ' + a.stage
                     : a.state === 'error'
                       ? 'Worker interrupted'
                       : 'Pruned branch',
-              detail: strategy(r, a.branch) + ' · ' + (a.tactic || 'Attempt ' + a.index),
+              detail:
+                (a.revisionOf ? 'Revision of #' + a.revisionOf : strategy(r, a.branch)) +
+                ' · ' +
+                (a.tactic || 'Attempt ' + a.index),
               t: time(a.ended || a.started),
               i: a.state === 'verified' ? 0 : a.state === 'active' ? 1 : 3,
               a,

@@ -6,6 +6,9 @@ import {
   type State,
   type CatalogItem,
   type Attempt,
+  engines,
+  generates,
+  usesCodex,
   policies,
   strategy,
   summary,
@@ -291,15 +294,20 @@ type NewProps = {
 }
 export function NewRun({ state, initial, launch, close }: NewProps) {
   const [policy, setPolicy] = useState('adaptive'),
-    [problem, setProblem] = useState(initial || state.problems[0].id),
-    [engine, setEngine] = useState('local')
+    [problem, setProblem] = useState(initial || (state.docker ? 'PS105' : state.problems[0].id)),
+    [engine, setEngine] = useState(state.docker && !initial ? 'repair' : 'local')
   const [agents, count] = useState(3),
     [budget, change] = useState(9),
     [minutes, limit] = useState(10),
     [sending, send] = useState(false),
     [error, err] = useState('')
   const target = state.problems.find((p) => p.id === problem)!
-  const blocked = sending || !state.lean || state.busy || (engine === 'codex' && !state.codex)
+  const generated = generates(engine)
+  const blocked =
+    sending ||
+    (generated ? !state.docker : !state.lean) ||
+    state.busy ||
+    (usesCodex(engine) && (!state.codex || !!state.authIssue))
   return (
     <Modal title="New run" close={close}>
       <form
@@ -339,8 +347,14 @@ export function NewRun({ state, initial, launch, close }: NewProps) {
           <Select
             label="Engine"
             value={engine}
-            options={{ local: 'Local tactics · Lean 4', codex: 'Codex CLI · ChatGPT' }}
-            onChange={setEngine}
+            options={engines}
+            onChange={(v) => {
+              if (usesCodex(v) && !usesCodex(engine)) {
+                setPolicy('single')
+                change(2)
+              }
+              setEngine(v)
+            }}
           />
         </label>
         <label>
@@ -399,20 +413,30 @@ export function NewRun({ state, initial, launch, close }: NewProps) {
             />
           </label>
         </div>
-        {engine === 'codex' ? (
+        {generated && (
+          <div className={state.docker ? 'soft' : 'notice'}>
+            {!state.docker
+              ? 'Run npm run verifier:build and refresh Settings to enable Docker checks.'
+              : engine === 'proof'
+                ? 'Codex writes Lean tactics and receives compiler diagnostics after failed checks.'
+                : 'Lean suggests rewrites. The local worker revises failed proofs and rechecks them in Docker.'}
+          </div>
+        )}
+        {usesCodex(engine) ? (
           <div className="notice">
-            {state.codex
-              ? 'Uses your signed-in ChatGPT allowance. Up to ' +
-                budget * (policy === 'paired' ? 2 : 1) +
-                ' Codex calls. No token cap. Model · ' +
-                state.model
-              : 'Sign in using codex login, then refresh Settings.'}
+            {state.authIssue ||
+              (state.codex
+                ? 'Uses your signed-in ChatGPT allowance. Up to ' +
+                  budget * (policy === 'paired' ? 2 : 1) +
+                  ' Codex calls. No token cap. Model · ' +
+                  state.model
+                : 'Sign in using codex login, then refresh Settings.')}
           </div>
         ) : (
           <div className="soft">Deterministic search. No model usage.</div>
         )}
         {state.busy && <p>Another run is active. Wait for it to finish or pause it.</p>}
-        {!state.lean && <p>Lean 4.19.0 is required. Check Settings.</p>}
+        {!generated && !state.lean && <p>Lean 4.19.0 is required. Check Settings.</p>}
         {error && <p role="alert">{error}</p>}
         <div className="actions end">
           <button type="button" onClick={close}>
@@ -466,11 +490,12 @@ export function Detail({
         <>
           <div className="actions">
             <Status status={r.status} />
-            {policies[r.policy]} · {r.model} · {elapsed(r)}
+            {policies[r.policy]} · {engines[r.engine]} · {r.model} · {elapsed(r)}
           </div>
           <Statement p={r.target} />
           <div className="soft">
-            {r.attempts.length} / {r.budget} attempts · {r.agents} agents · {r.minutes} min limit ·{' '}
+            {r.attempts.length} / {r.budget} attempts · {r.agents}{' '}
+            {r.agents === 1 ? 'agent' : 'agents'} · {r.minutes} min limit ·{' '}
             {new Date(r.created).toLocaleString()}
           </div>
           {r.reason && <div className="notice">{r.reason}</div>}
@@ -506,9 +531,20 @@ export function Detail({
                 <summary>
                   #{m.index} · {strategy(r, m.branch)} · {m.stage} · {m.state}
                 </summary>
+                {m.revisionOf != null && <p>Revision of attempt #{m.revisionOf}</p>}
+                {m.verifier && (
+                  <p>
+                    {m.verifier === 'docker' ? 'Docker · isolated Lean 4.19' : 'Local Lean 4.19'}
+                    {m.ended && m.checking
+                      ? ' · ' + ((m.ended - m.checking) / 1000).toFixed(2) + 's verification'
+                      : ''}
+                  </p>
+                )}
                 {m.sharedFrom != null && <p>Lemma from {strategy(r, m.sharedFrom)}</p>}
                 {m.notes && <p>{m.notes}</p>}
-                <pre>{m.code || m.tactic || 'Waiting for proposal'}</pre>
+                <pre>
+                  {m.code || m.tactic || (m.ended ? 'No proof submitted' : 'Waiting for proposal')}
+                </pre>
                 <pre>{m.log || 'Running…'}</pre>
                 {m.tokens != null && (
                   <p>

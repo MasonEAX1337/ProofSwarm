@@ -1,3 +1,4 @@
+import { proofPacket, decodeProof, proofSchema, InvalidProof } from './proofs.ts'
 import { replay, witnessMenu } from './witness.ts'
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -11,6 +12,20 @@ import { tactics, visible } from './search.ts'
 const installed = join(homedir(), '.local/lean-4.19.0-linux/bin/lean')
 const lean = process.env.LEAN_BIN || (existsSync(installed) ? installed : 'lean')
 const skill = readFileSync(new URL('../skills/proof-search.md', import.meta.url), 'utf8')
+const writer = readFileSync(new URL('../skills/proof-generation.md', import.meta.url), 'utf8')
+export let authIssue: string | undefined
+export function resetAuthIssue() {
+  authIssue = undefined
+}
+export function cliFailure(out: string) {
+  if (/401|unauthorized|login required|sign in again|token could not be refreshed/i.test(out)) {
+    authIssue = 'ChatGPT session rejected. Run codex login on the runner and refresh Settings.'
+    return authIssue
+  }
+  return /usage.limit|quota|429|rate.limit/i.test(out)
+    ? 'Codex usage limit reached. Resume when allowance resets.'
+    : 'Codex failed. Check login, CLI version and model access.'
+}
 const env: NodeJS.ProcessEnv = { ...process.env, ELAN_TOOLCHAIN: 'leanprover/lean4:v4.19.0' }
 for (const k of [
   'OPENAI_API_KEY',
@@ -141,19 +156,22 @@ export async function codex(run: Run, a: Attempt, timeout: number) {
   if (!(await signedIn())) throw Error('ChatGPT login required. Run codex login, then resume.')
   const dir = await mkdtemp(join(tmpdir(), 'swarm-codex-'))
   try {
-    await writeFile(join(dir, 'schema.json'), JSON.stringify(schema))
+    const writing = run.engine === 'proof'
+    await writeFile(join(dir, 'schema.json'), JSON.stringify(writing ? proofSchema : schema))
     const menu = run.problem === replay.id ? witnessMenu : tactics
-    const packet = {
-      strategy: strategy(run, a.branch),
-      maxActions: menu === witnessMenu ? 1 : 4,
-      definitions: run.target.definitions,
-      goal: a.stage === 'lemma' ? run.target.lemma : run.target.goal,
-      helper: a.sharedFrom != null ? run.target.lemma : null,
-      history: visible(run, a.branch)
-        .slice(-8)
-        .map((m) => [m.stage, m.tactic, m.state, m.log?.slice(-400), m.notes]),
-      menu: menu.map((s, i) => [i, s]),
-    }
+    const packet = writing
+      ? proofPacket(run, a)
+      : {
+          strategy: strategy(run, a.branch),
+          maxActions: menu === witnessMenu ? 1 : 4,
+          definitions: run.target.definitions,
+          goal: a.stage === 'lemma' ? run.target.lemma : run.target.goal,
+          helper: a.sharedFrom != null ? run.target.lemma : null,
+          history: visible(run, a.branch)
+            .slice(-8)
+            .map((m) => [m.stage, m.tactic, m.state, m.log?.slice(-400), m.notes]),
+          menu: menu.map((s, i) => [i, s]),
+        }
     const result = await execute(
       'codex',
       [
@@ -179,18 +197,17 @@ export async function codex(run: Run, a: Attempt, timeout: number) {
       ],
       timeout,
       dir,
-      skill + '\n' + JSON.stringify(packet),
+      (writing ? writer : skill) + '\n' + JSON.stringify(packet),
     )
     Object.assign(a, usage(result.out))
-    if (result.code !== 0)
-      throw Error(
-        /usage.limit|quota|429|rate.limit/i.test(result.out)
-          ? 'Codex usage limit reached. Resume when allowance resets.'
-          : 'Codex failed. Check login, CLI version and model access.',
-      )
+    if (result.code !== 0) throw Error(cliFailure(result.out))
+    resetAuthIssue()
     try {
-      return decodeActions(await readFile(join(dir, 'answer.json'), 'utf8'), menu)
-    } catch {
+      const response = await readFile(join(dir, 'answer.json'), 'utf8')
+      return writing ? decodeProof(response) : decodeActions(response, menu)
+    } catch (err) {
+      if (err instanceof InvalidProof) throw err
+      if (writing) throw new InvalidProof('Return a JSON object with proof and note fields.')
       throw Error('Codex returned an invalid action sequence.')
     }
   } finally {

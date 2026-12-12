@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+cd "$here/.."
+lean="${LEAN_BIN:-lean}"
+if [ -z "${LEAN_BIN:-}" ] && [ -x "$HOME/.local/lean-4.19.0-linux/bin/lean" ]; then
+  lean="$HOME/.local/lean-4.19.0-linux/bin/lean"
+fi
+export ELAN_TOOLCHAIN=leanprover/lean4:v4.19.0
+"$lean" --version | grep -F 'Lean (version 4.19.0,'
+prefix=$("$lean" --print-prefix)
+docker build -t proofswarm-lean:4.19.0 -f "$here/Dockerfile" "$prefix"
+docker run --rm --network none --read-only -i proofswarm-lean:4.19.0 < lean/Replay.lean

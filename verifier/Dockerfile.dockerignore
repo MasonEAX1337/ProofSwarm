@@ -1,0 +1,4 @@
+**
+!bin/lean
+!lib/lean/**/*.olean
+!lib/lean/*.so

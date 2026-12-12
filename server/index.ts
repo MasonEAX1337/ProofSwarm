@@ -1,10 +1,12 @@
+import { verifierReady } from './container.ts'
+import { usesCodex, generates, engines } from '../shared.ts'
 import express from 'express'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { createRun, drive, recover } from './runner.ts'
-import { model, version, signedIn } from './adapters.ts'
+import { model, version, signedIn, authIssue, resetAuthIssue } from './adapters.ts'
 import { problems } from './problems.ts'
 import { catalog } from './catalog.ts'
 import type { Run } from '../shared.ts'
@@ -29,8 +31,8 @@ const runs: Run[] = db
   })
   .sort((a, b) => b.created - a.created)
 const traces = JSON.parse(readFileSync('benchmarks/local.json', 'utf8')).runs
-let lean = await version(),
-  codex = await signedIn()
+const repairTraces = JSON.parse(readFileSync('benchmarks/repair.json', 'utf8')).runs
+let [lean, codex, docker] = await Promise.all([version(), signedIn(), verifierReady()])
 let busy = false
 async function runAll(selected: Run[]) {
   busy = true
@@ -47,9 +49,10 @@ async function runAll(selected: Run[]) {
     busy = false
   }
 }
+const enginesKeys = Object.keys(engines) as (keyof typeof engines)[]
 const config = z.object({
   problem: z.string(),
-  engine: z.enum(['codex', 'local']),
+  engine: z.enum(enginesKeys),
   policy: z.enum(['single', 'independent', 'adaptive']),
   agents: z.number().int().min(1).max(5),
   minutes: z.number().int().min(1).max(120),
@@ -70,11 +73,15 @@ app.use('/api', (req, res, next) => {
     return res.sendStatus(403)
   next()
 })
-app.get('/api/state', (_req, res) => res.json({ runs, lean, codex, model, problems, busy }))
+app.get('/api/state', (_req, res) =>
+  res.json({ runs, lean, codex, model, problems, busy, docker, authIssue }),
+)
 app.get('/api/benchmark', (_req, res) => res.json(traces))
+app.get('/api/benchmark/repair', (_req, res) => res.json(repairTraces))
 app.post('/api/check', async (_req, res) => {
-  ;[lean, codex] = await Promise.all([version(), signedIn()])
-  res.json({ lean, codex })
+  ;[lean, codex, docker] = await Promise.all([version(), signedIn(), verifierReady()])
+  resetAuthIssue()
+  res.json({ lean, codex, docker })
 })
 app.get('/api/catalog', async (req, res) => {
   try {
@@ -83,14 +90,22 @@ app.get('/api/catalog', async (req, res) => {
     res.status(502).json({ error: 'Left to Solve is unavailable. Retry in a moment.' })
   }
 })
+function unavailable(engine: Run['engine']) {
+  if (usesCodex(engine) && (!codex || authIssue)) return authIssue || 'ChatGPT login required.'
+  if (generates(engine))
+    return !docker
+      ? 'Docker verifier missing. Run npm run verifier:build, then refresh Settings.'
+      : undefined
+  return !lean ? 'Lean 4.19.0 is required.' : undefined
+}
 app.post('/api/runs', (req, res) => {
   if (busy) return res.status(409).json({ error: 'Another run is active.' })
   const parsed = config.safeParse(req.body)
   if (!parsed.success || !problems.some((p) => p.id === parsed.data.problem))
     return res.status(400).json({ error: 'Invalid run configuration.' })
   const { paired, ...c } = parsed.data
-  if (!lean || (c.engine === 'codex' && !codex))
-    return res.status(409).json({ error: 'Check the runner in Settings.' })
+  const reason = unavailable(c.engine)
+  if (reason) return res.status(409).json({ error: reason })
   const cohort = randomUUID()
   const selected = paired
     ? [
@@ -112,6 +127,8 @@ app.post('/api/runs/:id/:action', (req, res) => {
   if (!r) return res.sendStatus(404)
   const action = req.params.action
   if (action === 'resume' && !busy && r.status === 'Paused' && r.budget > r.attempts.length) {
+    const reason = unavailable(r.engine)
+    if (reason) return res.status(409).json({ error: reason })
     void runAll([r])
   } else if (action === 'pause' && r.status === 'Running') {
     r.status = 'Paused'

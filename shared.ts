@@ -34,13 +34,21 @@ export type CatalogItem = {
   decl?: string
   upstreamCommit?: string
 }
+export const engines = {
+  local: 'Local tactics · Lean 4',
+  repair: 'Local proof repair · Docker',
+  proof: 'Codex proof generation · Docker',
+  codex: 'Codex tactic selection',
+}
+export const usesCodex = (engine: string) => engine === 'proof' || engine === 'codex'
+export const generates = (engine: string) => engine === 'proof' || engine === 'repair'
 export type Config = {
   problem: string
   policy: Policy
   agents: number
   budget: number
   minutes: number
-  engine: 'local' | 'codex'
+  engine: keyof typeof engines
 }
 export type Attempt = {
   index: number
@@ -52,6 +60,9 @@ export type Attempt = {
   tactic?: string
   code?: string
   log?: string
+  revisionOf?: number
+  verifier?: 'docker' | 'host'
+  checking?: number
   tokens?: number
   cached?: number
   output?: number
@@ -72,6 +83,8 @@ export type Run = Config & {
 }
 export type State = {
   busy: boolean
+  docker: boolean
+  authIssue?: string
   runs: Run[]
   problems: Problem[]
   lean: string
@@ -100,12 +113,14 @@ export function summary(runs: Run[]) {
     attempts: attempts.length,
     missingUsage: runs.some(
       (r) =>
-        r.engine === 'codex' &&
+        usesCodex(r.engine) &&
         r.attempts.some((a) => a.state !== 'active' && a.tokens === undefined),
     ),
   }
 }
 
 export function strategy(r: Run, i: number) {
+  if (r.engine === 'repair') return 'Repair worker ' + (i + 1)
+  if (r.engine === 'proof' && r.policy === 'single') return 'Proof writer'
   return r.problem === 'A119591.H1' ? 'Witness search ' + (i + 1) : branches[i]
 }

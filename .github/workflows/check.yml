@@ -20,6 +20,10 @@ jobs:
           lean --version
       - run: npm ci
       - run: npm run build
+      - run: npm run verifier:build
       - run: npm test
+        env:
+          REQUIRE_VERIFIER: "1"
+      - run: npm run smoke -- --team
       - run: lean lean/Replay.lean
       - run: npm run benchmark

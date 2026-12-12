@@ -1,5 +1,5 @@
 import { replay, witnessMenu, certificate } from './witness.ts'
-import type { Run, Attempt } from '../shared.ts'
+import { generates, type Run, type Attempt } from '../shared.ts'
 
 // Actions are trusted, finite building blocks. Codex may sequence actions, never supply executable text.
 export const tactics = [
@@ -49,7 +49,11 @@ export function plan(run: Run, branch: number): Pick<Attempt, 'stage' | 'sharedF
   const helper = memory.find((a) => a.stage === 'lemma' && a.state === 'verified')
   const own = memory.filter((a) => a.branch === branch)
   // The induction and arithmetic specialists try a supporting lemma first.
-  const stage = run.target.lemma && !helper && branch < 2 && own.length < 2 ? 'lemma' : 'goal'
+  // Reserve a final-goal worker even with a single proposal left.
+  const tryLemma = generates(run.engine)
+    ? run.agents > 1 && branch === 0 && run.budget - run.attempts.length > 1 && own.length < 2
+    : branch < 2 && own.length < 2
+  const stage = run.target.lemma && !helper && tryLemma ? 'lemma' : 'goal'
   return { stage, sharedFrom: helper?.branch }
 }
 export function localAction(run: Run, a: Attempt, reserved: Set<string>) {

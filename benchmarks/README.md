@@ -1,6 +1,6 @@
 # Pilot protocol and results
 
-**Unit of analysis** is a local theorem. Pair runs by problem and cohort, then compare policies on matched targets. The eight development tasks were used while writing the tactics. The separate A119591.H1 replay was added later and is excluded. All results below come from local.json using Lean 4.19.0, Std, three slots, nine attempts and ten minutes maximum per arm per problem. The CLI alternates policy order by problem. No Codex model, Mathlib, external solution text, or paid inference was used.
+**Unit of analysis** is a local theorem. Pair runs by problem and cohort, then compare policies on matched targets. The eight development tasks were used while writing the tactics. The separate A119591.H1 replay was added later and is excluded. The original pilot used local.json using Lean 4.19.0, Std, three slots, nine attempts and ten minutes maximum per arm per problem. The CLI alternates policy order by problem. No Codex model, Mathlib, external solution text, or paid inference was used.
 
 | Target | Independent attempts | Adaptive attempts | Both solved |
 |---|---:|---:|---|
@@ -18,6 +18,17 @@ Each attempt is one tactic proposal checked against a supporting lemma or final 
 For each slot, the adaptive allocator maximizes reward / visits + √(2 log(1 + total visits) / visits), exploring unvisited branches first. Each checked lemma earns one point. Slots already assigned in that batch count as virtual visits. Strategies start with distinct ordered tactic portfolios. Applicable tactics are filtered using the declaration context. Adaptive workers also share unsuccessful actions and avoid exact repeats while alternatives remain.
 
 Both arms solved 75%. Attempts per solved task including failures were 11 and 10. The difference came from two small finite problems. In both, sharing failed actions moved the successful decision tactic earlier. Neither task had a supporting lemma. **These data cannot attribute an improvement to the bandit or lemma sharing.** The bundled treatment changes multiple mechanisms, and one attempt can be much more expensive than another. Repeating this deterministic benchmark checks reproducibility, not statistical confidence.
+
+## v0.2 local repair study
+
+The [repair trace](repair.json) uses the same eight targets, budget and concurrency with the deterministic script generator and isolated Lean checks. Run `npm run benchmark -- --generate` to repeat it. Each batch drains before the next. The conditions differ from the fixed portfolio in proposal ordering, lemma allocation, and the use of diagnostics. Docker startup adds time. Comparing raw attempt counts across versions cannot isolate the effect of compiler feedback.
+
+| Policy | Verified | Attempts | Identical source repeats | Cross-branch lemma supplies |
+|---|---:|---:|---:|---:|
+| Independent | 8/8 | 36 | 10 | 0 |
+| Adaptive | 8/8 | 33 | 0 | 6 |
+
+Both policies spent three attempts each on E399, A119591, E1136, PS101 and PS103, and six each on PS102 and PS104. Only PS105 differed, with nine independent attempts and six adaptive attempts. The generator was developed on these targets. The results demonstrate successful local execution and cannot be generalized to unseen problems or model inference.
 
 ## Follow-up study
 

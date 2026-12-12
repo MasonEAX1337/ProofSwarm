@@ -20,6 +20,7 @@ function App() {
     [session, change] = useState(localStorage.getItem('session') || 'demo')
   const [state, set] = useState<State>(),
     [benchmark, record] = useState<Run[]>([]),
+    [repairs, recordRepairs] = useState<Run[]>([]),
     [error, err] = useState('')
   const [paused, pause] = useState(false),
     [dialog, show] = useState(''),
@@ -41,6 +42,9 @@ function App() {
     api<Run[]>('benchmark')
       .then(record)
       .catch((e) => err(e.message))
+    api<Run[]>('benchmark/repair')
+      .then(recordRepairs)
+      .catch((e) => err(e.message))
     const t = setInterval(() => {
       if (!document.hidden) init()
     }, 1500)
@@ -52,7 +56,13 @@ function App() {
   useEffect(() => {
     document.title = tabs[tab] + ' · ProofSwarm'
   }, [tab])
-  const runs = demo ? demoRuns : session === 'benchmark' ? benchmark : state?.runs || []
+  const runs = demo
+    ? demoRuns
+    : session === 'benchmark'
+      ? benchmark
+      : session === 'repairs'
+        ? repairs
+        : state?.runs || []
   const active = runs.find((r) => r.status === 'Running')
   const current = demo ? demoGraph : runs.find((r) => r.id === id) || active || runs[0]
   const open = (r: Run, a?: Attempt, branch?: number) => select({ r, a, branch })
@@ -122,7 +132,12 @@ function App() {
             {tab !== 1 && (
               <Select
                 label="Session"
-                options={{ demo: 'Demo session', benchmark: 'Benchmark', local: 'Local session' }}
+                options={{
+                  demo: 'Demo session',
+                  benchmark: 'Benchmark',
+                  repairs: 'Repair study',
+                  local: 'Local session',
+                }}
                 value={session}
                 onChange={switchSession}
               />
@@ -167,16 +182,30 @@ function App() {
             Local proofs use Lean 4.19.0 and the standard library. The verifier checks the theorem’s
             axiom list.
           </p>
-          <h3>Codex · {state.codex ? 'ChatGPT login detected' : 'Not signed in'}</h3>
+          <h3>Docker verifier · {state.docker ? 'Ready' : 'Unavailable'}</h3>
           <p>
-            {state.model} · The CLI uses your local login. No API key fallback. Sign in with{' '}
-            <code>codex login</code> on the runner. Set PROOFSWARM_MODEL before starting the server
-            to pin a model.
+            Generated proofs require a read-only container with networking disabled. Build the image
+            with <code>npm run verifier:build</code>.
+          </p>
+          <h3>
+            Codex ·{' '}
+            {state.authIssue
+              ? 'Sign-in required'
+              : state.codex
+                ? 'Saved login detected'
+                : 'Not signed in'}
+          </h3>
+          {state.authIssue && <div className="notice">{state.authIssue}</div>}
+          <p>
+            {state.model} · A saved login does not confirm live access. The CLI uses your local
+            login. No API key fallback. Sign in with <code>codex login</code> on the runner. Set
+            PROOFSWARM_MODEL before starting the server to pin a model.
           </p>
           <h3>Sessions</h3>
           <p>
-            Demo data is fictional. Benchmark contains 16 recorded Lean runs. Local runs are saved
-            in SQLite. Pausing or stopping lets the current batch finish.
+            Demo data is fictional. Benchmark and Repair study show recorded Lean runs with
+            different engines. Local runs are saved in SQLite. Pausing or stopping lets the current
+            batch finish.
           </p>
           <button
             className="outline"

@@ -1,6 +1,8 @@
+import { isolated } from './container.ts'
+import { generatedSource, repairParent, InvalidProof, repair } from './proofs.ts'
 import { replay, witnessMenu } from './witness.ts'
 import { randomUUID } from 'node:crypto'
-import { duration, type Config, type Run, type Attempt } from '../shared.ts'
+import { duration, generates, usesCodex, type Config, type Run, type Attempt } from '../shared.ts'
 import { problems } from './problems.ts'
 import { allocate, localAction, plan, source } from './search.ts'
 import { verify, codex, model } from './adapters.ts'
@@ -13,7 +15,11 @@ export function createRun(c: Config, cohort?: string): Run {
     target,
     agents: c.policy === 'single' ? 1 : c.agents,
     id: randomUUID(),
-    model: c.engine === 'codex' ? model : 'Tactic portfolio v1',
+    model: usesCodex(c.engine)
+      ? model
+      : c.engine === 'repair'
+        ? 'Lean feedback v1'
+        : 'Tactic portfolio v1',
     status: 'Running',
     created: Date.now(),
     elapsed: 0,
@@ -45,6 +51,7 @@ export function recover(r: Run, checkpoint: number) {
 }
 type Save = (r: Run) => void
 export async function drive(r: Run, save: Save, worker = verify, propose = codex) {
+  const writing = generates(r.engine)
   r.since = Date.now()
   const remaining = () => r.minutes * 60000 - duration(r)
   save(r)
@@ -72,6 +79,7 @@ export async function drive(r: Run, save: Save, worker = verify, propose = codex
         started: Date.now(),
         state: 'active',
       }
+      if (writing) a.revisionOf = repairParent(r, a)?.index
       if (r.engine === 'local') {
         a.tactic = localAction(r, a, reserved)
         if (r.policy === 'adaptive') reserved.add(a.stage + a.tactic)
@@ -85,19 +93,24 @@ export async function drive(r: Run, save: Save, worker = verify, propose = codex
     await Promise.all(
       batch.map(async (a) => {
         try {
-          if (r.engine === 'codex')
+          if (r.engine === 'repair') Object.assign(a, repair(snapshot, a, reserved))
+          if (usesCodex(r.engine))
             Object.assign(a, await propose(snapshot, a, Math.max(1, Math.min(180000, remaining()))))
           if (remaining() <= 0) throw Error('Run limit reached')
-          a.code = source(r, a, a.tactic!)
-          const result = await worker(
+          a.code = writing ? generatedSource(snapshot, a) : source(snapshot, a, a.tactic!)
+          a.verifier = writing ? 'docker' : 'host'
+          a.checking = Date.now()
+          save(r)
+          const check = writing ? isolated : worker
+          const result = await check(
             a.code,
             a.stage === 'lemma' ? 'helper' : 'candidate',
-            Math.min(15000, remaining()),
+            Math.max(1, Math.min(writing ? 30000 : 15000, remaining())),
           )
           a.state = result.ok ? 'verified' : 'pruned'
           a.log = result.log
         } catch (error) {
-          a.state = 'error'
+          a.state = error instanceof InvalidProof ? 'pruned' : 'error'
           a.log = error instanceof Error ? error.message : 'Worker failed'
         }
         a.ended = Date.now()
