@@ -76,6 +76,14 @@ function audit(stage, raw, fixture) {
   let previousEnd = header.started
   assert.ok(Number.isSafeInteger(previousEnd))
   const runs = []
+  const invalidBodies = {
+    missingOrInvalidJSON: 0,
+    empty: 0,
+    overCharacters: 0,
+    overLines: 0,
+    overBoth: 0,
+    other: 0,
+  }
   const ids = new Set()
   let spent = 0,
     calls = 0
@@ -131,8 +139,29 @@ function audit(stage, raw, fixture) {
         assert.match(a.outputHash, /^[a-f0-9]{64}$/)
         spent += a.tokens
         calls++
-        if (a.result === 'malformed') assert.ok(!a.code && !proposal && a.state === 'pruned')
-        else {
+        if (a.result === 'malformed') {
+          assert.ok(!a.code && !proposal && a.state === 'pruned')
+          if (stage === 'revision') {
+            if (a.invalidBody === null) invalidBodies.missingOrInvalidJSON++
+            else {
+              const { characters, lines } = a.invalidBody
+              assert.deepEqual(a.invalidBody, { characters, lines })
+              assert.ok(
+                Number.isSafeInteger(characters) &&
+                  Number.isSafeInteger(lines) &&
+                  characters >= lines &&
+                  lines >= 0 &&
+                  (lines === 0) === (characters === 0),
+              )
+              if (!characters) invalidBodies.empty++
+              else if (characters > 6000 && lines > 100) invalidBodies.overBoth++
+              else if (characters > 6000) invalidBodies.overCharacters++
+              else if (lines > 100) invalidBodies.overLines++
+              else invalidBodies.other++
+            }
+          }
+        } else {
+          assert.equal(a.invalidBody, undefined)
           assert.equal(a.code, generatedSource(r, a))
           assert.equal(a.sourceHash, sha(a.code))
           assert.equal(proposal?.slot.code, a.code)
@@ -216,6 +245,7 @@ function audit(stage, raw, fixture) {
     stage,
     journal: sha(raw),
     readyForReview: !fixture,
+    invalidBodies: stage === 'revision' ? invalidBodies : undefined,
     calls,
     spent,
     elapsedMs: finish.ended - header.started,

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { inferenceMetadata, usage } from '../server/adapters.ts'
 import { checkReservation, checkMeter, checkAllowance } from '../server/studyAudit.ts'
-import { studyRun } from '../server/study.ts'
+import { invalidBody, studyRun } from '../server/study.ts'
 import { createRun } from '../server/runner.ts'
 import { inspectOfficial } from '../server/mathlib.ts'
 import type { Policy } from '../shared.ts'
@@ -159,4 +159,17 @@ test('allow absent model reports but reject inconsistent observed settings and m
     { tokens: '11' },
   ])
     assert.throws(() => checkMeter(settings, { ...valid, ...wrong }))
+})
+
+test('diagnose malformed proof sizes without retaining contents or changing the prompt', async () => {
+  assert.equal(invalidBody('unparseable'), null)
+  assert.equal(invalidBody('{}'), null)
+  const dimensions = (proof: string) => invalidBody(JSON.stringify({ proof, note: 'private' }))
+  assert.deepEqual(dimensions('   \r\n  '), { characters: 0, lines: 0 })
+  assert.deepEqual(dimensions('ab\r\ncd'), { characters: 5, lines: 2 })
+  assert.deepEqual(dimensions('a'.repeat(6001)), { characters: 6001, lines: 1 })
+  assert.deepEqual(dimensions(Array(101).fill('x').join('\n')), { characters: 201, lines: 101 })
+  const { entries, prompts } = await simulate('single', 'invalid')
+  assert.ok(JSON.stringify(entries).includes('"invalidBody":null'))
+  assert.ok(!prompts.some((p) => p.includes('invalidBody')))
 })

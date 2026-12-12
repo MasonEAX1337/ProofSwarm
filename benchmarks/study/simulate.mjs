@@ -35,13 +35,24 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
   for (const row of rows) {
     const r = build(row)
     append({ type: 'run', run: r.id, row, started: r.created })
+    let sample = 0
+    const malformed = [
+      '   ',
+      'x'.repeat(6001),
+      Array(101).fill('x').join('\n'),
+      Array(101).fill('x'.repeat(60)).join('\n'),
+      'by skip',
+    ]
     const outcome = await studyRun(r, packets[row.target], settings, allowance, {
       instructions,
       append,
       guard: () => {},
       propose: async () => ({
         metadata: { tokens: 21, cached: 10, output: 1 },
-        response: JSON.stringify({ proof: 'skip', note: '' }),
+        response: JSON.stringify({
+          proof: stage === 'revision' ? (malformed[sample++] ?? 'skip') : 'skip',
+          note: '',
+        }),
       }),
       check: async () => ({ ok: false, log: 'fixture' }),
     })
@@ -53,7 +64,16 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
   assert.equal(result.readyForReview, false)
   assert.throws(() => review(stage, data), /Synthetic journal/)
   assert.equal(result.calls, rows.length * 6)
-  assert.equal(result.totals.single.duplicates, (5 * rows.length) / 3)
+  if (stage === 'revision')
+    assert.deepEqual(result.invalidBodies, {
+      missingOrInvalidJSON: 0,
+      empty: 3,
+      overCharacters: 3,
+      overLines: 3,
+      overBoth: 3,
+      other: 3,
+    })
+  else assert.equal(result.totals.single.duplicates, (5 * rows.length) / 3)
   assert.equal(result.totals.adaptive.tokensPerVerified, null)
   assert.throws(() => reviewSimulation(stage, lines.slice(0, -1).join('\n')))
   assert.throws(() => reviewSimulation(stage, data.replace('"history":[]', '"history":[123]')))

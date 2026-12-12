@@ -26,6 +26,7 @@ type StudySlot = Attempt &
     inputHash: string
     outputHash?: string
     sourceHash?: string
+    invalidBody?: ReturnType<typeof invalidBody>
     result?: 'accepted' | 'rejected' | 'malformed' | 'fault' | 'unspent'
     modelStarted?: number
     modelEnded?: number
@@ -75,6 +76,20 @@ export function auditAccepted(run: Run, code: string, receipt: unknown) {
     !inspectOfficial(run.target, code, 0, r.verdict).ok
   )
     throw Error('Acceptance receipt mismatch')
+}
+
+// A single validation message covers empty and oversized proofs. Record
+// only dimensions when decoding failed. Never add these to the next prompt.
+export function invalidBody(response: string) {
+  let answer
+  try {
+    answer = JSON.parse(response)
+  } catch {
+    return null
+  }
+  if (typeof answer?.proof !== 'string') return null
+  const body = answer.proof.replaceAll('\r\n', '\n').trim()
+  return { characters: body.length, lines: body ? body.split('\n').length : 0 }
 }
 
 export async function studyRun(
@@ -163,6 +178,7 @@ export async function studyRun(
           if (!(e instanceof InvalidProof || e instanceof SyntaxError)) throw e
           slot.state = 'pruned'
           slot.result = 'malformed'
+          slot.invalidBody = invalidBody(response)
           slot.log = e instanceof InvalidProof ? e.message : 'Invalid JSON'
           continue
         }
