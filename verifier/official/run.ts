@@ -14,6 +14,7 @@ import {
   dir,
   oma,
   fc,
+  linuxVolume,
   assertPinned,
   sources,
   versions as pins,
@@ -60,6 +61,21 @@ function checkout(path: string, url: string, rev: string, download: boolean) {
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: path, encoding: 'utf8' }).trim()
   if (head !== rev) throw Error('Checkout mismatch at ' + path)
 }
+function setupDocker(volume: string) {
+  const image = 'proofswarm-mathlib-setup:4.33.1'
+  run(dir, 'docker', 'build', '-f', '../linux/Dockerfile', '--target', 'setup', '-t', image, '..')
+  run(
+    dir,
+    'docker',
+    'run',
+    '--rm',
+    '--pull',
+    'never',
+    '--mount',
+    'type=volume,src=' + volume + ',dst=/app/.data/mathlib',
+    image,
+  )
+}
 function environment(download: boolean) {
   checkout(
     fc,
@@ -75,6 +91,12 @@ function environment(download: boolean) {
     readFileSync(resolve(fc, 'lean-toolchain'), 'utf8').trim() !== pins.toolchain
   )
     throw Error('Toolchain pin mismatch')
+  // Keep the source checkout for moduleContext. The Linux setup container runs
+  // this same script against a fresh checkout and toolchain in the volume.
+  if (linuxVolume) {
+    if (download) setupDocker(linuxVolume)
+    return
+  }
   for (const p of packages) checkout(resolve(fc, '.lake/packages', p.name), p.url, p.rev, download)
   if (download) {
     run(fc, 'lean', '--version')

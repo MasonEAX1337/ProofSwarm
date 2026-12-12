@@ -36,7 +36,10 @@ The pinned catalogue includes 3,925 entries. The importer exposes **3,696 direct
 
 ## Run the checker
 
-Use Linux or WSL2 with a local Docker daemon, Git, curl, Python 3, Node 24.6+ and [elan](https://github.com/leanprover/elan). The host and container must share a Linux architecture and the same file paths for bind mounts. Allow room for a multi-gigabyte Lean distribution, Mathlib cache and compiled libraries. Start with one worker.
+Use Git, curl, Python 3 and Node 24.6+. Allow room for a multi-gigabyte Lean distribution, Mathlib cache and compiled libraries. Start with one worker.
+
+- On macOS, use Docker Desktop with Linux containers, BuildKit and support for `volume-subpath` mounts. The [setup image](../verifier/linux/Dockerfile) supports ARM64 and AMD64. A native Lean installation is only needed for the separate local tactic suite.
+- On Linux or WSL2, use [elan](https://github.com/leanprover/elan) and a local Docker daemon matching the host architecture and file paths for bind mounts.
 
 ```sh
 npm ci
@@ -45,8 +48,8 @@ npm run mathlib:build
 npm run mathlib:check
 ```
 
-1. Setup downloads the [pinned toolchain and sources](../verifier/official/targets.json) under the separate Formal Conjectures project in `.data/mathlib/fc`. Elan installs Lean 4.33.1 in its own toolchain directory. Lake fetches the Mathlib cache and builds the shared Formal Conjectures library. The repository root still uses Lean 4.19.0 for the original benchmarks.
-2. Build creates a small Docker image containing the checker’s operating system dependencies. Each check mounts the pinned Linux toolchain, compiled libraries, upstream tooling, data and reduction read-only.
+1. Setup checks out the [pinned Formal Conjectures sources](../verifier/official/targets.json) in `.data/mathlib/fc` for the dashboard. On macOS a separate, networked setup container installs the checksummed Linux Lean 4.33.1 release, fetches the pinned sources and Mathlib cache, and builds the shared library. It reuses a named Docker volume keyed by architecture and version pins. On Linux, elan and Lake do this work on the host. The repository root still uses Lean 4.19.0.
+2. Build creates a small Docker image containing the checker’s operating system dependencies. Each check mounts the Linux toolchain, compiled project and upstream files read-only. On macOS these are three subdirectories of the volume. The worker verifies its copies against the pinned checksums and Git revisions. If the volume is removed, rerun setup and refresh connections.
 3. Check runs both reference files through the scheduler. A negative control replaces the warmup proof with `skip` and requires a real unsolved-goal diagnostic. The final trial reconstructs the prime witnesses without passing the reference file to the worker. Successful checks save JSON under `.data/mathlib/results/`. GitHub Actions publishes the same directory as the `mathlib-verdicts` artifact.
 
 If the Mathlib binary cache is unreachable, fix access to the upstream cache before retrying setup. The dashboard keeps the two references available. Setup and checks are independent of Codex authentication. The [CI workflow](../.github/workflows/mathlib.yml) can reproduce the trial on GitHub’s Linux runners.

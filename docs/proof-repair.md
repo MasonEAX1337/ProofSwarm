@@ -2,7 +2,7 @@
 
 ## Run a repair
 
-Use Linux or WSL2 with Node 24.6+, the Linux Lean 4.19.0 distribution and a local Docker daemon with BuildKit. The toolchain, CPU architecture and Docker host must match. The example assumes elan is on PATH.
+Use Node 24.6+ and a local Docker daemon with BuildKit. On macOS, start Docker Desktop with Linux containers. On Linux or WSL2, use a Linux Lean 4.19.0 distribution matching the Docker host architecture. The example assumes elan is on PATH for trusted host tactics.
 
 ```sh
 elan toolchain install leanprover/lean4:v4.19.0
@@ -13,7 +13,7 @@ npm run smoke -- --team
 npm run dev
 ```
 
-The build copies the Lean executable, shared libraries and compiled modules into a minimal Debian image. A standalone Linux Lean install also works with `LEAN_BIN=/absolute/path/to/bin/lean`. The two smoke commands run locally without Codex. They return a nonzero exit status unless the goal verifies. CLI traces are saved to `.data/`. Dashboard trials are stored in SQLite separately.
+On macOS, a Docker build stage selects the Linux ARM64 or AMD64 release and checks its SHA-256 before unpacking it. On Linux, the build takes the local Lean distribution from elan or `LEAN_BIN=/absolute/path/to/bin/lean`. Both paths copy the Lean executable, shared libraries and compiled modules into a minimal Debian image. The two smoke commands run locally without Codex. They return a nonzero exit status unless the goal verifies. CLI traces are saved to `.data/`. Dashboard trials are stored in SQLite separately.
 
 | Engine | Proposal | Checker |
 | --- | --- | --- |

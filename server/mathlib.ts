@@ -3,7 +3,16 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
 import { audited, execute } from './adapters.ts'
-import { assertPinned, fc, oma, root, versions, sha } from '../verifier/official/pins.ts'
+import {
+  assertPinned,
+  dir,
+  fc,
+  linuxVolume,
+  oma,
+  root,
+  versions,
+  sha,
+} from '../verifier/official/pins.ts'
 import type { Problem } from '../shared.ts'
 
 const verdictSchema = z
@@ -48,12 +57,40 @@ export function inspectOfficial(t: Problem, code: string, status: number, value:
 }
 
 const prefixFile = resolve(root, 'lean-prefix')
-function dockerArgs(name: string) {
-  const prefix = readFileSync(prefixFile, 'utf8').trim()
-  const mount = (path: string, to: string) => [
+type Installation = { volume: string } | { prefix: string }
+
+export function checkerMounts(installation: Installation) {
+  if ('volume' in installation) {
+    const mount = (subpath: string, to: string) => [
+      '--mount',
+      `type=volume,src=${installation.volume},volume-subpath=${subpath},dst=${to},readonly,volume-nocopy`,
+    ]
+    return [
+      ...mount('lean', '/opt/lean'),
+      ...mount('fc', '/template'),
+      ...mount('oma', '/pinned'),
+      '--env',
+      'PROOFSWARM_CHECKSUMS=' + readFileSync(resolve(dir, 'SHA256SUMS'), 'utf8'),
+      '--env',
+      'PROOFSWARM_FC=' + versions.formalConjectures,
+      '--env',
+      'PROOFSWARM_MATHLIB=' + versions.mathlib,
+    ]
+  }
+  const bind = (path: string, to: string) => [
     '--mount',
     'type=bind,src=' + path + ',dst=' + to + ',readonly',
   ]
+  return [
+    ...bind(installation.prefix, '/opt/lean'),
+    ...bind(fc, '/template'),
+    ...['tools', 'data', 'reductions'].flatMap((d) => bind(resolve(oma, d), '/pinned/' + d)),
+  ]
+}
+function dockerArgs(name: string) {
+  const installation = linuxVolume
+    ? { volume: linuxVolume }
+    : { prefix: readFileSync(prefixFile, 'utf8').trim() }
   const uid = process.getuid?.() || 65534
   const gid = process.getgid?.() || 65534
   return [
@@ -80,17 +117,16 @@ function dockerArgs(name: string) {
     '160',
     '--tmpfs',
     '/tmp:rw,nosuid,nodev,size=1g,mode=1777',
-    ...mount(prefix, '/opt/lean'),
-    ...mount(fc, '/template'),
-    ...['tools', 'data', 'reductions'].flatMap((d) => mount(resolve(oma, d), '/pinned/' + d)),
+    ...checkerMounts(installation),
     '-i',
     'proofswarm-mathlib:4.33.1',
   ]
 }
 export async function mathlibReady() {
   if (
-    !existsSync(prefixFile) ||
-    !existsSync(resolve(fc, '.lake/build/lib/lean/FormalConjecturesUtil.olean'))
+    !linuxVolume &&
+    (!existsSync(prefixFile) ||
+      !existsSync(resolve(fc, '.lake/build/lib/lean/FormalConjecturesUtil.olean')))
   )
     return false
   try {

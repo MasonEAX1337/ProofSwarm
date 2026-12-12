@@ -7,6 +7,12 @@ ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check the
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
+## v0.3.1 · Docker Desktop on macOS
+
+The dashboard and Codex CLI run natively on the Mac. Docker provisions separate Linux Lean toolchains for [Std proof generation](docs/proof-repair.md) and [official Mathlib checks](docs/mathlib.md). Generated proofs still run in network-disabled, non-root containers with read-only inputs. Linux CI retains the existing elan and bind-mount workflow.
+
+Start Docker Desktop and follow [Run it](#run-it). For official targets, run `npm run mathlib:setup`, `npm run mathlib:build` and `npm run mathlib:check`. Use **Settings → Refresh connections** after setup.
+
 ## v0.3 · Left to Solve and Mathlib
 
 ProofSwarm now runs the official Left to Solve checker in isolated Docker containers. The pinned index supports **3,697 research targets**. Two reference proofs have passed the Lean 4.33.1 kernel, statement guard and axiom audit.
@@ -42,7 +48,7 @@ Both policies solved the same six of eight tasks. Adaptive search needed **60 at
 | Independent | 6/8 | 66 | 4 | 0 |
 | Adaptive | 6/8 | 60 | 0 | 9 |
 
-Three worker slots, nine attempts per policy per task, and a deterministic tactic library. This small development set cannot isolate the effect of UCB1 or establish any savings in model usage. The optional Codex adapter has been tested with an offline CLI fixture and real Lean diagnostics. Live testing stopped at a ChatGPT authentication error, so no model results are reported.
+Three worker slots, nine attempts per policy per task, and a deterministic tactic library. This small development set cannot isolate the effect of UCB1 or establish any savings in model usage. The optional Codex adapter has been tested with an offline CLI fixture and real Lean diagnostics. The original cloud trial stopped at a ChatGPT authentication error. These benchmark traces contain no live model results.
 
 ![Recorded benchmark dashboard showing 12 successful runs across two policies, a proof search tree, and the latest Lean checks](docs/benchmark.png)
 
@@ -50,18 +56,20 @@ The dashboard counts each successful run. The 12 successes above represent six t
 
 ## Run it
 
-Use Node.js 24.6+ and Lean 4.19.0. On a machine with [elan](https://github.com/leanprover/elan) installed, in this folder run
+Use Node.js 24.6+ and [elan](https://github.com/leanprover/elan) for the local tactic suite. Start Docker Desktop on macOS or a local Docker daemon on Linux for generated proofs. In this folder run
 
 ```sh
 elan toolchain install leanprover/lean4:v4.19.0
 npm ci
-# For the v0.2 engines on Linux with Docker running
+# For the v0.2 engines with Docker running
 npm run verifier:build
 npm test
 npm run dev
 ```
 
 Open [localhost:3000](http://localhost:3000). The dev command builds the UI and starts one Node process. After a build, use `npm start`. To use a standalone Lean installation, set `LEAN_BIN` to the absolute path of the 4.19.0 executable. The runner also detects the unpacked Linux distribution in `~/.local/lean-4.19.0-linux`. The original local suite runs without Mathlib. Without Docker you can skip the image build and use the original tactic engines. Tests skip integrations whose tools are missing. CI requires Docker.
+
+On macOS, run Node and Codex directly on the Mac. The [Std build](docs/proof-repair.md) downloads a checksummed Linux Lean 4.19.0 release inside Docker. The separate [Mathlib setup](docs/mathlib.md) provisions Linux Lean 4.33.1 and its compiled dependencies in a Docker volume. Neither worker needs a Mac filesystem share or Codex credentials.
 
 ### Three-minute tour
 

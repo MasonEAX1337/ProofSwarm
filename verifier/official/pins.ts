@@ -9,6 +9,11 @@ export const root = resolve(dir, '../../.data/mathlib')
 export const fc = resolve(root, 'fc')
 export const oma = resolve(root, 'oma')
 export const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
+// Docker Desktop keeps Linux binaries and the compiled project off the Mac filesystem.
+export const linuxVolume =
+  process.platform === 'darwin'
+    ? 'proofswarm-mathlib-' + process.arch + '-' + sha(JSON.stringify(versions)).slice(0, 16)
+    : undefined
 export function sources() {
   return readFileSync(resolve(dir, 'SHA256SUMS'), 'utf8')
     .trim()

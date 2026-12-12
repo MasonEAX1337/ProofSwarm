@@ -4,7 +4,7 @@ import { availableEngines, finiteStep, type Attempt, type Config } from '../shar
 import { directTarget, official, replayCode } from '../server/official.ts'
 import { createRun, drive, resolveTarget } from '../server/runner.ts'
 import { proofPacket, generatedSource, repair } from '../server/proofs.ts'
-import { inspectOfficial } from '../server/mathlib.ts'
+import { checkerMounts, inspectOfficial } from '../server/mathlib.ts'
 import { matchRecord, reference } from '../server/evidence.ts'
 import { sha, versions } from '../verifier/official/pins.ts'
 
@@ -34,6 +34,33 @@ const verdict = {
     '1'.repeat(32) +
     "\n'OMA.solution' depends on axioms: [propext, Classical.choice, Quot.sound]",
 }
+
+test('Docker Desktop workers only mount read-only Linux volume subpaths and check the pins', () => {
+  const args = checkerMounts({ volume: 'proofswarm-test' })
+  assert.deepEqual(
+    args.filter((arg) => arg.startsWith('type=')),
+    [
+      'type=volume,src=proofswarm-test,volume-subpath=lean,dst=/opt/lean,readonly,volume-nocopy',
+      'type=volume,src=proofswarm-test,volume-subpath=fc,dst=/template,readonly,volume-nocopy',
+      'type=volume,src=proofswarm-test,volume-subpath=oma,dst=/pinned,readonly,volume-nocopy',
+    ],
+  )
+  assert.ok(args.includes('PROOFSWARM_FC=' + versions.formalConjectures))
+  assert.ok(args.includes('PROOFSWARM_MATHLIB=' + versions.mathlib))
+  assert.ok(
+    args.some((arg) => arg.startsWith('PROOFSWARM_CHECKSUMS=') && arg.includes('tools/check.sh')),
+  )
+})
+
+test('Linux CI keeps the existing read-only prefix, project and source bind mounts', () => {
+  const mounts = checkerMounts({ prefix: '/linux/lean' }).filter((arg) => arg.startsWith('type='))
+  assert.equal(mounts[0], 'type=bind,src=/linux/lean,dst=/opt/lean,readonly')
+  assert.ok(mounts.every((arg) => arg.startsWith('type=bind,') && arg.endsWith(',readonly')))
+  assert.deepEqual(
+    mounts.slice(1).map((arg) => arg.split('dst=')[1].split(',')[0]),
+    ['/template', '/pinned/tools', '/pinned/data', '/pinned/reductions'],
+  )
+})
 
 test('only direct pinned theorems get generated templates', () => {
   const p = {
