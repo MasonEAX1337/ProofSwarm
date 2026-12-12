@@ -7,6 +7,8 @@ ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check the
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
+The [v1.1–v1.5 roadmap](docs/predictive-search-roadmap.md) specifies how to forecast proof search costs, test solve probabilities and decide when to stop or change strategy.
+
 ## v1.0 · Reproducible proof review
 
 [Prepare a blinded set of certificates](docs/replication.md#reviewing-a-complete-set), verify its digest and replay it locally without model calls. The reviewer sees the exact Lean proofs and pinned targets. The owner keeps the assignment index, matches the replay receipts to every credited run and can reproduce the paired estimates from the full journal. Linux CI exercises this workflow with a known power-series reference.
