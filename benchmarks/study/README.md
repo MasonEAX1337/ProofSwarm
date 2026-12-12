@@ -77,3 +77,11 @@ node benchmarks/study/report.mjs study --checkpoint
 Use the full `journal` digest printed by the checker to continue. For example, after setting `CHECKPOINT` to that digest, run `node benchmarks/study/execute.mjs --live study --resume "$CHECKPOINT" --blocks 3` for three more blocks. Omitting the block count schedules the remainder. Each continuation checks every previous reservation, outcome and positive replay, the cumulative usage, the Docker image, the frozen inputs and the tracked runner files against the original commit. It records the current commit and exclusively claims the checkpoint before appending. The final report records time between invocations separately as `idleMs` when positive.
 
 A checkpoint is for operational checks only. It cannot produce an interim effect estimate. Keep the full assignment and stopping rules fixed. A partial wave, crash, failed replay or usage stop is never a clean checkpoint. Preserve the journal and any claim file for review. Do not restart from an earlier prefix.
+
+## Understanding failures and repeats
+
+After saving a complete report, run `node benchmarks/study/diagnostics.mjs pilot`, substituting the stage name as appropriate. This supplemental analysis rechecks the journal and report, then writes aggregate counts and tokens to a new private file. It cannot analyze a checkpoint. It leaves the primary estimate unchanged.
+
+Each call gets one category. Rejections are grouped by the axiom check or first Lean error, so a secondary error may be missed. A Lean heartbeat limit is distinct from a worker timeout. The original pilot cannot distinguish an empty proof from an oversized proof. Counts of accepted proposals can exceed solved runs when a wave produces multiple successes.
+
+Each repeated source hash counts once within its run. First count matches to any proposal in the assigned history. Otherwise count matches in the same wave, then matches only to an earlier private branch. A history entry can be truncated in the actual prompt. These categories distinguish opportunities to learn from failures, but they cannot show whether a writer read or used a diagnostic.
