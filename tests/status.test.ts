@@ -25,3 +25,15 @@ test('study dashboard exposes only aggregate counters and separates replay from 
   assert.throws(() => counters(data.replace('private', 'edited'), 'pilot'))
   assert.throws(() => counters(data, 'study'))
 })
+
+test('follow-up journals cannot enter the main comparison', () => {
+  const start = JSON.stringify({
+    type: 'start',
+    prev: null,
+    stage: 'revision',
+    approval: { tokenLimit: 500 },
+  })
+  assert.equal(counters(start, 'revision').limit, 500)
+  assert.throws(() => counters(start, 'study'))
+  assert.throws(() => counters(start, 'pilot'))
+})

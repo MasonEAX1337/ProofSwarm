@@ -1,19 +1,17 @@
 // No provider access or Lean calls. Exercise the complete journal reader in memory.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { file, manifest } from './controls.mjs'
-import { build, schedule } from './execute.mjs'
+
+import { inputsFor } from './controls.mjs'
+import { build, schedule, revisionSchema } from './execute.mjs'
 import { review } from './report.mjs'
 import { sha } from '../../verifier/official/pins.ts'
 import { studyRun } from '../../server/study.ts'
 
 const settings = { model: 'fixture', effort: 'medium' }
-const read = (name) => readFileSync(file(name), 'utf8')
-const packets = JSON.parse(read('packets.json'))
-const inputs = Object.fromEntries(
-  ['manifest.json', 'schedule.csv', 'packets.json', 'controls.jsonl'].map((f) => [f, sha(read(f))]),
-)
-for (const stage of ['pilot', 'study']) {
+for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot', 'study']) {
+  const { read, manifest, instructions, fingerprint } = inputsFor(stage)
+  const packets = JSON.parse(read('packets.json'))
+  const inputs = fingerprint()
   let prev = null
   const lines = []
   const append = (event) => {
@@ -28,6 +26,7 @@ for (const stage of ['pilot', 'study']) {
     stage,
     pins: manifest.pins,
     writer: manifest.writerSha256,
+    schema: stage === 'revision' ? sha(JSON.stringify(revisionSchema)) : undefined,
     started: Date.now(),
     approval: { ...settings, tokenLimit: allowance.limit },
     inputs,
@@ -36,6 +35,7 @@ for (const stage of ['pilot', 'study']) {
     const r = build(row)
     append({ type: 'run', run: r.id, row, started: r.created })
     const outcome = await studyRun(r, packets[row.target], settings, allowance, {
+      instructions,
       append,
       guard: () => {},
       propose: async () => ({

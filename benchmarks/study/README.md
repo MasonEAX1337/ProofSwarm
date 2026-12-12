@@ -28,3 +28,17 @@ After all controls, run `node benchmarks/study/simulate.mjs` to check the journa
 Only `node benchmarks/study/execute.mjs --live pilot` starts the pilot. Its between-call limit includes input and output tokens. A single call can overshoot. Provider errors, unknown usage, changed pins or verifier faults stop execution. Every reserved slot counts, even after interruption. Never delete or overwrite a partial journal to resume. Review it manually. `node benchmarks/study/report.mjs pilot` verifies the recorded source, prompts, ancestry, usage and positive rechecks. The hash chain catches accidental edits and is not an external signature.
 
 The study requires a separate `study.approval.json` with stage `study` and an additional `pilotReview` equal to the approved pilot report SHA-256. Only then use the same commands with `study`. Neither stage automatically starts the next. The report refuses incomplete journals and faulty runs. Keep the full ledger local. For a fault, adjudicate manually under the frozen protocol before computing any complete-case sensitivity estimate.
+
+## Optional follow-up pilot
+
+Keep the original pilot, results and confirmed study inputs intact. A follow-up uses the next unused family in the pilot's stratum, a separate prompt about incomplete upstream declarations, and a schema requiring a non-whitespace proof. This tests the workflow on a different problem. Changes between pilots cannot be attributed to the prompt alone. Neither pilot counts toward the study.
+
+Prepare and simulate the new pilot offline with these commands.
+
+```sh
+node benchmarks/study/plan.mjs --write-revision
+node benchmarks/study/controls.mjs --revision --run
+node benchmarks/study/simulate.mjs --revision
+```
+
+Use the write command once. For existing files, `node benchmarks/study/controls.mjs --revision` recomputes the draw, packet, schedule and prompt and checks the saved negative control. The original approval cannot authorize this stage. A separate approval in `.data/v0.4/revision/revision.approval.json` must set stage `revision`, bind the new manifest hash and original pilot report hash (`pilotReview`), match the original CLI, model and effort, and specify a new token ceiling. Only then use `node benchmarks/study/execute.mjs --live revision` followed by `node benchmarks/study/report.mjs revision`. All follow-up records stay in the revision directory. This does not amend or authorize the held-out study.

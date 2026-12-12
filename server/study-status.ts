@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { sha } from '../verifier/official/pins.ts'
 
-export function counters(raw: string, stage: 'pilot' | 'study') {
+export function counters(raw: string, stage: 'pilot' | 'revision' | 'study') {
   let prev: string | null = null
   let slots = 0,
     tokens = 0,
@@ -47,8 +47,8 @@ export type StudyStatus = ReturnType<typeof counters>
 const cache = new Map<string, { stamp: string; data: StudyStatus }>()
 export function studyStatus() {
   const rows: StudyStatus[] = []
-  for (const stage of ['pilot', 'study'] as const) {
-    const path = resolve('.data/v0.4', stage + '.jsonl')
+  for (const stage of ['pilot', 'revision', 'study'] as const) {
+    const path = resolve('.data/v0.4', stage === 'revision' ? 'revision' : '.', stage + '.jsonl')
     if (!existsSync(path)) continue
     const stat = statSync(path)
     const stamp = stat.size + '-' + stat.mtimeMs

@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { z } from 'zod'
-import { file, image, manifest, preflight } from './controls.mjs'
+import { file, image, inputsFor, preflight } from './controls.mjs'
 import { sha, assertPinned } from '../../verifier/official/pins.ts'
 import { writer, requestJSON, signedIn } from '../../server/adapters.ts'
 import { proofSchema } from '../../server/proofs.ts'
@@ -11,8 +11,9 @@ import { checkMathlib } from '../../server/mathlib.ts'
 import { createRun } from '../../server/runner.ts'
 import { auditAccepted, studyRun } from '../../server/study.ts'
 
-const read = (name) => readFileSync(file(name), 'utf8')
+const original = (name) => readFileSync(file(name), 'utf8')
 export function schedule(stage) {
+  const { read } = inputsFor(stage)
   const [header, ...lines] = read('schedule.csv').trim().split('\n')
   const columns = header.split(',')
   return lines
@@ -20,7 +21,8 @@ export function schedule(stage) {
       row: i + 1,
       ...Object.fromEntries(line.split(',').map((v, j) => [columns[j], v])),
     }))
-    .filter((row) => row.stage === stage)
+    .filter((row) => row.stage === (stage === 'revision' ? 'pilot' : stage))
+    .map((row) => ({ ...row, stage }))
 }
 export function build(row) {
   const run = createRun({
@@ -37,7 +39,7 @@ export function build(row) {
 const hash = z.string().regex(/^[0-9a-f]{64}$/)
 const permission = z
   .object({
-    stage: z.enum(['pilot', 'study']),
+    stage: z.enum(['pilot', 'revision', 'study']),
     manifest: hash,
     model: z.string().regex(/^[a-z0-9][a-z0-9.-]+$/),
     effort: z.enum(['low', 'medium', 'high']),
@@ -47,25 +49,31 @@ const permission = z
   })
   .strict()
 const command = (bin, ...args) => execFileSync(bin, args, { encoding: 'utf8' }).trim()
-const files = ['manifest.json', 'packets.json', 'schedule.csv', 'controls.jsonl']
-const fingerprint = () => Object.fromEntries(files.map((f) => [f, sha(read(f))]))
+export const revisionSchema = {
+  ...proofSchema,
+  properties: { ...proofSchema.properties, proof: { type: 'string', pattern: '\\S' } },
+}
 
 async function runStage(stage) {
-  assert.ok(['pilot', 'study'].includes(stage), 'Explicitly choose pilot or study')
+  assert.ok(['pilot', 'revision', 'study'].includes(stage), 'Explicitly choose pilot or study')
+  const { read, path, manifest, instructions, fingerprint } = inputsFor(stage)
+  const schema = stage === 'revision' ? revisionSchema : proofSchema
   const approval = permission.parse(JSON.parse(read(stage + '.approval.json')))
   const inputs = fingerprint()
   assert.equal(approval.manifest, inputs['manifest.json'])
   assert.equal(approval.stage, stage)
-  if (stage === 'study') {
-    const report = read('pilot.report.json')
+  if (stage !== 'pilot') {
+    const report = original('pilot.report.json')
     assert.equal(approval.pilotReview, sha(report))
     assert.equal(JSON.parse(report).readyForReview, true)
-    assert.equal(JSON.parse(report).journal, sha(read('pilot.jsonl')))
+    assert.equal(JSON.parse(report).journal, sha(original('pilot.jsonl')))
+    const recorded = JSON.parse(original('pilot.jsonl').split('\n')[0]).approval
+    for (const field of ['model', 'cli', 'effort']) assert.equal(approval[field], recorded[field])
   }
   const rows = schedule(stage)
-  assert.equal(rows.length, stage === 'pilot' ? 3 : 72)
+  assert.equal(rows.length, stage === 'study' ? 72 : 3)
   const packets = JSON.parse(read('packets.json'))
-  const docker = await preflight()
+  const docker = await preflight(false, stage)
   assert.ok(await signedIn(), 'ChatGPT login required')
   const paths = [
     'server',
@@ -87,11 +95,11 @@ async function runStage(stage) {
     assertPinned()
     assert.equal(command('codex', '--version'), approval.cli)
     assert.equal(image(), docker)
-    assert.equal(sha(writer), manifest.writerSha256)
+    assert.equal(sha(instructions ?? writer), manifest.writerSha256)
     assert.deepEqual(fingerprint(), inputs)
   }
   guard()
-  const log = file(stage + '.jsonl')
+  const log = path(stage + '.jsonl')
   writeFileSync(log, '', { flag: 'wx', mode: 0o600 })
   let prev = null
   const append = (event) => {
@@ -107,8 +115,9 @@ async function runStage(stage) {
     docker,
     revision,
     pins: manifest.pins,
-    writer: sha(writer),
-    checker: sha(read('../../server/mathlib.ts')),
+    writer: sha(instructions ?? writer),
+    schema: sha(JSON.stringify(schema)),
+    checker: sha(original('../../server/mathlib.ts')),
     limits: {
       modelMs: 180000,
       checkerMs: 300000,
@@ -125,6 +134,7 @@ async function runStage(stage) {
     const r = build(row)
     append({ type: 'run', run: r.id, row, started: r.created })
     const outcome = await studyRun(r, packets[row.target], settings, allowance, {
+      instructions,
       append: (event) => {
         append(event)
         if (event.type === 'slot')
@@ -141,7 +151,7 @@ async function runStage(stage) {
       guard,
       check: checkMathlib,
       propose: (prompt, timeout) =>
-        requestJSON(prompt, proofSchema, settings.model, timeout, settings.effort),
+        requestJSON(prompt, schema, settings.model, timeout, settings.effort),
     })
     for (const a of r.attempts.filter((a) => a.state === 'verified')) {
       guard()

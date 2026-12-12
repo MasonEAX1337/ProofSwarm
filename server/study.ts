@@ -31,6 +31,7 @@ type StudySlot = Attempt &
     modelEnded?: number
   }
 type Dependencies = {
+  instructions?: string
   propose: (prompt: string, timeout: number) => Promise<{ response: string; metadata: Observation }>
   check: typeof checkMathlib
   guard: () => void
@@ -38,7 +39,7 @@ type Dependencies = {
 }
 export type Allowance = { limit: number; spent: number; calls: number; maxCalls: number }
 
-export function frozenPrompt(run: Run, a: Attempt, fixed: FixedPacket) {
+export function frozenPrompt(run: Run, a: Attempt, fixed: FixedPacket, instructions = writer) {
   const p = proofPacket(run, a)
   if (
     fixed.theorem !== p.theorem ||
@@ -50,7 +51,7 @@ export function frozenPrompt(run: Run, a: Attempt, fixed: FixedPacket) {
     throw Error('Frozen packet mismatch')
   // Whitelist fields, including the reviewed prefix. Neither scope nor moduleContext is forwarded.
   return (
-    writer +
+    instructions +
     '\n' +
     JSON.stringify({
       attempt: p.attempt,
@@ -120,7 +121,7 @@ export async function studyRun(
         state: 'active',
         started: Date.now(),
       }
-      const prompt = frozenPrompt(frozen, a, fixed)
+      const prompt = frozenPrompt(frozen, a, fixed, io.instructions)
       const slot: StudySlot = {
         ...a,
         history: visible(frozen, branch).map((x) => x.index),

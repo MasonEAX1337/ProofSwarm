@@ -1,5 +1,5 @@
 // Run the real upstream checker with deliberately unfinished proofs, serially.
-import './plan.mjs'
+import { revisionDesign } from './plan.mjs'
 import { readFileSync, appendFileSync, existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
@@ -10,19 +10,33 @@ import { generatedSource } from '../../server/proofs.ts'
 import { sha } from '../../verifier/official/pins.ts'
 
 export const file = (name) => resolve(import.meta.dirname, '../../.data/v0.4', name)
-const design = readFileSync(file('manifest.json'), 'utf8')
-export const manifest = JSON.parse(design)
+export function inputsFor(stage) {
+  assert.ok(['pilot', 'revision', 'study'].includes(stage))
+  const revised = stage === 'revision'
+  if (revised) revisionDesign()
+  const path = (name) => file((revised ? 'revision/' : '') + name)
+  const read = (name) => readFileSync(path(name), 'utf8')
+  const design = read('manifest.json')
+  const manifest = JSON.parse(design)
+  const instructions = revised ? read('writer.md') : undefined
+  const inputs = ['manifest.json', 'packets.json', 'schedule.csv', 'controls.jsonl']
+  if (revised) inputs.push('writer.md')
+  const fingerprint = () => Object.fromEntries(inputs.map((name) => [name, sha(read(name))]))
+  return { design, manifest, read, path, instructions, fingerprint }
+}
 export const image = () =>
   execFileSync('docker', ['image', 'inspect', 'proofswarm-mathlib:4.33.1', '--format', '{{.Id}}'], {
     encoding: 'utf8',
   }).trim()
-const controls = file('controls.jsonl')
+
 const unsolved = (log) =>
   /error: unsolved goals/.test(log) &&
   log.includes('⊢') &&
   (log.match(/: error:/g) ?? []).length === 1
 
-export async function preflight(execute = false) {
+export async function preflight(execute = false, stage = 'pilot') {
+  const { design, manifest, path } = inputsFor(stage)
+  const controls = path('controls.jsonl')
   const id = image()
   const prior = existsSync(controls)
     ? readFileSync(controls, 'utf8')
@@ -78,4 +92,8 @@ export async function preflight(execute = false) {
   return id
 }
 
-if (import.meta.main) await preflight(process.argv[2] === '--run')
+if (import.meta.main)
+  await preflight(
+    process.argv.includes('--run'),
+    process.argv.includes('--revision') ? 'revision' : 'pilot',
+  )

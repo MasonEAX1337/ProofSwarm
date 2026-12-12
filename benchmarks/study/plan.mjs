@@ -221,3 +221,52 @@ emit('schedule.csv', csv)
 console.log(
   'Offline design only. One pilot block, 24 matched study blocks. Maximum 18 + 432 proposals.',
 )
+
+// The second pilot is excluded from all paired comparisons. Recompute its
+// bytes using the original draw so a new packet cannot silently enter a run.
+export function revisionDesign(create = false) {
+  const pick = order(
+    candidates.filter(({ item }) => item.domain === 'Number Theory' && item.label === 'Warmup'),
+    (c) => 'draw|' + c.item.id,
+  ).find(
+    ({ item, packet }) =>
+      !modules.has(item.module) &&
+      !families.has(item.id.split('.')[0]) &&
+      !statements.has(packet.statement.replace(/^theorem\s+\S+\s*/, '').replace(/\s+/g, '')),
+  )
+  assert.ok(pick)
+  const dir = resolve(here, 'revision')
+  if (create) mkdirSync(dir, { recursive: true })
+  const save = (name, data) => {
+    const path = resolve(dir, name)
+    const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2) + '\n'
+    if (create) writeFileSync(path, text, { flag: 'wx' })
+    else assert.equal(sha(read(path)), sha(text), 'Changed revision file: ' + name)
+  }
+  const instructions =
+    writer.trim() +
+    '\nThe imported research declarations may be unfinished. Do not use any declaration from the problem module as a theorem, even a more general conjecture. You may use definitions and proven Mathlib lemmas. The final theorem is outside all source namespaces. Introduce bound variables explicitly and qualify names as needed. Return a nonempty proof field containing your best concrete Lean tactics even when unsure. Never leave it blank or substitute an explanation. A failed attempt can provide a useful compiler diagnostic.\n'
+  const packet = pick.packet
+  assert.equal(sha(JSON.stringify(packet)), pick.item.packetSha256)
+  save('writer.md', instructions)
+  save('packets.json', { [pick.item.id]: packet })
+  const [header, ...rows] = read(resolve(here, 'schedule.csv')).trim().split('\n')
+
+  const schedule =
+    [header, ...rows.slice(0, 3).map((line) => line.replace(pilot.id, pick.item.id))].join('\n') +
+    '\n'
+  save('schedule.csv', schedule)
+  save('manifest.json', {
+    design: '0.4-pilot-revision-draft',
+    executionEnabled: false,
+    seed,
+    selection: 'next eligible unused family in the same pilot cell',
+    originalManifest: sha(read(resolve(here, 'manifest.json'))),
+    pins: versions,
+    targets: [{ ...pick.item, stage: 'pilot', cell: pilot.cell }],
+    scheduleSha256: sha(schedule),
+    writerSha256: sha(instructions),
+  })
+}
+
+if (import.meta.main && process.argv[2] === '--write-revision') revisionDesign(true)

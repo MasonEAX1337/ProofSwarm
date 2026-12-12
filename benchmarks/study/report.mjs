@@ -1,15 +1,15 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { file, manifest } from './controls.mjs'
-import { schedule, build } from './execute.mjs'
+import { inputsFor } from './controls.mjs'
+import { schedule, build, revisionSchema } from './execute.mjs'
 import { sha } from '../../verifier/official/pins.ts'
 import { frozenPrompt, auditAccepted } from '../../server/study.ts'
 import { generatedSource, repairParent } from '../../server/proofs.ts'
 import { estimate } from './estimate.mjs'
 
-const read = (name) => readFileSync(file(name), 'utf8')
 const sum = (items, fn) => items.reduce((n, x) => n + fn(x), 0)
 export function review(stage, raw) {
+  const { read, manifest, instructions, fingerprint } = inputsFor(stage)
   const packets = JSON.parse(read('packets.json'))
   let previous = null
   const events = raw
@@ -32,8 +32,8 @@ export function review(stage, raw) {
   assert.equal(header.stage, stage)
   assert.deepEqual(header.pins, manifest.pins)
   assert.equal(header.writer, manifest.writerSha256)
-  for (const name of ['manifest.json', 'packets.json', 'schedule.csv', 'controls.jsonl'])
-    assert.equal(header.inputs[name], sha(read(name)))
+  assert.deepEqual(header.inputs, fingerprint())
+  if (stage === 'revision') assert.equal(header.schema, sha(JSON.stringify(revisionSchema)))
   const runs = []
   const ids = new Set()
   let spent = 0,
@@ -73,7 +73,7 @@ export function review(stage, raw) {
             .filter((x) => row.policy === 'adaptive' || x.branch === branch)
             .map((x) => x.index),
         )
-        assert.equal(a.inputHash, sha(frozenPrompt(r, a, packets[row.target])))
+        assert.equal(a.inputHash, sha(frozenPrompt(r, a, packets[row.target], instructions)))
         assert.equal(original.inputHash, a.inputHash)
         assert.ok(
           a.modelStarted >= end && a.modelStarted <= a.modelEnded && a.modelEnded <= a.ended,
@@ -176,9 +176,9 @@ export function review(stage, raw) {
 }
 if (import.meta.main) {
   const stage = process.argv[2]
-  assert.ok(['pilot', 'study'].includes(stage))
+  const { read, path } = inputsFor(stage)
   const report = review(stage, read(stage + '.jsonl'))
   const body = JSON.stringify(report, null, 2) + '\n'
-  writeFileSync(file(stage + '.report.json'), body, { flag: 'wx', mode: 0o600 })
+  writeFileSync(path(stage + '.report.json'), body, { flag: 'wx', mode: 0o600 })
   console.log(report.totals, sha(body))
 }

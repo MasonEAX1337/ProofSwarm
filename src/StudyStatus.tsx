@@ -20,12 +20,18 @@ export function StudyProgress() {
   }, [])
   if (!rows) return <p className="notice">Study journal unavailable. Check the local files.</p>
   return rows.map((s) => {
-    const pilot = s.stage === 'pilot'
+    const pilot = s.stage !== 'study'
     const status = s.fault ? 'Review required' : s.ended ? 'Finished' : 'Incomplete'
     return (
       <section key={s.stage} className="panel studyStatus">
         <div>
-          <h2>{pilot ? 'Mathlib pilot' : 'Held-out comparison'}</h2>
+          <h2>
+            {
+              { pilot: 'Mathlib pilot', revision: 'Follow-up pilot', study: 'Held-out comparison' }[
+                s.stage
+              ]
+            }
+          </h2>
           <span className="soft">
             {status} · {s.runs} of {pilot ? 3 : 72} runs complete
           </span>
