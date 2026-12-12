@@ -134,3 +134,68 @@ test('restored facts and the graph together fit in a single checked certificate'
     8,
   )
 })
+
+test('discarded provider responses stop the run and retain only safe usage evidence', async () => {
+  const { inferenceMetadata } = await import('../server/adapters.ts')
+  const turn = JSON.stringify({
+    type: 'turn.completed',
+    usage: { input_tokens: 11, output_tokens: 4, cached_input_tokens: 3 },
+  })
+  const invalid = JSON.stringify({
+    type: 'item.started',
+    item: { type: 'private-label', text: 'sensitive' },
+  })
+  for (const [stream, category, known] of [
+    [invalid + '\n' + turn, 'unexpected-item', true],
+    [invalid + '\n' + turn + '\n' + turn, 'unexpected-item', false],
+    ['{"type":"error","message":"sensitive"}', 'provider-error', false],
+    ['{"type":"turn.failed"}', 'turn-failed', false],
+    [turn + '\n{"type":"model.rerouted"}', 'reroute', true],
+    ['{"model":"sensitive"}\n' + turn, 'settings', true],
+    ['{"type":"turn.completed"}', 'meter', false],
+    [
+      '{"type":"turn.completed","usage":{"input_tokens":9007199254740991,"output_tokens":2}}',
+      'meter',
+      false,
+    ],
+  ] as const) {
+    const journal: object[] = []
+    const r = createRun({
+      problem: 'OeisA158110.a_0',
+      budget: 6,
+      minutes: 5,
+      engine: 'proof',
+      agents: 1,
+      policy: 'single',
+    })
+    let calls = 0
+    await assert.rejects(
+      teamSearch(
+        r,
+        { arm: 'single', settings, definitions: '', tokenLimit: 1000 },
+        {
+          append: (e) => journal.push(e),
+          propose: async () => ({
+            response: JSON.stringify({ proof: 'skip', note: '' }),
+            metadata: inferenceMetadata(++calls === 1 ? turn : stream, settings),
+          }),
+          prove: async () => assert.fail('Unexpected helper'),
+          finish: async () => rejected,
+        },
+      ),
+      { name: 'Error', message: /Unexpected model event|configuration changed|ambiguous usage/ },
+    )
+    assert.equal(calls, 2)
+    assert.doesNotMatch(JSON.stringify(journal), /private-label|sensitive/)
+    assert.deepEqual(
+      journal.map((e) => (e as { type: string }).type),
+      ['start', 'reserve', 'usage', 'proposal', 'trial', 'reserve', 'fault'],
+    )
+    assert.equal((journal.at(-1) as { tokens: number }).tokens, known ? 30 : 15)
+    assert.partialDeepStrictEqual(journal.at(-1), {
+      discarded: category,
+      missingUsage: !known,
+      meter: known ? { tokens: 15, cached: 3, output: 4 } : null,
+    })
+  }
+})

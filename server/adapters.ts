@@ -163,13 +163,39 @@ export function usage(out: string) {
   )
     return {}
   const sum = (key: string) => turns.reduce((n, e) => n + Number(e.usage[key] || 0), 0)
+  const tokens = sum('input_tokens') + sum('output_tokens')
+  if (!valid(tokens)) return {}
   return {
-    tokens: sum('input_tokens') + sum('output_tokens'),
+    tokens,
     cached: sum('cached_input_tokens'),
     output: sum('output_tokens'),
   }
 }
 export type Settings = { model: string; effort: 'low' | 'medium' | 'high' }
+type Rejection =
+  | 'reroute'
+  | 'turn-failed'
+  | 'provider-error'
+  | 'unexpected-item'
+  | 'settings'
+  | 'meter'
+  | 'cli-exit'
+// Keep only a fixed category and an unambiguous meter. The underlying provider
+// events and the rejected answer never leave the ephemeral request.
+export class InferenceFault extends Error {
+  readonly category: Rejection
+  readonly meter: { tokens: number; cached: number; output: number } | null
+  constructor(message: string, category: Rejection, out: string) {
+    super(message)
+    this.category = category
+    const totals = usage(out)
+    this.meter =
+      totals.tokens && events(out).filter((e) => e?.type === 'turn.completed').length === 1
+        ? { tokens: totals.tokens, cached: totals.cached, output: totals.output }
+        : null
+  }
+}
+
 export function inferenceMetadata(out: string, settings: Settings) {
   const data = events(out)
   const observed = new Set<string>()
@@ -179,24 +205,23 @@ export function inferenceMetadata(out: string, settings: Settings) {
     if (event.model) observed.add(event.model)
     if (event.model_reasoning_effort) effort.add(event.model_reasoning_effort)
     if (event.reasoning_effort) effort.add(event.reasoning_effort)
-    if (
-      event.type === 'model.rerouted' ||
-      event.type === 'model_reroute' ||
-      event.type === 'turn.failed' ||
-      event.type === 'error' ||
-      (event.item?.type && !['agent_message', 'reasoning'].includes(event.item.type))
-    ) {
-      throw Error('Unexpected model event or tool invocation')
-    }
+    let category: Rejection | undefined
+    if (event.type === 'model.rerouted' || event.type === 'model_reroute') category = 'reroute'
+    else if (event.type === 'turn.failed') category = 'turn-failed'
+    else if (event.type === 'error') category = 'provider-error'
+    else if (event.item?.type && !['agent_message', 'reasoning'].includes(event.item.type))
+      category = 'unexpected-item'
+    if (category)
+      throw new InferenceFault('Unexpected model event or tool invocation', category, out)
   }
   if (
     [...observed].some((x) => x !== settings.model) ||
     [...effort].some((x) => x !== settings.effort)
   )
-    throw Error('Inference configuration changed')
+    throw new InferenceFault('Inference configuration changed', 'settings', out)
   const totals = usage(out)
   if (!totals.tokens || data.filter((e) => e?.type === 'turn.completed').length !== 1)
-    throw Error('Missing or ambiguous usage')
+    throw new InferenceFault('Missing or ambiguous usage', 'meter', out)
   return {
     ...totals,
     observedModel: [...observed][0] ?? null,
@@ -261,7 +286,7 @@ export async function requestJSON(
       dir,
       prompt,
     )
-    if (result.code !== 0) throw Error(cliFailure(result.out))
+    if (result.code !== 0) throw new InferenceFault(cliFailure(result.out), 'cli-exit', result.out)
     resetAuthIssue()
     const metadata = effort ? inferenceMetadata(result.out, { model, effort }) : usage(result.out)
     const response = await readFile(join(dir, 'answer.json'), 'utf8').catch(() => '')

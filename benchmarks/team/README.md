@@ -104,3 +104,7 @@ For the screened memory pairs, prepare a private `<name>.design.json` in `.data/
 3. For a nonempty reviewed library, run `node benchmarks/team/training.ts freeze <name>`. This repeats the audit, checks the training report byte for byte, creates the snapshot, checks its contents again, and adds only the snapshot binding to the prespecified evaluation. Use the resulting panel file with the planning and block commands above.
 
 The audit checks consistency across local files. Independent review still requires preserving the files and their digests separately.
+
+### Reviewing a discarded response
+
+An unexpected CLI event halts the run. The terminal fault records only a fixed category and any valid token breakdown from a single completed turn. An unexpected item alone does not establish that a tool ran. The rejected answer and provider logs are discarded. A missing or ambiguous meter has `missingUsage` set to true and the token count then covers known calls only. Keep the run interrupted for review. Never infer a zero cost or repeat a reserved proposal.

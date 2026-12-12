@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { strategy, type Run } from '../shared.ts'
 import { proofSchema, decodeProof, InvalidProof } from './proofs.ts'
-import { writer, type Settings } from './adapters.ts'
+import { InferenceFault, writer, type Settings } from './adapters.ts'
 import { sha } from '../verifier/official/pins.ts'
 import { directModule, proveHelper, synthesize, type Lemma } from './lemmas.ts'
 import { frontier, graphSchema, validateGraph, type Graph, type Step } from './decomposition.ts'
@@ -310,10 +310,19 @@ export async function teamSearch(run: Run, options: TeamConfig, io: IO) {
       trial.ended = Date.now()
       io.append({ type: 'trial', trial: structuredClone(trial) })
     } catch (e) {
+      // A rejected provider response has no trial. Charge only a single valid
+      // completion meter and distinguish incomplete accounting from zero cost.
+      const discard = e instanceof InferenceFault && history.length < slot ? e : null
+      if (discard?.meter) tokens += discard.meter.tokens
       io.append({
         type: 'fault',
         slot,
         tokens,
+        ...(discard && {
+          discarded: discard.category,
+          meter: discard.meter,
+          missingUsage: discard.meter === null,
+        }),
         ended: Date.now(),
         reason: e instanceof Error ? e.message : 'Worker fault',
       })
