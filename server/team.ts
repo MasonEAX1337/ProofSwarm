@@ -130,14 +130,8 @@ export async function teamSearch(run: Run, options: TeamConfig, io: IO) {
     started: Date.now(),
   })
   if (io.memory) {
-    const hits = io.memory.search(run.target, run.target.goal + ' ' + options.definitions)
-    for (const { lemma } of hits) {
-      if (library.some((h) => h.statement === lemma.statement)) continue
-      const restored = await io.memory.restore(run.target, [lemma.id], deadline)
-      const merged = [...new Map([...library, ...restored].map((h) => [h.id, h])).values()]
-      if (merged.length <= 4 && new Set(merged.map((h) => h.symbol)).size === merged.length)
-        library.splice(0, library.length, ...merged)
-    }
+    const query = run.target.goal + ' ' + options.definitions
+    library.push(...(await io.memory.retrieve(run.target, query, deadline)))
     io.append({ type: 'restored', library: structuredClone(library) })
   }
   while (!solved && history.length < run.budget && tokens < tokenLimit) {

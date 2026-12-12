@@ -35,6 +35,7 @@ test('empty memory and incompatible records do not authorize proof reuse', async
     assert.throws(() => db.record(target, 'run', 1, [], new Set(['absent'])))
     await assert.rejects(db.restore(target, ['absent']))
     assert.deepEqual(await db.restore(target, []), [])
+    assert.deepEqual(await db.retrieve(target, target.goal), [])
   } finally {
     db.close()
   }

@@ -92,6 +92,24 @@ export class Knowledge {
       )
       .slice(0, Math.max(0, Math.min(limit, 8)))
   }
+  // Select a bounded union before replay so a shared ancestor is checked once.
+  async retrieve(target: Problem, query: string, deadline = Infinity) {
+    const library = this.load(target)
+    const selected = new Map<string, Lemma>()
+    for (const { lemma } of this.search(target, query)) {
+      if (selected.has(lemma.id)) continue
+      const group = closure(target, library, [lemma.id])
+      const candidate = new Map(selected)
+      for (const l of group) candidate.set(l.id, l)
+      if (
+        candidate.size > 4 ||
+        new Set([...candidate.values()].map((l) => l.symbol)).size !== candidate.size
+      )
+        continue
+      for (const l of group) selected.set(l.id, l)
+    }
+    return this.restore(target, [...selected.keys()], deadline)
+  }
   // SQLite metadata is a retrieval hint only. Recheck every dependency on a cold read.
   async restore(target: Problem, ids: string[], deadline = Infinity) {
     const checked: Lemma[] = []
@@ -100,7 +118,7 @@ export class Knowledge {
       if (timeout <= 0) throw Error('Restore deadline exceeded')
       const result = await proveHelper(target, item, checked, timeout)
       if (!result.ok || result.lemma.id !== item.id) throw Error('Persisted lemma failed replay')
-      checked.push(result.lemma)
+      checked.push({ ...result.lemma, origin: item.origin })
     }
     return checked
   }

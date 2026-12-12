@@ -32,7 +32,7 @@ Intermediate credit is provisional. A newly verified step earns 2 once. A duplic
 
 The optional store indexes receipts by module, checker, worker and toolchain. It ranks matches by statement overlap and observed reuse, then rechecks the full dependency closure in fresh workers before use. A local receipt is evidence to replay, never authority to bypass the checker.
 
-For an offline integration check use `node verifier/official/helpers.ts` after Mathlib setup. It uses a known power-series reference and an isolated temporary library. It does not demonstrate a research gain or a new result.
+For an offline integration check use `node verifier/official/helpers.ts` after Mathlib setup. It uses a known power-series reference and an isolated temporary library. After the store is closed and reopened, the test retrieves facts from the definition of the series, rechecks their shared dependencies once and uses them to prove the first coefficient instead of the constant term. Both certificates undergo deletion tests. It does not demonstrate a research gain or a new result.
 
 ## Review and reproduction
 

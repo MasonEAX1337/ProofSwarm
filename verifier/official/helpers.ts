@@ -6,6 +6,7 @@ import { createRun } from '../../server/runner.ts'
 import { proveHelper, synthesize, closure } from '../../server/lemmas.ts'
 import { Knowledge } from '../../server/knowledge.ts'
 import { root } from './pins.ts'
+import { transfer } from './transfer.ts'
 
 const run = createRun({
   problem: 'OeisA158110.a_0',
@@ -86,12 +87,13 @@ try {
     assert.equal(hit.lemma.id, second.id)
     assert.equal(hit.used, 1)
     assert.equal(hit.offered, 1)
-    const replay = await nextRun.restore(target, [hit.lemma.id])
+    const experiment = await transfer(nextRun)
     assert.deepEqual(
-      replay.map((h) => h.id),
+      experiment.ids,
       library.map((h) => h.id),
     )
-    console.log('Restored both helpers through fresh worker checks.')
+    writeFileSync(resolve(output, 'transfer.json'), JSON.stringify(experiment, null, 2) + '\n')
+    console.log('Rechecked both helpers, proved a different target and rejected both deletions.')
   } finally {
     nextRun.close()
   }
