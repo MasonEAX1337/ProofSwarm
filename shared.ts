@@ -20,6 +20,15 @@ export type Problem = {
   lemma?: string
   source?: string
   scope?: string
+  official?: {
+    module: string
+    target: string
+    path: string
+    checker: string
+    formalConjectures: string
+    mathlib: string
+    toolchain: string
+  }
 }
 export type CatalogItem = {
   id: string

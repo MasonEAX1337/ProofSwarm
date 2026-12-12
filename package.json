@@ -12,7 +12,8 @@
     "smoke": "node server/smoke.ts",
     "mathlib:setup": "node verifier/official/run.ts setup",
     "mathlib:lint": "node verifier/official/run.ts lint",
-    "mathlib:check": "node verifier/official/run.ts check"
+    "mathlib:check": "node verifier/official/run.ts check",
+    "mathlib:build": "docker build -t proofswarm-mathlib:4.33.1 verifier/official/sandbox"
   },
   "type": "module",
   "dependencies": {
