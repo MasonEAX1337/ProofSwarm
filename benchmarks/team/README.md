@@ -131,3 +131,9 @@ node benchmarks/team/splits.mjs --follow-up
 ```
 
 The first command writes an exclusive `memory-02.candidates.json`. The checks use a separate control journal. Review both members of each pair and keep any overlaps explicit. The training commands use `<name>.candidates.json` when present, otherwise the original candidate file. The design binds its exact digest. Choose fresh database, configuration and snapshot names. Never retrain on a declared holdout or merge results across protocols.
+
+### Check that memory can change a prompt
+
+Before spending evaluation calls, run `node benchmarks/team/preflight.ts <name>`. This reads the frozen snapshot and computes the exact ordered retrieval for every assigned target using the reviewed definitions. Exit code 2 indicates zero hits across the entire panel. A nonempty training store can still return nothing if there is no vocabulary overlap. The block runner now checks this before freezing or starting a memory block. When at least one target has hits, retain every target, including all misses.
+
+The default still requires overlap. Use `--preview-module` to inspect a possible follow-up offline without changing the assignment or invoking a model. For a new design only, `"moduleFallback": true` at the top level of the training specification permits facts from the same pinned module when the entire lexical search misses. It preserves positive lexical results and the same cap, ranking and dependency checks. The freeze command binds the option to the snapshot descriptor. A preview measures availability. Only actual held-out comparisons can measure decision quality or improvement in final proofs. Do not introduce the option partway through a panel.

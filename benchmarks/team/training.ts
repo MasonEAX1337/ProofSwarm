@@ -15,6 +15,7 @@ const protocol = z
   .object({
     candidates: z.string().regex(/^[0-9a-f]{64}$/),
     snapshotName: localName,
+    moduleFallback: z.literal(true).optional(),
     evaluation: panelSpec.omit({ snapshot: true }),
     training: z
       .array(
@@ -67,6 +68,7 @@ export function trainingDesign(input: unknown, candidates: string) {
     rows,
     memory: p.training[0].memory,
     snapshotName: p.snapshotName,
+    moduleFallback: p.moduleFallback,
     evaluation: p.evaluation,
   }
 }
@@ -151,7 +153,7 @@ if (import.meta.main) {
   assert.ok(!extra.length && ['check', 'audit', 'freeze'].includes(mode))
   const name = localName.parse(raw)
   const input = read(name + '.design.json')
-  const { rows, memory, snapshotName, evaluation } = trainingDesign(
+  const { rows, memory, snapshotName, evaluation, moduleFallback } = trainingDesign(
     JSON.parse(input),
     read(
       existsSync(file(name + '.candidates.json')) ? name + '.candidates.json' : 'candidates.json',
@@ -182,7 +184,10 @@ if (import.meta.main) {
       assert.equal(read(name + '.training.json'), json(report), 'Training changed after review')
       assert.ok(helpers.length, 'No learned helpers to evaluate')
       assert.ok(!existsSync(file(name + '.panel.json')), 'Existing evaluation')
-      const snapshot = await freeze(dir, memory, snapshotName)
+      const snapshot = {
+        ...(await freeze(dir, memory, snapshotName)),
+        ...(moduleFallback ? { moduleFallback } : {}),
+      }
       inspectSnapshot(dir, snapshot, (path) => reconcile(path, helpers, applications))
       writeFileSync(file(name + '.panel.json'), json({ ...evaluation, snapshot }), {
         mode: 0o600,

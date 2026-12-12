@@ -11,7 +11,9 @@ export type Hit = { lemma: Lemma; offered: number; used: number; relevance: numb
 // A separate opt-in store. Experimental arms never open this database by default.
 export class Knowledge {
   #db: DatabaseSync
-  constructor(path: string) {
+  #moduleFallback: boolean
+  constructor(path: string, moduleFallback = false) {
+    this.#moduleFallback = moduleFallback
     this.#db = new DatabaseSync(path)
     this.#db.exec(`
       PRAGMA foreign_keys = ON;
@@ -75,7 +77,7 @@ export class Knowledge {
     const hits: Hit[] = []
     for (const lemma of library) {
       const relevance = [...terms(lemma.statement)].filter((t) => words.has(t)).length
-      if (!relevance && query !== lemma.statement) continue
+      if (!this.#moduleFallback && !relevance && query !== lemma.statement) continue
       closure(target, library, [lemma.id])
       const counts = stats.get(fingerprint, lemma.id)!
       hits.push({
@@ -85,7 +87,10 @@ export class Knowledge {
         used: Number(counts.used),
       })
     }
-    return hits
+    // A prospective fallback is allowed only for a complete lexical miss.
+    // Never crowd a genuine match or cross the pinned module boundary.
+    const matched = hits.filter((h) => h.relevance > 0)
+    return (matched.length ? matched : hits)
       .sort(
         (a, b) =>
           b.relevance - a.relevance || b.used - a.used || a.lemma.id.localeCompare(b.lemma.id),

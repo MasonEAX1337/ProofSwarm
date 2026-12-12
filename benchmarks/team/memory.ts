@@ -10,7 +10,11 @@ import { sha } from '../../verifier/official/pins.ts'
 
 export const localName = z.string().regex(/^[a-z0-9-]{1,64}$/)
 export const snapshotSchema = z
-  .object({ name: localName, sha256: z.string().regex(/^[a-f0-9]{64}$/) })
+  .object({
+    name: localName,
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    moduleFallback: z.literal(true).optional(),
+  })
   .strict()
 const file = (dir: string, id: string, suffix: string) => resolve(dir, localName.parse(id) + suffix)
 
@@ -99,7 +103,7 @@ export function verifyRestored(
     if (request) {
       // Recompute the full ordered selection, including no-hit runs. Checking
       // membership alone cannot detect a dropped or reordered training fact.
-      const library = new Knowledge(path)
+      const library = new Knowledge(path, expected.moduleFallback)
       try {
         const { target, definitions } = request
         assert.ok(excluded.includes(target.id), 'Unassigned evaluation target')
@@ -119,7 +123,7 @@ export function isolatedMemory(dir: string, run: string, expected: Snapshot, exc
   const bytes = verifyRestored(dir, expected, excluded, [])
   const path = file(dir, run, '.evaluation.sqlite')
   writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' })
-  return new Knowledge(path)
+  return new Knowledge(path, expected.moduleFallback)
 }
 
 if (import.meta.main) {

@@ -8,6 +8,7 @@ import { byId } from '../server/official.ts'
 import { helperWorkerHash } from '../server/mathlib.ts'
 import { symbolFor, directModule, type Lemma } from '../server/lemmas.ts'
 import { freeze, isolatedMemory, verifyRestored } from '../benchmarks/team/memory.ts'
+import { requireExposure, retrievalCoverage } from '../benchmarks/team/preflight.ts'
 import { Knowledge } from '../server/knowledge.ts'
 import { sha, versions } from '../verifier/official/pins.ts'
 
@@ -146,6 +147,40 @@ test('audit the ordered retrieval including omissions, extra facts and a true mi
     assert.throws(() => verify('abc', facts), /assigned retrieval/)
     const matched = facts.slice().sort((a, b) => a.id.localeCompare(b.id))
     verify('abc xyz', matched)
+    const panel = {
+      name: 'memory-test',
+      seed: 'test',
+      model: 'fixture',
+      effort: 'low',
+      minutes: 1,
+      tokenLimit: 999,
+      budget: 6,
+      targets: [{ problem: target.id, definitions: '' }],
+      snapshot,
+    }
+    assert.equal(retrievalCoverage(dir, panel).hits, 0)
+    assert.throws(() => requireExposure(dir, panel), /No evaluation target/)
+    const fallback = { ...snapshot, moduleFallback: true as const }
+    const enabled = { ...panel, snapshot: fallback }
+    const preview = requireExposure(dir, enabled)
+    assert.equal(preview.hits, 1)
+    assert.deepEqual(
+      preview.rows[0].selected,
+      matched.map((f) => f.id),
+    )
+    const memory = isolatedMemory(dir, 'new-policy', fallback, [target.id])
+    try {
+      assert.deepEqual(memory.select(target, target.goal + ' '), preview.rows[0].selected)
+      assert.deepEqual(memory.select(target, 'abc'), [facts[0].id])
+      verifyRestored(dir, fallback, [target.id], matched, { target, definitions: '' })
+      assert.throws(
+        () => verifyRestored(dir, fallback, [target.id], [], { target, definitions: '' }),
+        /assigned retrieval/,
+      )
+    } finally {
+      memory.close()
+    }
+    assert.equal(retrievalCoverage(dir, panel).hits, 0)
     assert.throws(() => verify('abc xyz', [...matched].reverse()), /assigned retrieval/)
   } finally {
     training.close()
