@@ -1,0 +1,168 @@
+// Opt-in. One exclusive journal per stage. A crash leaves a reservation for manual review.
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import assert from 'node:assert/strict'
+import { z } from 'zod'
+import { file, image, manifest, preflight } from './controls.mjs'
+import { sha, assertPinned } from '../../verifier/official/pins.ts'
+import { writer, requestJSON, signedIn } from '../../server/adapters.ts'
+import { proofSchema } from '../../server/proofs.ts'
+import { checkMathlib } from '../../server/mathlib.ts'
+import { createRun } from '../../server/runner.ts'
+import { auditAccepted, studyRun } from '../../server/study.ts'
+
+const read = (name) => readFileSync(file(name), 'utf8')
+export function schedule(stage) {
+  const [header, ...lines] = read('schedule.csv').trim().split('\n')
+  const columns = header.split(',')
+  return lines
+    .map((line, i) => ({
+      row: i + 1,
+      ...Object.fromEntries(line.split(',').map((v, j) => [columns[j], v])),
+    }))
+    .filter((row) => row.stage === stage)
+}
+export function build(row) {
+  const run = createRun({
+    problem: row.target,
+    policy: row.policy,
+    agents: +row.agents,
+    budget: +row.budget,
+    minutes: +row.minutes,
+    engine: row.engine,
+  })
+  assert.ok(run.target.official && !run.target.official.reference && !run.target.lemma)
+  return run
+}
+const hash = z.string().regex(/^[0-9a-f]{64}$/)
+const permission = z
+  .object({
+    stage: z.enum(['pilot', 'study']),
+    manifest: hash,
+    model: z.string().regex(/^[a-z0-9][a-z0-9.-]+$/),
+    effort: z.enum(['low', 'medium', 'high']),
+    cli: z.string().regex(/^codex-cli \d+\.\d+\.\d+$/),
+    tokenLimit: z.number().int().positive(),
+    pilotReview: hash.optional(),
+  })
+  .strict()
+const command = (bin, ...args) => execFileSync(bin, args, { encoding: 'utf8' }).trim()
+const files = ['manifest.json', 'packets.json', 'schedule.csv', 'controls.jsonl']
+const fingerprint = () => Object.fromEntries(files.map((f) => [f, sha(read(f))]))
+
+async function runStage(stage) {
+  assert.ok(['pilot', 'study'].includes(stage), 'Explicitly choose pilot or study')
+  const approval = permission.parse(JSON.parse(read(stage + '.approval.json')))
+  const inputs = fingerprint()
+  assert.equal(approval.manifest, inputs['manifest.json'])
+  assert.equal(approval.stage, stage)
+  if (stage === 'study') {
+    const report = read('pilot.report.json')
+    assert.equal(approval.pilotReview, sha(report))
+    assert.equal(JSON.parse(report).readyForReview, true)
+    assert.equal(JSON.parse(report).journal, sha(read('pilot.jsonl')))
+  }
+  const rows = schedule(stage)
+  assert.equal(rows.length, stage === 'pilot' ? 3 : 72)
+  const packets = JSON.parse(read('packets.json'))
+  const docker = await preflight()
+  assert.ok(await signedIn(), 'ChatGPT login required')
+  const paths = [
+    'server',
+    'shared.ts',
+    'verifier/official',
+    'benchmarks/study',
+    'skills/proof-generation.md',
+    'package-lock.json',
+  ]
+  assert.equal(
+    command('git', 'status', '--porcelain', '--', ...paths),
+    '',
+    'Commit runner changes first',
+  )
+  const revision = command('git', 'rev-parse', 'HEAD')
+  const settings = { model: approval.model, effort: approval.effort }
+  const allowance = { limit: approval.tokenLimit, maxCalls: rows.length * 6, spent: 0, calls: 0 }
+  const guard = () => {
+    assertPinned()
+    assert.equal(command('codex', '--version'), approval.cli)
+    assert.equal(image(), docker)
+    assert.equal(sha(writer), manifest.writerSha256)
+    assert.deepEqual(fingerprint(), inputs)
+  }
+  guard()
+  const log = file(stage + '.jsonl')
+  writeFileSync(log, '', { flag: 'wx', mode: 0o600 })
+  let prev = null
+  const append = (event) => {
+    const line = JSON.stringify({ prev, ...event })
+    appendFileSync(log, line + '\n', { flush: true })
+    prev = sha(line)
+  }
+  append({
+    type: 'start',
+    stage,
+    approval,
+    inputs,
+    docker,
+    revision,
+    pins: manifest.pins,
+    writer: sha(writer),
+    checker: sha(read('../../server/mathlib.ts')),
+    limits: {
+      modelMs: 180000,
+      checkerMs: 300000,
+      runMs: 3600000,
+      cpus: 2,
+      memory: '4g',
+      pids: 160,
+    },
+    started: Date.now(),
+  })
+  for (const row of rows) {
+    guard()
+    assert.ok(allowance.spent < allowance.limit, 'Usage ceiling reached')
+    const r = build(row)
+    append({ type: 'run', run: r.id, row, started: r.created })
+    const outcome = await studyRun(r, packets[row.target], settings, allowance, {
+      append: (event) => {
+        append(event)
+        if (event.type === 'slot')
+          console.log(
+            'Row',
+            row.row,
+            'slot',
+            event.slot.index,
+            event.slot.result,
+            allowance.spent,
+            'tokens so far',
+          )
+      },
+      guard,
+      check: checkMathlib,
+      propose: (prompt, timeout) =>
+        requestJSON(prompt, proofSchema, settings.model, timeout, settings.effort),
+    })
+    for (const a of r.attempts.filter((a) => a.state === 'verified')) {
+      guard()
+      const replay = await checkMathlib(r.target, a.code, 300000)
+      append({
+        type: 'replay',
+        run: r.id,
+        index: a.index,
+        ended: Date.now(),
+        receipt: replay.receipt,
+        ok: replay.ok,
+      })
+      auditAccepted(r, a.code, replay.receipt)
+    }
+    if (outcome.fault) throw Error(outcome.fault)
+  }
+  guard()
+  append({ type: 'end', allowance, ended: Date.now() })
+}
+
+if (import.meta.main) {
+  assert.equal(process.argv[2], '--live')
+  await runStage(process.argv[3])
+}
