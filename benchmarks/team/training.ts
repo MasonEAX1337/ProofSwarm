@@ -153,7 +153,9 @@ if (import.meta.main) {
   const input = read(name + '.design.json')
   const { rows, memory, snapshotName, evaluation } = trainingDesign(
     JSON.parse(input),
-    read('candidates.json'),
+    read(
+      existsSync(file(name + '.candidates.json')) ? name + '.candidates.json' : 'candidates.json',
+    ),
   )
   assert.equal(evaluation.name, name)
   if (mode === 'check') {

@@ -88,6 +88,27 @@ export function shortlist(pool: Candidate[]) {
   return { seed, pins: versions, counts, scheduling, memory }
 }
 
+// Re-use the original seed and draw order on a depleted pool. Withhold the
+// scheduling draws again, so the second memory sample follows the same rule.
+export function followUp(pool: Candidate[]) {
+  const first = shortlist(pool)
+  const used = [
+    ...first.scheduling,
+    ...first.memory.flatMap(({ training, evaluation }) => [training, evaluation]),
+  ]
+  return shortlist(
+    pool.filter(
+      (c) =>
+        !used.some(
+          (a) =>
+            a.item.module === c.item.module ||
+            family(a) === family(c) ||
+            statement(a) === statement(c),
+        ),
+    ),
+  )
+}
+
 // The statement guard must run. A build or type error is never a useful
 // negative control, even if Lean prints another open goal before stopping.
 export function validControl(

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { shortlist, validControl } from '../benchmarks/team/selection.ts'
+import { followUp, shortlist, validControl } from '../benchmarks/team/selection.ts'
 
 test('scheduling and transfer use disjoint families and keep related declarations paired', () => {
   const pool = ['Number Theory', 'Combinatorics'].flatMap((domain, i) =>
@@ -16,6 +16,20 @@ test('scheduling and transfer use disjoint families and keep related declaration
       })),
     ),
   )
+  const extra = pool.map((c) => ({
+    item: { ...c.item, id: 'fresh' + c.item.id, module: 'fresh' + c.item.module },
+    packet: { ...c.packet, statement: c.packet.statement + ' fresh' },
+  }))
+  const both = [...pool, ...extra]
+  const members = (s: ReturnType<typeof shortlist>) => [
+    ...s.scheduling,
+    ...s.memory.flatMap((pair) => [pair.training, pair.evaluation]),
+  ]
+  const earlier = new Set(members(shortlist(both)).map((c) => c.item.module))
+  const next = followUp(both)
+  assert.deepEqual(next, followUp([...both].reverse()))
+  assert.ok(members(next).every((c) => !earlier.has(c.item.module)))
+  assert.throws(() => followUp(pool))
   const s = shortlist(pool)
   assert.deepEqual(s, shortlist([...pool].reverse()))
   assert.equal(s.scheduling.length, 5)

@@ -116,3 +116,16 @@ New runs record prompt version `focused-1`. A helper prover or repairer receives
 ### Where the budget went
 
 After the panel audit, use `node benchmarks/team/breakdown.ts <name>` to reconstruct the assigned runs, compare the audit byte for byte and split proposals and tokens among planning, helpers and final proofs. Each group reports invalid responses, duplicates, Repairer slots, Lean checks and successes. A valid plan contributes no Lean check. A final check after a new helper means that the fact was available. Only a successful deletion control can establish that the final script relied on it.
+
+### Separate memory follow-up
+
+A new training sample after a failed exercise must have its own design and result. The optional second draw removes all modules, top-level families and normalized statements from the initial shortlist, including unused evaluation targets. It keeps the original ordering rule and reserves the scheduling draws. Only the four new memory pairs require controls.
+
+```sh
+node benchmarks/team/candidates.mjs --save --follow-up
+node benchmarks/team/candidates.mjs --check --follow-up
+node benchmarks/team/splits.mjs --follow-up --run
+node benchmarks/team/splits.mjs --follow-up
+```
+
+The first command writes an exclusive `memory-02.candidates.json`. The checks use a separate control journal. Review both members of each pair and keep any overlaps explicit. The training commands use `<name>.candidates.json` when present, otherwise the original candidate file. The design binds its exact digest. Choose fresh database, configuration and snapshot names. Never retrain on a declared holdout or merge results across protocols.

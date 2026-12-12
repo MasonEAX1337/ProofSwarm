@@ -4,12 +4,14 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { remainingCandidates } from '../study/plan.mjs'
 import { sha } from '../../verifier/official/pins.ts'
-import { shortlist } from './selection.ts'
+import { followUp, shortlist } from './selection.ts'
 
 if (import.meta.main) {
   const base = resolve(import.meta.dirname, '../../.data/team')
-  const path = resolve(base, 'candidates.json')
-  const selection = shortlist(remainingCandidates())
+  const follow = process.argv[3] === '--follow-up'
+  assert.ok(process.argv.length <= 4 || (follow && process.argv.length === 5))
+  const path = resolve(base, follow ? 'memory-02.candidates.json' : 'candidates.json')
+  const selection = (follow ? followUp : shortlist)(remainingCandidates())
   const text = JSON.stringify(selection, null, 2) + '\n'
   const mode = process.argv[2]
   if (mode === '--save') {

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, appendFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { shortlist, validControl } from './selection.ts'
+import { followUp, shortlist, validControl } from './selection.ts'
 import { remainingCandidates } from '../study/plan.mjs'
 import { image } from '../study/controls.mjs'
 import { splitGoal } from '../../server/decomposition.ts'
@@ -14,15 +14,18 @@ import { sha } from '../../verifier/official/pins.ts'
 const dir = resolve(import.meta.dirname, '../../.data/team')
 const args = process.argv.slice(2)
 assert.ok(
-  args.every((a) => ['--panel', '--run', '--next'].includes(a)),
+  args.every((a) => ['--panel', '--run', '--next', '--follow-up'].includes(a)),
   'Unexpected argument',
 )
 assert.ok(!(args.includes('--run') && args.includes('--next')), 'Choose --run or --next')
 const panel = args.includes('--panel')
 const execute = args.includes('--run') || args.includes('--next')
-const logPath = (split) => resolve(dir, split ? 'splits.jsonl' : 'controls.jsonl')
-const candidates = shortlist(remainingCandidates())
-const frozen = sha(readFileSync(resolve(dir, 'candidates.json')))
+const follow = args.includes('--follow-up')
+assert.ok(!(follow && panel), 'The follow-up covers only new memory pairs')
+const prefix = follow ? 'memory-02.' : ''
+const logPath = (split) => resolve(dir, prefix + (split ? 'splits.jsonl' : 'controls.jsonl'))
+const candidates = (follow ? followUp : shortlist)(remainingCandidates())
+const frozen = sha(readFileSync(resolve(dir, prefix + 'candidates.json')))
 assert.equal(frozen, sha(JSON.stringify(candidates, null, 2) + '\n'))
 const records = (file) =>
   existsSync(file)
@@ -34,13 +37,15 @@ const records = (file) =>
 const prior = { split: records(logPath(true)), single: records(logPath(false)) }
 const docker = image()
 const splits = candidates.scheduling.filter((x) => x.simpleSplit)
-assert.ok(splits.length)
-const targets = panel
-  ? [
-      ...candidates.scheduling,
-      ...candidates.memory.flatMap((pair) => [pair.training, pair.evaluation]),
-    ]
-  : splits
+assert.ok(follow || splits.length)
+const targets = follow
+  ? candidates.memory.flatMap((pair) => [pair.training, pair.evaluation])
+  : panel
+    ? [
+        ...candidates.scheduling,
+        ...candidates.memory.flatMap((pair) => [pair.training, pair.evaluation]),
+      ]
+    : splits
 let count = 0
 let ran = false
 for (const { item, packet, simpleSplit } of targets) {
