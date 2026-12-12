@@ -33,3 +33,9 @@ Intermediate credit is provisional. A newly verified step earns 2 once. A duplic
 The optional store indexes receipts by module, checker, worker and toolchain. It ranks matches by statement overlap and observed reuse, then rechecks the full dependency closure in fresh workers before use. A local receipt is evidence to replay, never authority to bypass the checker.
 
 For an offline integration check use `node verifier/official/helpers.ts` after Mathlib setup. It uses a known power-series reference and an isolated temporary library. It does not demonstrate a research gain or a new result.
+
+## Review and reproduction
+
+`node benchmarks/team/review.ts prepare <name>` exports just the accepted proof, problem ID, pins and source hash to the ignored `.data/review` directory. It requires a completed run, one accepted goal and a matching guarded receipt. Review the certificate before sharing. Names of providers and arms are omitted. Proof style can still reveal clues about the method.
+
+An evaluator with the pinned dependencies can run `node benchmarks/team/review.ts recheck <certificate-path>` from a clean checkout. This validates the wrapper, runs the offline official worker again and writes a separate verdict with the checker environment and certificate hash. Do not treat an author's own replay as independent evaluation. External reviewers should report the revision, exact hash, environment, outcome and any prior exposure. Separately review the mathematical interpretation, prior results and whether the contribution is genuinely new. No command publishes a proof or contacts an evaluator.
