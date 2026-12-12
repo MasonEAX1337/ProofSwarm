@@ -46,3 +46,22 @@ node benchmarks/review/reconcile.mjs study /path/to/replay-files
 ```
 
 The command repeats the journal audit, rebuilds the private index, and checks the exact set of certificate files. It validates the source and certificate digests, target, checker pins, statement guard and axiom report for each matching replay. One source can cover several accepted attempts. One run can have multiple accepted sources. The summary reports all three counts separately. A missing replay produces an incomplete list and exit status 2. A contradiction fails the check. A stage with no accepted proof is labeled explicitly and earns no replay credit. The reader cannot determine who performed a replay or establish independence. Retain the reviewer's notes and any failed replay logs alongside these counts.
+
+## Reviewing a complete set
+
+For a completed stage, the owner can package the exclusive `proofs` subdirectory produced by the study certificate command. Use only that subdirectory. The packer rejects unexpected files, duplicate sources and metadata outside the certificate schema. It sorts by source digest and writes one file under `.data/review`. Never include the private index or journal. Keep the SHA-256 separately. The digest checks integrity and does not authenticate the author.
+
+```sh
+node benchmarks/review/batch.ts pack /path/to/proofs
+```
+
+The reviewer can check the entire file before starting any workers. Use a clean checkout, the [pinned environment](mathlib.md#run-the-checker), an approved local copy of the batch and the expected digest from the owner. Inspect the target statements and source first.
+
+```sh
+node benchmarks/review/batch.ts inspect "$BATCH" "$DIGEST"
+node benchmarks/review/batch.ts recheck "$BATCH" "$DIGEST"
+```
+
+The explicit recheck command runs one isolated verification per distinct source with no inference or network access inside the workers. It checks the runner revision, image and pins, saves receipts in `.data/review/rechecks-<digest>` and records progress in `replay.jsonl`. An interrupted run remains in place. A missing end event means the batch did not complete. An existing output directory cannot be replaced. Preserve the original journal and investigate any interruption before a fresh review.
+
+For owner reconciliation, use the directory of receipts with the command above. One verified certificate might cover several credited slots. No part of this procedure contacts another person, establishes their independence or checks for novelty. A reviewer must record their own involvement, methodological assessment and conclusions separately.

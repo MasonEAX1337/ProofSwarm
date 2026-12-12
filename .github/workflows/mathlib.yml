@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - 'verifier/official/**'
+      - 'benchmarks/review/**'
+      - 'server/evaluation.ts'
       - 'server/mathlib.ts'
       - 'server/lemmas.ts'
       - 'server/knowledge.ts'
@@ -17,6 +19,8 @@ on:
   pull_request:
     paths:
       - 'verifier/official/**'
+      - 'benchmarks/review/**'
+      - 'server/evaluation.ts'
       - 'server/mathlib.ts'
       - 'server/lemmas.ts'
       - 'server/knowledge.ts'
@@ -53,6 +57,8 @@ jobs:
       - run: npm run mathlib:check
       - name: Verify a reference with two dependent helpers and deletion controls
         run: node verifier/official/helpers.ts
+      - name: Check blinded batch replay on the known reference
+        run: node verifier/official/review.ts
       - uses: actions/upload-artifact@v6
         if: always()
         with:

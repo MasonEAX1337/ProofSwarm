@@ -1,4 +1,8 @@
 import { test } from 'node:test'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { fromDirectory, pack, inspectBatch, replayBatch } from '../benchmarks/review/batch.ts'
 import assert from 'node:assert/strict'
 import { coverage } from '../benchmarks/review/coverage.ts'
 import { createRun } from '../server/runner.ts'
@@ -7,7 +11,7 @@ import { inspectOfficial } from '../server/mathlib.ts'
 import { sha, versions } from '../verifier/official/pins.ts'
 import { readCertificate, packageAccepted, certificateSet } from '../server/evaluation.ts'
 
-test('review files omit arm metadata, require a matching receipt and rebuild the exact wrapper', () => {
+function fixture() {
   const r = createRun({
     problem: 'OeisA158110.a_0',
     agents: 1,
@@ -41,6 +45,11 @@ test('review files omit arm metadata, require a matching receipt and rebuild the
   }
   const { receipt } = inspectOfficial(r.target, code, 0, verdict)
   const item = packageAccepted(r.problem, code, receipt)
+  return { r, item, code, receipt }
+}
+
+test('review files omit arm metadata, require a matching receipt and rebuild the exact wrapper', () => {
+  const { r, item, code, receipt } = fixture()
   const row = { target: r.problem, policy: 'adaptive', repetition: 1 }
   const start = { type: 'run', run: 'fixture', row }
   const win = (index: number) => ({
@@ -130,4 +139,67 @@ test('review files omit arm metadata, require a matching receipt and rebuild the
     assert.throws(() => readCertificate({ ...item, code: altered, sha256: sha(altered) }))
   assert.throws(() => readCertificate({ ...item, pins: { ...versions, mathlib: 'old' } }))
   assert.throws(() => readCertificate({ ...item, arm: 'independent' }))
+})
+
+test('verify a whole blind set before invoking a worker and preserve terminal failures', async () => {
+  const root = mkdtempSync(resolve(tmpdir(), 'proofswarm-reviews-'))
+  const dir = resolve(root, 'proofs')
+  const { item, receipt } = fixture()
+  const worker = { revision: 'd'.repeat(40), docker: 'sha256:' + 'e'.repeat(64) }
+  let checks = 0
+  const replay = async () => {
+    checks++
+    return { problem: item.problem, sha256: item.sha256, started: 1, ended: 2, receipt }
+  }
+  try {
+    mkdirSync(dir)
+    assert.throws(() => fromDirectory(dir), /No accepted/)
+    assert.throws(() => pack([item, item]), /Duplicate/)
+    const encode = (x: unknown) => JSON.stringify(x, null, 2) + '\n'
+    writeFileSync(resolve(dir, item.sha256 + '.json'), encode(item))
+    const body = fromDirectory(dir)
+    assert.deepEqual(inspectBatch(body, sha(body)), [item])
+    const extra = encode({ ...JSON.parse(body), arm: 'private' })
+    assert.throws(() => inspectBatch(extra, sha(extra)), /Noncanonical/)
+    writeFileSync(resolve(dir, 'private-index.json'), '{}')
+    assert.throws(() => fromDirectory(dir), /only certificate/)
+    const out = resolve(root, 'results')
+    await assert.rejects(
+      replayBatch(body, sha(extra), out, () => worker, replay),
+      /digest/,
+    )
+    assert.equal(checks, 0)
+    await replayBatch(body, sha(body), out, () => worker, replay)
+    assert.equal(checks, 1)
+    const saved = JSON.parse(readFileSync(resolve(out, item.sha256 + '.recheck.json'), 'utf8'))
+    assert.equal(saved.certificate, sha(encode(item)))
+    await assert.rejects(
+      replayBatch(body, sha(body), out, () => worker, replay),
+      /EEXIST/,
+    )
+    const failed = resolve(root, 'interrupted')
+    await assert.rejects(
+      replayBatch(
+        body,
+        sha(body),
+        failed,
+        () => worker,
+        async () => {
+          throw Error('checker interrupted')
+        },
+      ),
+      /interrupted/,
+    )
+    const journal = readFileSync(resolve(failed, 'replay.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((s) => JSON.parse(s))
+    assert.deepEqual(
+      journal.map((e) => e.type),
+      ['start', 'check', 'stopped'],
+    )
+    assert.equal(journal.at(-1).source, item.sha256)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

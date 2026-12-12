@@ -7,6 +7,12 @@ ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check the
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
+## v1.0 · Reproducible proof review
+
+[Prepare a blinded set of certificates](docs/replication.md#reviewing-a-complete-set), verify its digest and replay it locally without model calls. The reviewer sees the exact Lean proofs and pinned targets. The owner keeps the assignment index, matches the replay receipts to every credited run and can reproduce the paired estimates from the full journal. Linux CI exercises this workflow with a known power-series reference.
+
+The version identifies the software release. It makes no claim of independent scientific replication, mathematical novelty or better performance from a team. See [what each comparison measures](docs/research.md). Before a memory comparison, [check retrieval coverage](benchmarks/team/README.md#check-that-memory-can-change-a-prompt) offline.
+
 ## v0.8 · Training and reusing a checked library
 
 The [memory experiment](benchmarks/team/README.md#auditing-the-paired-training-set) freezes verified training facts before any evaluation. Every warm run receives a new copy, and the worker rechecks the complete dependency chain before including a lemma. The audit reconstructs the ordered retrieval, including misses, and compares the results against cold starts. A restored lemma only earns reuse credit if a verified proof fails a relevant deletion check.
