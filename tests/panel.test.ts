@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { design, compare, audit } from '../benchmarks/team/panel.ts'
 import { sha, versions } from '../verifier/official/pins.ts'
+import { replayDecisions } from '../benchmarks/team/decisions.ts'
+import { compose } from '../server/lemmas.ts'
 import { teamSearch } from '../server/team.ts'
 import { createRun } from '../server/runner.ts'
 
@@ -39,6 +41,16 @@ test('reverse matched orders, pair repetitions by target and detect missing or d
     reused: 0,
     invalid: 0,
     duplicates: 0,
+    decisions: {
+      branches: [6],
+      changes: 0,
+      credits: [],
+      plannedSteps: 0,
+      invalidPlan: false,
+      blocked: 0,
+      restored: 0,
+      transferred: 0,
+    },
   }))
   const result = compare(p, synthetic)
   assert.equal(result.contrasts[0].wins, 10)
@@ -97,9 +109,76 @@ test('audit real team journals from a stub provider and refuse changes to histor
   assert.equal(compare(plan, rows).totals.adaptive.tokensPerSuccess, null)
   const path = plan.rows[0].config.name + '.jsonl'
   const original = load(path)
-  for (const change of ['"history":[]', '"tokens":15', '"effort":"medium"', '"type":"end"']) {
+  for (const change of [
+    '"score":0',
+    '"deps":[]',
+    '"credits":[',
+    '"history":[]',
+    '"tokens":15',
+    '"effort":"medium"',
+    '"type":"end"',
+  ]) {
     assert.ok(original.includes(change))
     files.set(path, original.replace(change, '"modified":true'))
     assert.throws(() => audit(plan.rows, load))
   }
+  // A changed prompt must fail even if the reservation and trial agree.
+  const prompt = JSON.parse(original.split('\n')[2]).input
+  files.set(path, original.replaceAll(prompt, 'f'.repeat(64)))
+  assert.throws(() => audit(plan.rows, load))
+})
+
+test('replay charges a repeated failed subgoal and records its blocked descendant', async () => {
+  const run = createRun({
+    problem: input.targets[0].problem,
+    engine: 'proof',
+    policy: 'adaptive',
+    agents: 3,
+    budget: 5,
+    minutes: 10,
+  })
+  const options = {
+    arm: 'adaptive',
+    settings: { model: 'fixture', effort: 'low' },
+    tokenLimit: 500,
+    definitions: '',
+  } as const
+  const events: Record<string, any>[] = [{}]
+  const graph = {
+    steps: [
+      { key: 'h1', statement: '∀ n : ℕ, n + 0 = n', needs: [] },
+      { key: 'h2', statement: '∀ n : ℕ, n + 0 + 0 = n', needs: ['h1'] },
+    ],
+    roots: ['h2'],
+  }
+  await teamSearch(run, options, {
+    append: (e) => events.push(e),
+    propose: async (prompt, schema) => {
+      const planner = prompt.includes('Propose a small acyclic graph')
+      if (!planner) assert.equal((schema as any).properties.proof.pattern, '\\S')
+      return {
+        response: JSON.stringify(planner ? graph : { proof: 'skip', note: '' }),
+        metadata: { tokens: 10 },
+      }
+    },
+    prove: async () => ({ ok: false, log: 'unsolved' }),
+    finish: async (r, library, deps, proof) => ({
+      ok: false,
+      log: 'unsolved',
+      receipt: undefined,
+      code: compose(r, library, deps, proof),
+      ablations: [],
+    }),
+  })
+  const metrics = replayDecisions(run, options, events)
+  assert.equal(metrics.plannedSteps, 2)
+  assert.equal(metrics.blocked, 1)
+  assert.deepEqual(metrics.credits, [0, 0, -1, 0, -1])
+  const repair = events.find((e) => e.role === 'Repairer')
+  assert.ok(repair)
+  repair.deps = ['extra']
+  assert.throws(() => replayDecisions(run, options, events))
+  repair.deps = []
+  events.find((e) => e.trial?.final)!.trial.final.code = 'changed'
+  assert.throws(() => replayDecisions(run, options, events))
 })

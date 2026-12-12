@@ -8,7 +8,8 @@ import { sha, versions } from '../../verifier/official/pins.ts'
 import { byId } from '../../server/official.ts'
 import { directModule } from '../../server/lemmas.ts'
 import { packageAccepted } from '../../server/evaluation.ts'
-import { selectBranch } from '../../server/allocation.ts'
+import { createRun } from '../../server/runner.ts'
+import { replayDecisions } from './decisions.ts'
 import type { Arm } from '../../server/team.ts'
 
 const spec = z
@@ -79,6 +80,7 @@ type Result = {
   reused: number
   invalid: number
   duplicates: number
+  decisions: ReturnType<typeof replayDecisions>
 }
 export function compare(plan: ReturnType<typeof design>, results: Result[]) {
   const key = (p: string, r: number, c: string) => JSON.stringify([p, r, c])
@@ -108,6 +110,12 @@ export function compare(plan: ReturnType<typeof design>, results: Result[]) {
           requiredHelpers: sum((r) => r.reused),
           invalid: sum((r) => r.invalid),
           duplicates: sum((r) => r.duplicates),
+          invalidPlans: sum((r) => Number(r.decisions.invalidPlan)),
+          plannedSteps: sum((r) => r.decisions.plannedSteps),
+          blockedSteps: sum((r) => r.decisions.blocked),
+          restoredHelpers: sum((r) => r.decisions.restored),
+          requiredFromSnapshot: sum((r) => r.decisions.transferred),
+          departuresFromRotation: sum((r) => r.decisions.changes),
         },
       ]
     }),
@@ -197,40 +205,36 @@ export function audit(rows: Row[], load = read) {
     previous = end.ended
     const trials = events.filter((e) => e.type === 'trial').map((e) => e.trial)
     const usage = events.filter((e) => e.type === 'usage')
-    const reserved = events.filter((e) => e.type === 'reserve')
     assert.equal(trials.length, usage.length)
-    assert.equal(trials.length, reserved.length)
     assert.ok(trials.length > 0 && trials.length <= c.budget)
-    assert.ok(!events.some((e) => e.type === 'fault'))
+    const run = createRun({
+      problem: c.problem,
+      minutes: c.minutes,
+      budget: c.budget,
+      engine: 'proof',
+      agents: c.arm === 'single' ? 1 : 3,
+      policy: c.arm === 'single' || c.arm === 'independent' ? c.arm : 'adaptive',
+    })
+    const decisions = replayDecisions(
+      run,
+      {
+        arm: c.arm,
+        definitions: c.definitions,
+        tokenLimit: c.tokenLimit,
+        settings: start.settings,
+      },
+      events,
+      c.panel,
+    )
     let tokens = 0,
       reused = 0,
       accepted = 0
     for (const [i, t] of trials.entries()) {
-      const proposal = reserved[i]
-      const branch =
-        c.arm === 'adaptive' || c.arm === 'collaborative'
-          ? selectBranch(c.arm, trials.slice(0, i), 3)
-          : i % (c.arm === 'single' ? 1 : 3)
-      assert.equal(t.branch, branch)
-      assert.equal(proposal.branch, branch)
-      assert.equal(proposal.input, t.input)
       assert.equal(usage[i].answer, t.answer)
-      assert.equal(proposal.role, t.role)
-      assert.equal(proposal.key, t.key)
+      assert.match(t.answer, /^[0-9a-f]{64}$/)
+      assert.equal(usage[i].slot, t.slot)
       assert.ok(t.started >= start.started && t.ended <= end.ended && t.started <= t.ended)
       assert.ok(i === 0 || t.started >= trials[i - 1].ended)
-      if (!['adaptive', 'collaborative'].includes(c.arm)) assert.equal(proposal.deps.length, 0)
-      assert.equal(t.slot, i + 1)
-      assert.equal(usage[i].slot, t.slot)
-      assert.equal(proposal.slot, t.slot)
-      assert.deepEqual(
-        proposal.history,
-        trials
-          .slice(0, i)
-          .filter((x) => c.arm !== 'independent' || x.branch === branch)
-          .slice(-5)
-          .map((x) => x.slot),
-      )
       assert.ok(tokens < c.tokenLimit && Number.isSafeInteger(t.tokens) && t.tokens > 0)
       assert.equal(usage[i].metadata.tokens, t.tokens)
       tokens += t.tokens
@@ -258,6 +262,7 @@ export function audit(rows: Row[], load = read) {
       calls: trials.length,
       tokens,
       wallMs: end.ended - start.started,
+      decisions,
       lemmas: count('newLemma'),
       invalid: count('invalid'),
       duplicates: count('duplicate'),

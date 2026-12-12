@@ -13,7 +13,7 @@ Development code and synthetic tests alone cannot establish a performance improv
 
 ## Reproducing the engineering checks
 
-Use the [Mathlib setup](mathlib.md) before running the integration checks. The branch adds a separate helper test to Linux CI. It reconstructs a **known reference**. The first [Linux check](https://github.com/MasonEAX1337/ProofSwarm/actions/runs/48929462007) verified a zero constant coefficient, a dependent substitution condition, the full reference, and rejection after deleting each helper. The current test also closes and reopens a temporary library, then rechecks both dependencies.
+Use the [Mathlib setup](mathlib.md) before running the integration checks. The branch adds a separate helper test to Linux CI. It reconstructs a **known reference**. The first [Linux check](https://github.com/MasonEAX1337/ProofSwarm/actions/runs/48929462007) verified a zero constant coefficient, a dependent substitution condition, the full reference, and rejection after deleting each helper. A [cross-target Linux check](https://github.com/MasonEAX1337/ProofSwarm/actions/runs/48932386647) closed and reopened the temporary library, rechecked both dependencies, then used them to prove the first coefficient on a different declaration. Both deletion controls broke the second proof. This scripted exercise tests the transfer mechanism. It supplies no comparison of model performance.
 
 ```sh
 npm run build
