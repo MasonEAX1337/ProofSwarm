@@ -1,0 +1,53 @@
+{
+  "run": "48921004326",
+  "commit": "eaee56cb4d84c95e7e784a5f633ebf6f51d115f1",
+  "receipts": [
+    {
+      "checker": "c4a65d308c4f46f57c4bc2e4a5a4558d55fdf115",
+      "formalConjectures": "9097e2f90e66d2f6244209cb1c07f7120d17ec53",
+      "mathlib": "0df444a360eaa60ab8c11dca51a86af692955474",
+      "toolchain": "leanprover/lean4:v4.33.1",
+      "sha256": "6135a7f41080e3ca4b322cb8295ca4169b4f5a4cdf62bad06f730b31fb7608b5",
+      "verdict": {
+        "verdict": "accepted",
+        "reason": "kernel accepted; axioms within propext, Classical.choice, Quot.sound",
+        "log": "OMA guard: ok\nOMA_AUDIT_ece76be28de87bce8211179a2fe750f0\n'OMA.solution' depends on axioms: [propext, Classical.choice, Quot.sound]",
+        "file": "proofs/OeisA119591.conjecture.R1.H1.lean",
+        "problem": "OeisA119591.conjecture.R1.H1",
+        "ok": true,
+        "imports": "OMAReductions.R_OeisA119591_conjecture_R1",
+        "theorem": "OMA.solution",
+        "target": "OMA.R_OeisA119591_conjecture_R1.H1",
+        "errors": [],
+        "type": "step",
+        "kind": "open",
+        "polarity": "proof",
+        "prerequisite": "reductions/OeisA119591.conjecture.R1.lean",
+        "needsReduction": "OeisA119591.conjecture.R1"
+      }
+    },
+    {
+      "checker": "c4a65d308c4f46f57c4bc2e4a5a4558d55fdf115",
+      "formalConjectures": "9097e2f90e66d2f6244209cb1c07f7120d17ec53",
+      "mathlib": "0df444a360eaa60ab8c11dca51a86af692955474",
+      "toolchain": "leanprover/lean4:v4.33.1",
+      "sha256": "eb4433cd7f55ebf819fbcffdce00f8fd0774f9e9decd36604fc58a8fa1d09414",
+      "verdict": {
+        "verdict": "accepted",
+        "reason": "kernel accepted; axioms within propext, Classical.choice, Quot.sound",
+        "log": "OMA guard: ok\nOMA_AUDIT_a84f7ef583868d92df806b9e7d97310f\n'OMA.solution' depends on axioms: [propext, Classical.choice, Quot.sound]",
+        "file": "proofs/OeisA158110.a_0.lean",
+        "problem": "OeisA158110.a_0",
+        "ok": true,
+        "imports": "FormalConjectures.OEIS.«158110»",
+        "theorem": "OMA.solution",
+        "target": "type_of% @OeisA158110.a_0",
+        "errors": [],
+        "type": "proof",
+        "kind": "warmup",
+        "polarity": "proof",
+        "decl": "OeisA158110.a_0"
+      }
+    }
+  ]
+}

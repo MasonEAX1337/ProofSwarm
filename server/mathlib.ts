@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
-import { execute } from './adapters.ts'
+import { audited, execute } from './adapters.ts'
 import { assertPinned, fc, oma, root, versions, sha } from '../verifier/official/pins.ts'
 import type { Problem } from '../shared.ts'
 
@@ -30,7 +30,11 @@ export function inspectOfficial(t: Problem, code: string, status: number, value:
     throw Error('Wrong problem in checker verdict.')
   if (status === 1 && verdict.verdict === 'rejected' && !/killed|timeout:/i.test(verdict.reason))
     return { ok: false, log, receipt: undefined }
+  const audit = verdict.log.match(/^OMA_AUDIT_[a-f0-9]{32}\n('OMA\.solution' [^\n]*)/m)
   if (
+    !/^OMA guard: ok$/m.test(verdict.log) ||
+    !audit ||
+    !audited(audit[1], 'OMA.solution') ||
     status !== 0 ||
     verdict.verdict !== 'accepted' ||
     !verdict.ok ||

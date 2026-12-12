@@ -1,3 +1,4 @@
+import { moduleContext } from './official.ts'
 import { certificate, replay, witnessMenu } from './witness.ts'
 import { z } from 'zod'
 import { finiteStep, strategy, type Attempt, type Run } from '../shared.ts'
@@ -54,7 +55,7 @@ export function proofPacket(r: Run, a: Attempt) {
     statement: r.target.official ? r.target.goal : undefined,
     context: r.target.official ? r.target.scope : undefined,
     strategy: strategy(r, a.branch),
-    definitions: r.target.definitions,
+    definitions: r.target.official ? moduleContext(r.target.id) : r.target.definitions,
     theorem: r.target.official
       ? 'OMA.solution : ' + r.target.official.target
       : a.stage === 'lemma'

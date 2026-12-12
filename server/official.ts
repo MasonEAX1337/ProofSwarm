@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { dir, targets, versions, assertPinned, oma } from '../verifier/official/pins.ts'
+import { dir, targets, versions, assertPinned, oma, fc } from '../verifier/official/pins.ts'
 import type { Problem, CatalogItem } from '../shared.ts'
 
 export const official: Problem[] = targets.map((t) => ({
@@ -20,7 +20,7 @@ export function replayCode(id: string) {
 
 // Only the verified, local snapshot can supply imports. Live responses stay display-only.
 export function directTarget(
-  p: CatalogItem & { file?: string },
+  p: CatalogItem & { file?: string; erdosState?: string | null; line?: number },
   placeholders: Record<string, unknown>,
 ): Problem | undefined {
   if (
@@ -34,14 +34,26 @@ export function directTarget(
     !/^[\p{L}_][\p{L}\p{N}_.«»\x27]+$/u.test(p.decl)
   )
     return
+  // Follow tools/lint.py when the newer Erdős status differs from the research tag.
+  const known =
+    p.kind === 'known' ||
+    (p.kind === 'open' &&
+      /^(proved|disproved|solved)\b/.test(p.erdosState ?? '') &&
+      !/\.variants?\./.test(p.id))
   return {
     id: p.id,
     name: p.title,
     goal: p.lean,
     source: p.id,
-    field: p.kind === 'open' ? 'Open' : p.kind === 'known' ? 'Known' : 'Warmup',
+    field: known ? 'Known' : p.kind === 'open' ? 'Open' : 'Warmup',
     scope: p.statement?.replaceAll('**', '') || p.fields.join(' · '),
-    official: { module: p.module, target: 'type_of% @' + p.decl, path: p.file, ...versions },
+    official: {
+      module: p.module,
+      target: 'type_of% @' + p.decl,
+      path: p.file,
+      line: p.line,
+      ...versions,
+    },
   }
 }
 export function loadSnapshot() {
@@ -52,7 +64,11 @@ export function loadSnapshot() {
     const placeholders = JSON.parse(readFileSync(resolve(oma, 'data/placeholders.json'), 'utf8'))
     for (const p of data.problems) {
       const t = directTarget(p, placeholders)
-      if (t && !map.has(t.id)) map.set(t.id, t)
+      if (!t) continue
+      const fixed = map.get(t.id)
+      if (fixed?.official)
+        map.set(t.id, { ...fixed, official: { ...fixed.official, line: p.line } })
+      else map.set(t.id, t)
     }
   } catch {
     // The two reference files remain inspectable in an offline checkout.
@@ -64,6 +80,9 @@ export function loadSnapshot() {
 let snapshot = loadSnapshot()
 export function refreshSnapshot() {
   snapshot = loadSnapshot()
+}
+export function snapshotSize() {
+  return snapshot.size
 }
 export function byId(id: string) {
   return snapshot.get(id)
@@ -80,4 +99,17 @@ export function browse(query: string, kind: string, page: number) {
     total: filtered.length,
     available: snapshot.size,
   }
+}
+
+// Supply context from the pinned source before the declaration. Never read a proof from the submission directory.
+export function moduleContext(id: string) {
+  const meta = snapshot.get(id)?.official
+  if (!meta?.line || !meta.path.startsWith('FormalConjectures/') || meta.path.includes('..')) return
+  const path = resolve(fc, meta.path)
+  if (!existsSync(path)) return
+  return readFileSync(path, 'utf8')
+    .split('\n')
+    .slice(0, meta.line - 1)
+    .join('\n')
+    .slice(-6000)
 }

@@ -1,6 +1,6 @@
 import { reference } from './evidence.ts'
 import { mathlibReady } from './mathlib.ts'
-import { browse, official, refreshSnapshot } from './official.ts'
+import { browse, official, refreshSnapshot, snapshotSize } from './official.ts'
 import { verifierReady } from './container.ts'
 import { usesCodex, generates, engines } from '../shared.ts'
 import express from 'express'
@@ -91,6 +91,7 @@ app.get('/api/state', (_req, res) =>
     busy,
     docker,
     mathlib,
+    mathlibTargets: snapshotSize(),
     authIssue,
   }),
 )

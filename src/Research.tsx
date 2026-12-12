@@ -19,9 +19,11 @@ import { api, Export, Modal, Statement, Select, Status, elapsed } from './common
 import { Runs } from './Overview.tsx'
 
 export function Problems({
+  mathlibTargets,
   problems,
   create,
 }: {
+  mathlibTargets: number
   problems: Problem[]
   create: (id: string | Problem) => void
 }) {
@@ -123,7 +125,12 @@ export function Problems({
         </label>
       </div>
       {mathlib ? (
-        <MathlibBrowser key={JSON.stringify([q, kind])} query={q} kind={kind} create={create} />
+        <MathlibBrowser
+          key={JSON.stringify([q, kind, mathlibTargets])}
+          query={q}
+          kind={kind}
+          create={create}
+        />
       ) : (
         <>
           {remote && (
@@ -275,7 +282,10 @@ export function Experiments({
               {Object.entries(policies).map(([key, title]) => {
                 const s = summary(
                   runs.filter(
-                    (r) => r.policy === key && ['Verified', 'Exhausted'].includes(r.status),
+                    (r) =>
+                      r.engine !== 'reference' &&
+                      r.policy === key &&
+                      ['Verified', 'Exhausted'].includes(r.status),
                   ),
                 )
                 return (
@@ -300,8 +310,9 @@ export function Experiments({
       )}
       {!demo && !library && (
         <div className="soft">
-          Completed runs in this session. Shared uses count attempts supplied with a lemma from
-          another branch. Compare matching budgets and engines in the export.
+          Completed search runs in this session, excluding reference replays. Shared uses count
+          attempts supplied with a lemma from another branch. Compare matching budgets and engines
+          in the export.
         </div>
       )}
       <div className="toolbar">

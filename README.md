@@ -1,10 +1,27 @@
 # ProofSwarm
 
 [![Check proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml)
+[![Check official Mathlib targets](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=main)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml)
 
 ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check their work, and reallocates attempts using a UCB1 scheduler. The research question is whether sharing verified lemmas and failed attempts helps a team solve more theorems under the same attempt limit.
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
+
+## v0.3 · Left to Solve and Mathlib
+
+ProofSwarm now runs the official Left to Solve checker in isolated Docker containers. The pinned index supports **3,697 research targets**. Two reference proofs have passed the Lean 4.33.1 kernel, statement guard and axiom audit.
+
+| Check | Result |
+|---|---|
+| [Prime witnesses, OEIS A119591](verifier/official/proofs/OeisA119591.conjecture.R1.H1.lean) | Reproduces the solved step for 2 ≤ n ≤ 19 with Mathlib’s `Nat.Prime`. The full conjecture remains open. |
+| [Power series, OEIS A158110](verifier/official/proofs/OeisA158110.a_0.lean) | Proves a catalogue warmup directly against the imported declaration. |
+| Incomplete warmup | Lean rejects the missing proof with an unsolved goal. |
+
+In the [recorded search](https://github.com/MasonEAX1337/ProofSwarm/actions/runs/48921004326), Lean rejected two incomplete sets of prime witnesses. The third distinct candidate covered all 18 inputs and matched the reviewed proof byte for byte. No model calls were used.
+
+**Try it without a model.** After starting the dashboard, open **Problems → Mathlib · Left to Solve → Reference proofs**. Inspect the proof, download its Lean source and compare the checker output with the linked CI run. To search the full pinned index, run `npm run mathlib:lint` and refresh Settings. Running a fresh check requires the [Mathlib setup](docs/mathlib.md).
+
+[Reproduce the checks](docs/mathlib.md) · [Inspect the worker](server/mathlib.ts) · [Recorded checker verdicts](benchmarks/mathlib.json)
 
 ## v0.2 · Proof generation and repair
 
@@ -44,7 +61,7 @@ npm test
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The dev command builds the UI and starts one Node process. After a build, use `npm start`. To use a standalone Lean installation, set `LEAN_BIN` to the absolute path of the 4.19.0 executable. The runner also detects the unpacked Linux distribution in `~/.local/lean-4.19.0-linux`. No Mathlib download is required. Without Docker you can skip the image build and use the original tactic engines. Tests skip integrations whose tools are missing. CI requires Docker.
+Open [localhost:3000](http://localhost:3000). The dev command builds the UI and starts one Node process. After a build, use `npm start`. To use a standalone Lean installation, set `LEAN_BIN` to the absolute path of the 4.19.0 executable. The runner also detects the unpacked Linux distribution in `~/.local/lean-4.19.0-linux`. The original local suite runs without Mathlib. Without Docker you can skip the image build and use the original tactic engines. Tests skip integrations whose tools are missing. CI requires Docker.
 
 ### Three-minute tour
 
@@ -53,7 +70,7 @@ Open [localhost:3000](http://localhost:3000). The dev command builds the UI and 
 3. Compare the policies on **Doubling by recursion** with the same attempt cap. Inspect who supplied the supporting lemma. Use **Export JSON** for the raw attempts. Session data is in `.data/research.sqlite` and survives restarts.
 4. In **Problems** select **Left to Solve**. Search A119591, open the record and follow a local target or export the research packet. The live search reads up to 20 open catalogue results per query. The local suite works offline.
 
-## A real Left to Solve replay
+## Comparing the local and official prime proofs
 
 [OEIS A119591](https://lefttosolve.com/p/OeisA119591.conjecture) asks whether for every integer n ≥ 2 there exists k > 0 with 2nᵏ − 1 prime. The catalogue marks reduction **OeisA119591.conjecture.R1.H1** as solved. It restricts n to 2 through 19. ProofSwarm reproduces that finite step with a local divisor-based definition of primality.
 
@@ -63,7 +80,7 @@ Open [localhost:3000](http://localhost:3000). The dev command builds the UI and 
 lean lean/Replay.lean
 ```
 
-Its axiom report lists propext, Classical.choice and Quot.sound. This is a replay of an existing result. The full conjecture remains outside this local proof. The upstream [contribution guide](https://github.com/lefttosolve2/open-math-agents/blob/main/CONTRIBUTING.md) requires the official pinned statement and checker for acceptance. The catalogue adapter only reads public data. No claims, telemetry, submissions or automatic pull requests. The other source-linked exercises are smaller, explicitly scoped subproblems.
+Its axiom report lists propext, Classical.choice and Quot.sound. This is a replay of an existing result. The full conjecture remains outside this local proof. The [Mathlib version](verifier/official/proofs/OeisA119591.conjecture.R1.H1.lean) checks the same step against the actual upstream statement. The upstream [contribution guide](https://github.com/lefttosolve2/open-math-agents/blob/main/CONTRIBUTING.md) requires the official pinned statement and checker for acceptance. The catalogue adapter only reads public data. No claims, telemetry, submissions or automatic pull requests. The other source-linked exercises are smaller, explicitly scoped subproblems.
 
 ## Reproduce the benchmark
 
@@ -93,6 +110,8 @@ flowchart LR
     Allocator --> Workers[Concurrent workers]
     Workers -->|Fixed menu| Lean[Lean 4 and axiom audit]
     Workers -->|Generated proof| Docker[Isolated Lean 4 and axiom audit]
+    Workers -->|Pinned theorem| Official[Left to Solve checker and Mathlib]
+    Official -->|Verdict and axiom audit| Runner
     Docker -->|Diagnostics and revisions| Runner
     Lean -->|Results and feedback| Runner
     Runner -->|Checkpoints| DB[(SQLite)]
@@ -103,7 +122,7 @@ flowchart LR
 
 - [Runner](server/runner.ts) reserves batches before launching workers with Promise.all. Each round reads a snapshot so completion order does not leak information across concurrent proposals. Up to five workers run on one machine.
 - [Search](server/search.ts) implements round-robin allocation and UCB1 with virtual visits. Independent strategies see private histories. Adaptive strategies see shared outcomes and deduplicate local proposals. Only checked lemmas can enter a later proof.
-- [Host verification](server/adapters.ts) is limited to trusted declarations and fixed tactics. [Generated proofs](server/proofs.ts) always use the [container verifier](server/container.ts). It checks the process status and the axiom report at the expected line. Never run unreviewed exports on your host.
+- [Host verification](server/adapters.ts) is limited to trusted declarations and fixed tactics. [Generated proofs](server/proofs.ts) run in Docker using either the [Lean Std verifier](server/container.ts) or the [official Mathlib worker](server/mathlib.ts). Never run unreviewed exports on your host.
 - [Server](server/index.ts) checkpoints run snapshots in SQLite. On restart an in-flight batch becomes paused and its unfinished attempts are marked interrupted. A paired run executes independent then adaptive. If interrupted, resume each remaining run manually.
 - [Dashboard](src/main.tsx) uses React, SVG and Vite. A graph displays the latest three attempts per branch. Click the strategy for all attempts or the root for the whole run. Verified proofs count solved runs, including repetitions. Solve rate excludes paused, stopped and active runs.
 

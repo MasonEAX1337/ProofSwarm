@@ -2,7 +2,7 @@ import { byId, replayCode } from './official.ts'
 import { checkMathlib } from './mathlib.ts'
 import { isolated } from './container.ts'
 import { generatedSource, repairParent, InvalidProof, repair } from './proofs.ts'
-import { replay, witnessMenu } from './witness.ts'
+import { replay, witnessMenu, certificate } from './witness.ts'
 import { randomUUID } from 'node:crypto'
 import {
   availableEngines,
@@ -88,12 +88,13 @@ export async function drive(r: Run, save: Save, worker = verify, propose = codex
       finish(r, 'Exhausted', 'Run limit reached')
       break
     }
-    const finite =
-      (r.problem === replay.id && r.engine === 'local') ||
-      (r.problem === finiteStep && r.engine === 'repair')
-    const space = finite
-      ? witnessMenu.length * (r.policy === 'independent' ? r.agents : 1)
-      : Infinity
+    const finiteSpace =
+      r.problem === finiteStep && r.engine === 'repair'
+        ? new Set(witnessMenu.map((choice) => certificate(choice, true))).size
+        : r.problem === replay.id && r.engine === 'local'
+          ? witnessMenu.length
+          : Infinity
+    const space = finiteSpace * (r.policy === 'independent' ? r.agents : 1)
     const count = Math.min(r.agents, r.budget - r.attempts.length, space - r.attempts.length)
     if (count <= 0) {
       finish(r, 'Exhausted', 'Witness search space exhausted')

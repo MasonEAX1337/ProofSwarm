@@ -2,16 +2,20 @@ import { strict as assert } from 'node:assert'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { checkMathlib, mathlibReady } from '../../server/mathlib.ts'
-import { byId, official, replayCode, browse } from '../../server/official.ts'
+import { byId, official, replayCode, browse, moduleContext } from '../../server/official.ts'
 import { createRun, drive } from '../../server/runner.ts'
 import { root } from './pins.ts'
 import { finiteStep } from '../../shared.ts'
 
 const results = resolve(root, 'results')
 mkdirSync(results, { recursive: true })
+rmSync(resolve(results, 'witness-search.json'), { force: true })
 for (const t of official) rmSync(resolve(results, t.id + '.json'), { force: true })
 assert.ok(await mathlibReady(), 'Run npm run mathlib:setup and npm run mathlib:build')
 assert.equal(byId('OeisA119591.conjecture')?.official?.target, 'type_of% @OeisA119591.conjecture')
+assert.ok(moduleContext('OeisA158110.a_0')?.includes('def logSeries'))
+assert.equal(browse('', 'All', 0).total, 3697)
+assert.equal(browse('', 'Open', 0).total, 1719)
 console.log(
   'Indexed',
   browse('', 'All', 0).total,

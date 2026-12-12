@@ -25,6 +25,7 @@ export type Problem = {
     module: string
     target: string
     path: string
+    line?: number
     checker: string
     formalConjectures: string
     mathlib: string
@@ -107,6 +108,7 @@ export type State = {
   busy: boolean
   docker: boolean
   mathlib: boolean
+  mathlibTargets: number
   authIssue?: string
   runs: Run[]
   problems: Problem[]

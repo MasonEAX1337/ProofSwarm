@@ -166,7 +166,11 @@ function App() {
             create={() => create()}
           />
         ) : tab === 1 ? (
-          <Problems problems={state.problems} create={create} />
+          <Problems
+            problems={state.problems}
+            create={create}
+            mathlibTargets={state.mathlibTargets}
+          />
         ) : (
           <Experiments
             key={session + tab}

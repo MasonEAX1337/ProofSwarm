@@ -4,10 +4,24 @@ on:
   push:
     paths:
       - 'verifier/official/**'
+      - 'server/mathlib.ts'
+      - 'server/official.ts'
+      - 'server/runner.ts'
+      - 'server/proofs.ts'
+      - 'server/witness.ts'
+      - 'server/adapters.ts'
+      - 'shared.ts'
       - '.github/workflows/mathlib.yml'
   pull_request:
     paths:
       - 'verifier/official/**'
+      - 'server/mathlib.ts'
+      - 'server/official.ts'
+      - 'server/runner.ts'
+      - 'server/proofs.ts'
+      - 'server/witness.ts'
+      - 'server/adapters.ts'
+      - 'shared.ts'
       - '.github/workflows/mathlib.yml'
 permissions:
   contents: read
