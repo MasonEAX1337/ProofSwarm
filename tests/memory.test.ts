@@ -4,10 +4,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
-import type { Lemma } from '../server/lemmas.ts'
+import { byId } from '../server/official.ts'
+import { helperWorkerHash } from '../server/mathlib.ts'
+import { symbolFor, directModule, type Lemma } from '../server/lemmas.ts'
 import { freeze, isolatedMemory, verifyRestored } from '../benchmarks/team/memory.ts'
 import { Knowledge } from '../server/knowledge.ts'
-import { sha } from '../verifier/official/pins.ts'
+import { sha, versions } from '../verifier/official/pins.ts'
 
 test('freeze includes the WAL, rejects overlap, and isolates every evaluation copy', async () => {
   const dir = mkdtempSync(resolve(tmpdir(), 'proofswarm-memory-'))
@@ -88,6 +90,65 @@ test('bind restored facts to the immutable snapshot including source, origin and
     assert.throws(() => check([]), /sidecar/)
   } finally {
     db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('audit the ordered retrieval including omissions, extra facts and a true miss', async () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'proofswarm-selection-'))
+  const training = new Knowledge(resolve(dir, 'train.sqlite'))
+  const target = byId('OeisA158110.a_0')!
+  const module = directModule(target)
+  // Synthetic receipts exercise the local reader only. No Lean invocation.
+  const facts: Lemma[] = ['∀ abc : ℕ, abc + 0 = abc', '∀ xyz : ℕ, xyz + 0 = xyz'].map(
+    (statement) => {
+      const proof = 'intro n; rfl'
+      const symbol = symbolFor(statement)
+      const code = [
+        'import ' + module,
+        'import Lean',
+        'set_option autoImplicit false',
+        'set_option maxHeartbeats 4000000',
+        'theorem ' + symbol + ' : (' + statement + ') := by',
+        '  ' + proof,
+        '#print axioms ' + symbol,
+        '',
+      ].join('\n')
+      return {
+        statement,
+        proof,
+        module,
+        symbol,
+        dependencies: [],
+        origin: 'train',
+        id: sha(JSON.stringify([versions, module, statement, proof, []])),
+        receipt: {
+          sha256: sha(code),
+          audit: "'" + symbol + "' does not depend on any axioms",
+          worker: helperWorkerHash,
+          pins: versions,
+        },
+      }
+    },
+  )
+  try {
+    training.save(
+      target,
+      facts,
+      facts.map((f) => f.id),
+    )
+    const snapshot = await freeze(dir, 'train', 'snapshot')
+    const verify = (definitions: string, restored: Lemma[]) =>
+      verifyRestored(dir, snapshot, [target.id], restored, { target, definitions })
+    verify('', [])
+    verify('abc', [facts[0]])
+    assert.throws(() => verify('abc', []), /assigned retrieval/)
+    assert.throws(() => verify('abc', facts), /assigned retrieval/)
+    const matched = facts.slice().sort((a, b) => a.id.localeCompare(b.id))
+    verify('abc xyz', matched)
+    assert.throws(() => verify('abc xyz', [...matched].reverse()), /assigned retrieval/)
+  } finally {
+    training.close()
     rmSync(dir, { recursive: true, force: true })
   }
 })

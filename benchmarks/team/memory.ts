@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { resolve } from 'node:path'
 import { z } from 'zod'
 import type { Lemma } from '../../server/lemmas.ts'
+import type { Problem } from '../../shared.ts'
 import { Knowledge } from '../../server/knowledge.ts'
 import { sha } from '../../verifier/official/pins.ts'
 
@@ -69,6 +70,7 @@ export function verifyRestored(
   expected: Snapshot,
   excluded: string[],
   restored: Lemma[],
+  request?: { target: Problem; definitions: string },
 ) {
   return inspectSnapshot(dir, expected, (path) => {
     const check = new DatabaseSync(path, { readOnly: true })
@@ -93,6 +95,22 @@ export function verifyRestored(
       }
     } finally {
       check.close()
+    }
+    if (request) {
+      // Recompute the full ordered selection, including no-hit runs. Checking
+      // membership alone cannot detect a dropped or reordered training fact.
+      const library = new Knowledge(path)
+      try {
+        const { target, definitions } = request
+        assert.ok(excluded.includes(target.id), 'Unassigned evaluation target')
+        assert.deepEqual(
+          restored.map((item) => item.id),
+          library.select(target, target.goal + ' ' + definitions),
+          'Restored facts differ from the assigned retrieval',
+        )
+      } finally {
+        library.close()
+      }
     }
   })
 }

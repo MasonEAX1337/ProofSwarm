@@ -93,7 +93,7 @@ export class Knowledge {
       .slice(0, Math.max(0, Math.min(limit, 8)))
   }
   // Select a bounded union before replay so a shared ancestor is checked once.
-  async retrieve(target: Problem, query: string, deadline = Infinity) {
+  select(target: Problem, query: string) {
     const library = this.load(target)
     const selected = new Map<string, Lemma>()
     for (const { lemma } of this.search(target, query)) {
@@ -108,7 +108,10 @@ export class Knowledge {
         continue
       for (const l of group) selected.set(l.id, l)
     }
-    return this.restore(target, [...selected.keys()], deadline)
+    return [...selected.keys()]
+  }
+  async retrieve(target: Problem, query: string, deadline = Infinity) {
+    return this.restore(target, this.select(target, query), deadline)
   }
   // SQLite metadata is a retrieval hint only. Recheck every dependency on a cold read.
   async restore(target: Problem, ids: string[], deadline = Infinity) {

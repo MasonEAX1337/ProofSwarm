@@ -7,6 +7,10 @@ ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check the
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
+## v0.8 · Training and reusing a checked library
+
+The [memory experiment](benchmarks/team/README.md#auditing-the-paired-training-set) freezes verified training facts before any evaluation. Every warm run receives a new copy, and the worker rechecks the complete dependency chain before including a lemma. The audit reconstructs the ordered retrieval, including misses, and compares the results against cold starts. A restored lemma only earns reuse credit if a verified proof fails a relevant deletion check.
+
 ## v0.7 · Comparing specialist schedules
 
 The [five-arm study](benchmarks/team/README.md) separates private histories, shared diagnostics, collaborative planning and adaptive branch allocation. Its primary comparison holds the graph rules and rewards fixed and changes how the next branch is selected. Each completed panel can be audited for assignments, decisions, helper receipts and proof replays. The [budget breakdown](benchmarks/team/README.md#where-the-budget-went) reports how many proposals reached the final theorem.

@@ -235,7 +235,7 @@ export async function teamSearch(run: Run, options: TeamConfig, io: IO) {
   if (io.memory) {
     const query = run.target.goal + ' ' + options.definitions
     library.push(...(await io.memory.retrieve(run.target, query, deadline)))
-    io.append({ type: 'restored', library: structuredClone(library) })
+    io.append({ type: 'restored', library: structuredClone(library), ended: Date.now() })
   }
   while (!solved && history.length < run.budget && tokens < tokenLimit) {
     const { slot, remaining, planner, step, key, branch, role, deps, prompt, visible, maxSteps } =

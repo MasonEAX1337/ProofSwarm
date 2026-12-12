@@ -90,6 +90,7 @@ type Result = {
   cached: number
   output: number
   modelMs: number
+  restoreMs?: number
   observedModelCalls: number
   observedEffortCalls: number
   lemmas: number
@@ -124,6 +125,13 @@ export function compare(plan: ReturnType<typeof design>, results: Result[]) {
           cached: sum((r) => r.cached),
           output: sum((r) => r.output),
           modelMs: sum((r) => r.modelMs),
+          ...(group.some((r) => r.restoreMs !== undefined)
+            ? {
+                restoreMs: group.every((r) => r.restoreMs !== undefined)
+                  ? sum((r) => r.restoreMs!)
+                  : null,
+              }
+            : {}),
           observedModelCalls: sum((r) => r.observedModelCalls),
           observedEffortCalls: sum((r) => r.observedEffortCalls),
           wallMs: sum((r) => r.wallMs),
@@ -257,7 +265,10 @@ export function audit(rows: Row[] | TrainingRow[], load = read) {
     if (c.snapshot) {
       assert.ok(c.panel?.includes(c.problem))
       assert.equal(events[2].type, 'restored')
-      verifyRestored(dir, c.snapshot, c.panel!, events[2].library)
+      verifyRestored(dir, c.snapshot, c.panel!, events[2].library, {
+        target: run.target,
+        definitions: c.definitions,
+      })
     }
     let tokens = 0,
       cached = 0,
@@ -298,6 +309,14 @@ export function audit(rows: Row[] | TrainingRow[], load = read) {
     }
     assert.equal(end.solved, accepted === 1)
     assert.equal(end.tokens, tokens)
+    const restored = events[2].type === 'restored' ? events[2].ended : undefined
+    if (restored !== undefined)
+      assert.ok(
+        Number.isSafeInteger(restored) &&
+          restored >= start.started &&
+          restored <= trials[0].started,
+        'Invalid retrieval timing',
+      )
     assert.ok(end.solved || tokens >= c.tokenLimit || trials.length === c.budget, 'Premature stop')
     const count = (s: string) => trials.filter((t) => t.outcome === s).length
     return {
@@ -310,6 +329,7 @@ export function audit(rows: Row[] | TrainingRow[], load = read) {
       cached,
       output,
       modelMs,
+      ...(restored !== undefined ? { restoreMs: restored - start.started } : {}),
       observedModelCalls,
       observedEffortCalls,
       wallMs: end.ended - start.started,

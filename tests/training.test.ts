@@ -69,6 +69,17 @@ test('training audit preserves an empty library and rejects an incomplete or col
       trainingEvidence([row], (name) => (name.endsWith('.jsonl') ? journal : raw))
     const result = inspect(data)
     assert.equal(result.results[0].tokens, 48)
+    assert.ok(result.results[0].restoreMs! >= 0)
+    assert.throws(
+      () =>
+        inspect(
+          data.replace(
+            /"type":"restored","library":\[\],"ended":\d+/,
+            '"type":"restored","library":[],"ended":0',
+          ),
+        ),
+      /retrieval timing/,
+    )
     assert.deepEqual(result.journals, [sha(data)])
     assert.deepEqual(result.helpers, [])
     reconcile(path, result.helpers, result.applications)

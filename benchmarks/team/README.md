@@ -103,6 +103,8 @@ For the screened memory pairs, prepare a private `<name>.design.json` in `.data/
 2. Run `node benchmarks/team/training.ts audit <name>`. This verifies the journals and compares the complete set of saved facts and application records against the actual trials, including unsuccessful applications. The training report is separate from evaluation. An empty library is a reportable training result. It provides no learned treatment to test.
 3. For a nonempty reviewed library, run `node benchmarks/team/training.ts freeze <name>`. This repeats the audit, checks the training report byte for byte, creates the snapshot, checks its contents again, and adds only the snapshot binding to the prespecified evaluation. Use the resulting panel file with the planning and block commands above.
 
+For each warm run the audit recomputes the ordered selection against a clean copy of the frozen training snapshot. It rejects missing, extra or reordered helpers and preserves genuine misses. New journals record the time from run start through retrieval and dependency verification in milliseconds. This is included in wall time. The same timing on training runs measures their initial lookup.
+
 The audit checks consistency across local files. Independent review still requires preserving the files and their digests separately.
 
 ### Reviewing a discarded response
