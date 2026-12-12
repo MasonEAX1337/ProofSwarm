@@ -1,9 +1,9 @@
 export const roles = ['Planner', 'Explorer', 'Prover', 'Repairer', 'Synthesizer'] as const
 export type Role = (typeof roles)[number]
 export type Credit = { branch: number; score: number }
-export type Outcome = 'goal' | 'newLemma' | 'duplicate' | 'invalid' | 'failed'
+export type Outcome = 'planned' | 'goal' | 'newLemma' | 'duplicate' | 'invalid' | 'failed'
 export function reward(outcome: Outcome) {
-  return { goal: 10, newLemma: 2, duplicate: -1, invalid: 0, failed: 0 }[outcome]
+  return { planned: 0, goal: 10, newLemma: 2, duplicate: -1, invalid: 0, failed: 0 }[outcome]
 }
 // One credit per required helper, paid to its author, never merely for retrieval.
 export function creditReuse(

@@ -1,0 +1,112 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRun } from '../server/runner.ts'
+import { teamSearch, type Arm } from '../server/team.ts'
+import { symbolFor, type Lemma } from '../server/lemmas.ts'
+import { inspectOfficial } from '../server/mathlib.ts'
+
+const settings = { model: 'fixture', effort: 'low' } as const
+const graph = { steps: [{ key: 'h1', needs: [], statement: '∀ n : ℕ, n + 0 = n' }], roots: ['h1'] }
+const rejected = { ok: false, log: 'failure', receipt: undefined, code: 'test', ablations: [] }
+async function simulate(arm: Arm, tokenLimit = 1000, invalid = false) {
+  const r = createRun({
+    problem: 'OeisA158110.a_0',
+    budget: 6,
+    minutes: 5,
+    engine: 'proof',
+    agents: arm === 'single' ? 1 : 3,
+    policy: arm === 'single' || arm === 'independent' ? arm : 'adaptive',
+  })
+  const prompts: string[] = []
+  const entries: object[] = []
+  const result = await teamSearch(
+    r,
+    { arm, settings, definitions: '', tokenLimit },
+    {
+      append: (e) => entries.push(e),
+      propose: async (prompt) => {
+        prompts.push(prompt)
+        const plan = prompt.includes('Propose a small acyclic graph')
+        return {
+          metadata: { tokens: 10 },
+          response: plan
+            ? JSON.stringify(invalid ? {} : graph)
+            : JSON.stringify({ proof: 'skip', note: '' }),
+        }
+      },
+      prove: async (target, claim) => {
+        const lemma = {
+          ...claim,
+          id: 'fixture',
+          origin: target.id,
+          module: target.official!.module,
+          symbol: symbolFor(claim.statement),
+          receipt: {},
+        } as Lemma
+        return { ok: true, log: 'checked', receipt: lemma.receipt, lemma }
+      },
+      finish: async (run, library) => {
+        if (!library.length || prompts.length < 4) return rejected
+        const t = run.target
+        const code = 'test'
+        const accepted = inspectOfficial(t, code, 0, {
+          verdict: 'accepted',
+          reason: 'fixture',
+          log:
+            'OMA guard: ok\nOMA_AUDIT_' +
+            'a'.repeat(32) +
+            "\n'OMA.solution' depends on axioms: [propext]",
+          problem: t.id,
+          file: 'proofs/' + t.id + '.lean',
+          ok: true,
+          errors: [],
+          theorem: 'OMA.solution',
+          imports: t.official!.module,
+          target: t.official!.target,
+        })
+        return {
+          ...accepted,
+          code,
+          ablations: [
+            {
+              id: library[0].id,
+              omitted: [library[0].id],
+              required: true,
+              log: 'fixture',
+              sha256: 'fixture',
+            },
+          ],
+        }
+      },
+    },
+  )
+  return { result, prompts, entries }
+}
+test('planner and repairs are budgeted and only required checked helpers earn reuse', async () => {
+  const { result, prompts } = await simulate('adaptive')
+  assert.equal(prompts.length, 4)
+  assert.equal(result.tokens, 40)
+  assert.equal(result.solved, true)
+  assert.deepEqual(result.credits, [0, 5, 0, 10])
+  assert.equal(result.history[3].branch, 1)
+  assert.equal(result.history[1].role, 'Prover')
+  assert.ok(prompts[2].includes(symbolFor(graph.steps[0].statement)))
+  assert.equal((await simulate('collaborative')).result.history[3].branch, 0)
+  const bad = await simulate('adaptive', 1000, true)
+  assert.equal(bad.result.history[0].outcome, 'invalid')
+  assert.equal(bad.result.history[1].role, 'Explorer')
+  assert.equal(bad.result.history[2].role, 'Repairer')
+  assert.equal(bad.result.history.at(-1)?.role, 'Synthesizer')
+  assert.equal(bad.result.tokens, 60)
+  assert.equal((await simulate('adaptive', 15)).prompts.length, 2)
+})
+test('five-arm protocol separates private, failure sharing and lemma search', async () => {
+  for (const arm of ['single', 'independent', 'diagnostics'] as const) {
+    const { prompts, result } = await simulate(arm)
+    assert.equal(result.solved, false)
+    assert.ok(result.history.every((t) => !t.lemma))
+    assert.equal(prompts[1].includes('failure'), arm !== 'independent')
+    assert.ok(prompts[3].includes('failure'))
+    assert.equal(result.history.length, 6)
+  }
+})

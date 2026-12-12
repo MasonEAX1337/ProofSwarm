@@ -224,10 +224,20 @@ export async function proveHelper(
   return { ...inspected, lemma }
 }
 
+// Delete the dependent subtree as well. A dead child referencing its parent
+// must not manufacture a missing-name diagnostic and earn reuse credit.
+export function omittedClosure(helpers: Lemma[], omit?: string) {
+  const removed = new Set<string>()
+  for (const h of helpers)
+    if (h.id === omit || h.dependencies.some((k) => removed.has(k))) removed.add(h.id)
+  return removed
+}
+
 export function compose(run: Run, library: Lemma[], ids: string[], proof: string, omit?: string) {
   const helpers = closure(run.target, library, ids)
+  const removed = omittedClosure(helpers, omit)
   const tactic = [
-    ...helpers.filter((h) => h.id !== omit).map((h) => declaration(h, 'have')),
+    ...helpers.filter((h) => !removed.has(h.id)).map((h) => declaration(h, 'have')),
     proofBody(proof),
   ].join('\n')
   return generatedSource(run, {
@@ -248,23 +258,34 @@ export async function synthesize(
   ids: string[],
   proof: string,
   timeout = 300000,
+  deadline = Infinity,
 ) {
   const code = compose(run, library, ids, proof)
   const result = await checkMathlib(run.target, code, timeout)
   const ablations = []
+  const ordered = closure(run.target, library, ids)
   if (result.ok)
-    for (const l of closure(run.target, library, ids)) {
+    for (const l of ordered) {
+      const removed = omittedClosure(ordered, l.id)
+      const names = ordered.filter((h) => removed.has(h.id)).map((h) => h.symbol)
       const reduced = compose(run, library, ids, proof, l.id)
-      const control = await checkMathlib(run.target, reduced, timeout)
+      const remaining = Math.min(timeout, deadline - Date.now())
+      if (remaining <= 0) throw Error('Deletion control deadline reached')
+      const control = await checkMathlib(run.target, reduced, remaining)
       ablations.push({
         id: l.id,
+        omitted: [...removed],
         sha256: sha(reduced),
         log: control.log,
         required:
           !control.ok &&
           control.log
             .split('\n')
-            .some((line) => /unknown (identifier|constant)/i.test(line) && line.includes(l.symbol)),
+            .some(
+              (line) =>
+                /unknown (identifier|constant)/i.test(line) &&
+                names.some((name) => line.includes(name)),
+            ),
       })
     }
   return { ...result, code, ablations }

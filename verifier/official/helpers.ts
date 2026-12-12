@@ -1,9 +1,10 @@
 // Known reference, for integration testing only. No model or study outcomes.
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createRun } from '../../server/runner.ts'
 import { proveHelper, synthesize, closure } from '../../server/lemmas.ts'
+import { Knowledge } from '../../server/knowledge.ts'
 import { root } from './pins.ts'
 
 const run = createRun({
@@ -61,3 +62,39 @@ writeFileSync(
   resolve(output, 'helpers.json'),
   JSON.stringify({ target: target.id, library, proof, final }, null, 2) + '\n',
 )
+
+// Reopen a fresh database so no result can leak from the user's personal library.
+const temp = mkdtempSync(resolve(root, 'fixture-'))
+const path = resolve(temp, 'memory.sqlite')
+try {
+  const firstRun = new Knowledge(path)
+  try {
+    firstRun.save(target, library, [second.id])
+    firstRun.record(
+      target,
+      run.id,
+      4,
+      [first.id, second.id],
+      new Set(final.ablations.filter((a) => a.required).map((a) => a.id)),
+    )
+  } finally {
+    firstRun.close()
+  }
+  const nextRun = new Knowledge(path)
+  try {
+    const [hit] = nextRun.search(target, second.statement)
+    assert.equal(hit.lemma.id, second.id)
+    assert.equal(hit.used, 1)
+    assert.equal(hit.offered, 1)
+    const replay = await nextRun.restore(target, [hit.lemma.id])
+    assert.deepEqual(
+      replay.map((h) => h.id),
+      library.map((h) => h.id),
+    )
+    console.log('Restored both helpers through fresh worker checks.')
+  } finally {
+    nextRun.close()
+  }
+} finally {
+  rmSync(temp, { recursive: true, force: true })
+}

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   closure,
+  omittedClosure,
   compose,
   directModule,
   inspectHelper,
@@ -67,4 +68,16 @@ test('subgoal audits bind the name, file, line, worker and full allowed axiom li
   assert.ok(!inspect({ data: record.data + ' and sorryAx' }).ok)
   assert.ok(!inspect({ severity: 'error', data: 'unsolved goals' }, 1).ok)
   assert.ok(!inspect({ data: "'" + name + "' depends on axioms: [sorryAx]" }).ok)
+})
+
+test('deleting a helper also removes dead descendants before measuring reuse', () => {
+  const list = [
+    { id: 'a', dependencies: [] },
+    { id: 'b', dependencies: ['a'] },
+    { id: 'c', dependencies: ['b'] },
+    { id: 'd', dependencies: [] },
+  ] as Lemma[]
+  assert.deepEqual([...omittedClosure(list, 'a')], ['a', 'b', 'c'])
+  assert.deepEqual([...omittedClosure(list, 'b')], ['b', 'c'])
+  assert.deepEqual([...omittedClosure(list)], [])
 })

@@ -1,0 +1,35 @@
+# Specialist search
+
+This opt-in research runner is separate from the [fixed-wave diagnostics experiment](../study/README.md). It takes serial decisions, with one invocation charged to the common budget for each plan, exploration, proof, repair or synthesis attempt. Each arm starts cold unless a named library is explicitly requested.
+
+| Arm | Feedback | Intermediate tasks | Allocation |
+| --- | --- | --- | --- |
+| single | Own | None | One writer |
+| independent | Own | None | Three branches in rotation |
+| diagnostics | All failures | None | Three branches in rotation |
+| collaborative | All failures and checked helpers | Graph | Three branches in rotation |
+| adaptive | All failures and checked helpers | Graph | UCB1 with intermediate rewards |
+
+Use the same settings and budgets within each matched set. The collaborative versus diagnostics comparison jointly changes planning, role prompts and helper access. The adaptive versus collaborative comparison changes only branch selection. For a memory comparison, freeze a training-only library and copy it separately for every evaluation run. Do not let a paired arm or a prior repetition write to another arm's store.
+
+## Running a single authorized arm
+
+After reviewing a direct pinned Mathlib declaration and preparing a solution-free prefix, create a private JSON file under `.data/team/<name>.json`. Use a unique lower-case name with letters, digits or hyphens. Set these fields.
+
+| Field | Value |
+| --- | --- |
+| name, problem, arm | File stem, pinned non-reference catalogue ID, and one arm above |
+| definitions | Reviewed definitions and notation only |
+| model, effort | An explicit available ChatGPT model and low, medium or high |
+| minutes, budget, tokenLimit | Positive integers, with at least three proposals in graph arms |
+| memory | Optional local SQLite store name for a graph arm |
+
+Only `node benchmarks/team/run.ts --live <name>` starts a run. It requires ChatGPT, checks the worker image and CLI, and refuses to replace a journal. The ceiling is checked between calls and can overshoot on the final call. Keep the journal and SQLite database local. No command schedules another run.
+
+The planner returns a bounded directed acyclic graph. A step can run only when each listed prerequisite has a receipt. A failed step gets at most one repair and a final slot stays available. Helpers are closed Lean propositions on a pinned direct import. The internal checker rebuilds dependencies, checks their use in the elaborated proof, and checks the named axiom report. Only verified facts reach the synthesizer. The complete certificate includes each helper as a local proof and must pass the unmodified upstream checker. The worker never installs a lemma as an axiom.
+
+Intermediate credit is provisional. A newly verified step earns 2 once. A duplicate costs 1, a failed or malformed proposal earns 0, and final acceptance earns 10. Removing a helper and its dependent subtree must cause an explicit unknown-name error before its author receives 3 additional points. This measures dependence of this script, not mathematical necessity. Final and reuse credits are reported after success and cannot change a run that has already stopped. Syntactic filters limit obvious trivial claims but cannot rule out semantically trivial ones.
+
+The optional store indexes receipts by module, checker, worker and toolchain. It ranks matches by statement overlap and observed reuse, then rechecks the full dependency closure in fresh workers before use. A local receipt is evidence to replay, never authority to bypass the checker.
+
+For an offline integration check use `node verifier/official/helpers.ts` after Mathlib setup. It uses a known power-series reference and an isolated temporary library. It does not demonstrate a research gain or a new result.

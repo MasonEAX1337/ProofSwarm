@@ -12,5 +12,5 @@
     "types": ["node", "vite/client"],
     "erasableSyntaxOnly": true
   },
-  "include": ["server", "src", "tests", "verifier/official", "shared.ts"]
+  "include": ["benchmarks/team", "server", "src", "tests", "verifier/official", "shared.ts"]
 }
