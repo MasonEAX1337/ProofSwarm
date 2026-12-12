@@ -3,7 +3,7 @@ import { strategy, type Run } from '../shared.ts'
 import { proofSchema, decodeProof, InvalidProof } from './proofs.ts'
 import { InferenceFault, writer, type Settings } from './adapters.ts'
 import { sha } from '../verifier/official/pins.ts'
-import { directModule, proveHelper, synthesize, type Lemma } from './lemmas.ts'
+import { combinedTactic, directModule, proveHelper, synthesize, type Lemma } from './lemmas.ts'
 import { frontier, graphSchema, validateGraph, type Graph, type Step } from './decomposition.ts'
 import {
   creditReuse,
@@ -263,7 +263,11 @@ export async function teamSearch(run: Run, options: TeamConfig, io: IO) {
         if (planner) {
           graph = checkPlan(JSON.parse(response), run, remaining, library)
           io.append({ type: 'plan', graph })
-        } else trial.proof = decodeProof(response).tactic
+        } else {
+          const tactic = decodeProof(response).tactic
+          if (!step && library.length) combinedTactic(library, tactic)
+          trial.proof = tactic
+        }
       } catch (e) {
         if (!planner && !(e instanceof InvalidProof || e instanceof SyntaxError)) throw e
         trial.log = planner

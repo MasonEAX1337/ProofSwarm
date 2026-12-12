@@ -8,7 +8,7 @@ import { inspectOfficial } from '../server/mathlib.ts'
 const settings = { model: 'fixture', effort: 'low' } as const
 const graph = { steps: [{ key: 'h1', needs: [], statement: '∀ n : ℕ, n + 0 = n' }], roots: ['h1'] }
 const rejected = { ok: false, log: 'failure', receipt: undefined, code: 'test', ablations: [] }
-async function simulate(arm: Arm, tokenLimit = 1000, invalid = false) {
+async function simulate(arm: Arm, tokenLimit = 1000, invalid = false, large = false) {
   const r = createRun({
     problem: 'OeisA158110.a_0',
     budget: 6,
@@ -31,7 +31,10 @@ async function simulate(arm: Arm, tokenLimit = 1000, invalid = false) {
           metadata: { tokens: 10 },
           response: plan
             ? JSON.stringify(invalid ? {} : graph)
-            : JSON.stringify({ proof: 'skip', note: '' }),
+            : JSON.stringify({
+                proof: large && prompts.length === 3 ? 'skip\n'.repeat(99) : 'skip',
+                note: '',
+              }),
         }
       },
       prove: async (target, claim) => {
@@ -101,6 +104,18 @@ test('planner and repairs are budgeted and only required checked helpers earn re
   assert.equal(bad.result.tokens, 60)
   assert.equal((await simulate('adaptive', 15)).prompts.length, 2)
 })
+test('overlong inlined proposals consume their slot and permit an ordinary repair', async () => {
+  const { result, entries, prompts } = await simulate('adaptive', 1000, false, true)
+  const third = result.history[2]
+  assert.equal(third.outcome, 'invalid')
+  assert.equal(third.proof, undefined)
+  assert.match(third.log!, /at most 100 lines/)
+  assert.equal(result.tokens, 40)
+  assert.ok(result.solved)
+  assert.match(prompts[3], /at most 100 lines/)
+  assert.ok(!entries.some((e) => 'type' in e && e.type === 'fault'))
+})
+
 test('five-arm protocol separates private, failure sharing and lemma search', async () => {
   for (const arm of ['single', 'independent', 'diagnostics'] as const) {
     const { prompts, result } = await simulate(arm)

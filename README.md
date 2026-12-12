@@ -7,6 +7,12 @@ ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check the
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
+## v0.5 · Checked supporting lemmas
+
+[Helper verification](server/lemmas.ts) checks each proposed fact against the pinned module, verifies its dependencies and reads Lean’s axiom report. The final script includes the checked proofs as local declarations. Only acceptance by the upstream checker solves a target. Removing a helper must break a relevant reference before the run earns reuse credit.
+
+Run `node verifier/official/helpers.ts` after [Mathlib setup](docs/mathlib.md) to reproduce the [known power-series examples](docs/research.md#reproducing-the-engineering-checks) without inference. The [specialist runner](benchmarks/team/README.md) supplies the experimental planner and search arms.
+
 ## v0.4 · Controlled diagnostics comparison
 
 The [controlled study](benchmarks/study/README.md) measures sharing failed attempts and diagnostics. Its pilot and comparison have separate budgets, journals and approval gates. On the local dashboard, choose **Experiments → Local session** to see counters for any journals present. Dashboard session exports exclude study data.

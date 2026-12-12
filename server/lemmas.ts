@@ -233,13 +233,19 @@ export function omittedClosure(helpers: Lemma[], omit?: string) {
   return removed
 }
 
+// The upstream wrapper applies its size limits to the complete tactic block,
+// including every inlined helper. Keep that same limit at proposal time.
+export function combinedTactic(helpers: Lemma[], proof: string) {
+  return proofBody([...helpers.map((h) => declaration(h, 'have')), proofBody(proof)].join('\n'))
+}
+
 export function compose(run: Run, library: Lemma[], ids: string[], proof: string, omit?: string) {
   const helpers = closure(run.target, library, ids)
   const removed = omittedClosure(helpers, omit)
-  const tactic = [
-    ...helpers.filter((h) => !removed.has(h.id)).map((h) => declaration(h, 'have')),
-    proofBody(proof),
-  ].join('\n')
+  const tactic = combinedTactic(
+    helpers.filter((h) => !removed.has(h.id)),
+    proof,
+  )
   return generatedSource(run, {
     index: 1,
     stage: 'goal',
