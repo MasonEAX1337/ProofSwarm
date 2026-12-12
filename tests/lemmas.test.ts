@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   closure,
   omittedClosure,
+  deletionEvidence,
   compose,
   directModule,
   inspectHelper,
@@ -80,4 +81,17 @@ test('deleting a helper also removes dead descendants before measuring reuse', (
   assert.deepEqual([...omittedClosure(list, 'a')], ['a', 'b', 'c'])
   assert.deepEqual([...omittedClosure(list, 'b')], ['b', 'c'])
   assert.deepEqual([...omittedClosure(list)], [])
+})
+
+test('reuse evidence requires an actual failed deletion mentioning a removed symbol', () => {
+  const known = [
+    { id: 'p', symbol: 'ps_parent', dependencies: [] },
+    { id: 'c', symbol: 'ps_child', dependencies: ['p'] },
+  ] as Lemma[]
+  const check = (ok: boolean, log: string) => deletionEvidence(known, 'p', 'reduced', { ok, log })
+  const missing = 'error: Unknown identifier `ps_child`'
+  assert.equal(check(true, missing).required, false)
+  assert.equal(check(false, 'error: Unknown identifier `other`').required, false)
+  assert.equal(check(false, missing).required, true)
+  assert.deepEqual(check(false, missing).omitted, ['p', 'c'])
 })

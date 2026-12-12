@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRun } from '../server/runner.ts'
-import { teamSearch, type Arm } from '../server/team.ts'
+import { teamSearch, checkPlan, type Arm } from '../server/team.ts'
 import { symbolFor, type Lemma } from '../server/lemmas.ts'
 import { inspectOfficial } from '../server/mathlib.ts'
 
@@ -72,6 +72,7 @@ async function simulate(arm: Arm, tokenLimit = 1000, invalid = false) {
               id: library[0].id,
               omitted: [library[0].id],
               required: true,
+              ok: false,
               log: 'fixture',
               sha256: 'fixture',
             },
@@ -109,4 +110,27 @@ test('five-arm protocol separates private, failure sharing and lemma search', as
     assert.ok(prompts[3].includes('failure'))
     assert.equal(result.history.length, 6)
   }
+})
+
+test('restored facts and the graph together fit in a single checked certificate', () => {
+  const r = createRun({
+    problem: 'OeisA158110.a_0',
+    engine: 'proof',
+    policy: 'adaptive',
+    agents: 3,
+    minutes: 60,
+    budget: 12,
+  })
+  const steps = Array.from({ length: 8 }, (_, i) => ({
+    key: 'h' + (i + 1),
+    statement: '∀ n : ℕ, n ≤ n + ' + (i + 1),
+    needs: [],
+  }))
+  const proposal = { steps, roots: steps.map((s) => s.key) }
+  const restored = [{ statement: '∀ n : ℕ, 0 ≤ n' }] as Lemma[]
+  assert.throws(() => checkPlan(proposal, r, 12, restored), /Too many helpers/)
+  assert.equal(
+    checkPlan(proposal, r, 12, [{ statement: steps[0].statement } as Lemma]).steps.length,
+    8,
+  )
 })

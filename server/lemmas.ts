@@ -250,6 +250,32 @@ export function compose(run: Run, library: Lemma[], ids: string[], proof: string
   })
 }
 
+export function deletionEvidence(
+  ordered: Lemma[],
+  id: string,
+  reduced: string,
+  control: { ok: boolean; log: string },
+) {
+  const omitted = omittedClosure(ordered, id)
+  const names = ordered.filter((h) => omitted.has(h.id)).map((h) => h.symbol)
+  return {
+    id,
+    omitted: [...omitted],
+    sha256: sha(reduced),
+    log: control.log,
+    ok: control.ok,
+    required:
+      !control.ok &&
+      control.log
+        .split('\n')
+        .some(
+          (line) =>
+            /unknown (identifier|constant)/i.test(line) &&
+            names.some((name) => line.includes(name)),
+        ),
+  }
+}
+
 // Credit reuse only if the full certificate passes and deleting a helper yields
 // an explicit missing-name error from the very same upstream checker.
 export async function synthesize(
@@ -266,27 +292,11 @@ export async function synthesize(
   const ordered = closure(run.target, library, ids)
   if (result.ok)
     for (const l of ordered) {
-      const removed = omittedClosure(ordered, l.id)
-      const names = ordered.filter((h) => removed.has(h.id)).map((h) => h.symbol)
       const reduced = compose(run, library, ids, proof, l.id)
       const remaining = Math.min(timeout, deadline - Date.now())
       if (remaining <= 0) throw Error('Deletion control deadline reached')
       const control = await checkMathlib(run.target, reduced, remaining)
-      ablations.push({
-        id: l.id,
-        omitted: [...removed],
-        sha256: sha(reduced),
-        log: control.log,
-        required:
-          !control.ok &&
-          control.log
-            .split('\n')
-            .some(
-              (line) =>
-                /unknown (identifier|constant)/i.test(line) &&
-                names.some((name) => line.includes(name)),
-            ),
-      })
+      ablations.push(deletionEvidence(ordered, l.id, reduced, control))
     }
   return { ...result, code, ablations }
 }
