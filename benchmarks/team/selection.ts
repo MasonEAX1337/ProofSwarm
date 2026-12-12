@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { sha, versions } from '../../verifier/official/pins.ts'
-import { splitGoal } from '../../server/decomposition.ts'
+import { splitGoal, type Graph } from '../../server/decomposition.ts'
 import { byId } from '../../server/official.ts'
 
 type Candidate = {
@@ -86,4 +86,23 @@ export function shortlist(pool: Candidate[]) {
   assert.equal(usedFamilies.size, 9)
   assert.equal(usedStatements.size, 13)
   return { seed, pins: versions, counts, scheduling, memory }
+}
+
+// The statement guard must run. A build or type error is never a useful
+// negative control, even if Lean prints another open goal before stopping.
+export function validControl(
+  entry: { ok: boolean; log: string; graph?: Graph; fault?: string } | undefined,
+  graph?: Graph,
+) {
+  return (
+    !!entry &&
+    !entry.fault &&
+    entry.ok === false &&
+    typeof entry.log === 'string' &&
+    JSON.stringify(entry.graph) === JSON.stringify(graph) &&
+    /^OMA guard: ok$/m.test(entry.log) &&
+    (entry.log.match(/: error:/g) ?? []).length === 1 &&
+    /: error: unsolved goals$/m.test(entry.log) &&
+    (entry.log.match(/^⊢ /gm) ?? []).length === (graph ? 2 : 1)
+  )
 }

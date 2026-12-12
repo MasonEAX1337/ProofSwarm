@@ -69,11 +69,13 @@ With the pinned index and both offline pilot designs in place, generate a separa
 ```sh
 node benchmarks/team/candidates.mjs --save
 node benchmarks/team/candidates.mjs --check
-node benchmarks/team/splits.mjs --run
-node benchmarks/team/splits.mjs
+node benchmarks/team/splits.mjs --panel --run
+node benchmarks/team/splits.mjs --panel
 ```
 
-Use the first command once. The second rederives the private file byte for byte. The last two run and verify negative controls for simple conjunctions and equivalences. They ask Lean to match both proposed types to the pinned target, leaving exactly two open goals. A type error, a missing declaration or an accepted proof fails the control. The split serves as a feasibility check only. Each graph arm still pays for its own plan.
+Use the first command once. The second rederives the private file byte for byte. The last two run and verify negative controls for every scheduling, training and evaluation declaration. For simple conjunctions and equivalences they ask Lean to match both proposed types to the pinned target, leaving exactly two open goals. The remaining targets each get a single open goal using `skip`. A type error, missing declaration, failed statement guard, unexpected goal count or accepted proof fails the control.
+
+Remove `--panel` to check just the splits. Use `--next` in place of `--run` to execute one missing control, then inspect progress before continuing. With neither option the command only verifies existing evidence against the candidate file, source, graph and image. Control journals in `.data/team` remain separate from the live study. The split serves as a feasibility check only. Each graph arm still pays for its own plan.
 
 The seed `ProofSwarm-specialists-01` ranks catalogue entries classified Known with at most 450 characters of statement and 2,500 of screened definitions. It inherits the diagnostics study exclusions and removes that entire panel, both pilots, and the WrittenOnTheWallII exercise family. Use three number theory and two combinatorics declarations for scheduling. Prefer up to two simple splits per domain, then fill from the seeded order. This selection deliberately favors some decomposable statements and limits generalization.
 

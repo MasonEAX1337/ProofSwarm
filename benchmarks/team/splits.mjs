@@ -1,9 +1,8 @@
-// Ask Lean to match both proposed types to the exact target, leaving the
-// subgoals unsolved. No model, proof search or accepted-result credit.
+// Check both split types or the original unsolved goal for the remaining targets. No model, proof search or accepted-result credit.
 import assert from 'node:assert/strict'
 import { readFileSync, appendFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { shortlist } from './selection.ts'
+import { shortlist, validControl } from './selection.ts'
 import { remainingCandidates } from '../study/plan.mjs'
 import { image } from '../study/controls.mjs'
 import { splitGoal } from '../../server/decomposition.ts'
@@ -13,20 +12,39 @@ import { checkMathlib } from '../../server/mathlib.ts'
 import { sha } from '../../verifier/official/pins.ts'
 
 const dir = resolve(import.meta.dirname, '../../.data/team')
-const file = resolve(dir, 'splits.jsonl')
+const args = process.argv.slice(2)
+assert.ok(
+  args.every((a) => ['--panel', '--run', '--next'].includes(a)),
+  'Unexpected argument',
+)
+assert.ok(!(args.includes('--run') && args.includes('--next')), 'Choose --run or --next')
+const panel = args.includes('--panel')
+const execute = args.includes('--run') || args.includes('--next')
+const logPath = (split) => resolve(dir, split ? 'splits.jsonl' : 'controls.jsonl')
 const candidates = shortlist(remainingCandidates())
 const frozen = sha(readFileSync(resolve(dir, 'candidates.json')))
 assert.equal(frozen, sha(JSON.stringify(candidates, null, 2) + '\n'))
-const prior = existsSync(file)
-  ? readFileSync(file, 'utf8')
-      .trim()
-      .split('\n')
-      .map((s) => JSON.parse(s))
-  : []
+const records = (file) =>
+  existsSync(file)
+    ? readFileSync(file, 'utf8')
+        .trim()
+        .split('\n')
+        .map((s) => JSON.parse(s))
+    : []
+const prior = { split: records(logPath(true)), single: records(logPath(false)) }
 const docker = image()
 const splits = candidates.scheduling.filter((x) => x.simpleSplit)
 assert.ok(splits.length)
-for (const { item, packet } of splits) {
+const targets = panel
+  ? [
+      ...candidates.scheduling,
+      ...candidates.memory.flatMap((pair) => [pair.training, pair.evaluation]),
+    ]
+  : splits
+let count = 0
+let ran = false
+for (const { item, packet, simpleSplit } of targets) {
+  const file = logPath(simpleSplit)
   const r = createRun({
     problem: item.id,
     engine: 'proof',
@@ -35,8 +53,10 @@ for (const { item, packet } of splits) {
     minutes: 5,
     budget: 1,
   })
-  const { graph } = splitGoal(r.target, 5, packet.definitions)
-  const tactic = 'refine ⟨' + graph.steps.map((n) => '(?_ : ' + n.statement + ')').join(', ') + '⟩'
+  const graph = simpleSplit ? splitGoal(r.target, 5, packet.definitions).graph : undefined
+  const tactic = graph
+    ? 'refine ⟨' + graph.steps.map((n) => '(?_ : ' + n.statement + ')').join(', ') + '⟩'
+    : 'skip'
   const code = generatedSource(r, {
     stage: 'goal',
     index: 1,
@@ -48,19 +68,30 @@ for (const { item, packet } of splits) {
   const source = sha(code)
   const matches = (e) =>
     e.source === source && e.problem === item.id && e.frozen === frozen && e.docker === docker
-  const valid = (e) =>
-    e.ok === false &&
-    (e.log.match(/: error:/g) ?? []).length === 1 &&
-    e.log.includes('error: unsolved goals') &&
-    (e.log.match(/^⊢ /gm) ?? []).length === 2
-  if (!valid(prior.findLast(matches) ?? {})) {
-    assert.equal(process.argv[2], '--run', 'Missing split control for ' + item.id)
+  const valid = (e) => validControl(e, graph)
+  if (!valid((graph ? prior.split : prior.single).findLast(matches))) {
+    if (args.includes('--next') && ran) continue
+    assert.ok(execute, 'Missing Lean control for ' + item.id)
     assert.equal(image(), docker)
+    const started = Date.now()
     const result = await checkMathlib(r.target, code, 300000)
-    const record = { problem: item.id, frozen, docker, source, graph, ...result }
+    assert.equal(image(), docker)
+    const record = {
+      problem: item.id,
+      frozen,
+      docker,
+      source,
+      graph,
+      started,
+      ended: Date.now(),
+      ...result,
+    }
     appendFileSync(file, JSON.stringify(record) + '\n', { mode: 0o600, flush: true })
     assert.ok(valid(record), result.log)
-  }
-  console.log('Two open subgoals', item.id)
+    console.log('Checked', item.id)
+    count++
+    ran = true
+  } else count++
 }
 assert.equal(image(), docker)
+console.log('Checked controls', count, 'of', targets.length)
