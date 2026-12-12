@@ -13,6 +13,7 @@ export function counters(raw: string, stage: 'pilot' | 'revision' | 'study') {
     limit = 0
   let pending: { run: string; index: number; tokens: number } | undefined
   let checkpoint = false
+  let reviewedFaults = 0
   let replayDue = 0
   let reserved = 0
   let ended = false,
@@ -34,6 +35,18 @@ export function counters(raw: string, stage: 'pilot' | 'revision' | 'study') {
     // Keep pending usage separate until its matching terminal event arrives.
     if (pending && e.type !== 'slot') throw Error('Missing proposal verdict')
     if (checkpoint && e.type !== 'resume') throw Error('Missing continuation')
+    if (e.type === 'adjudication') {
+      if (
+        stage !== 'study' ||
+        !fault ||
+        replayDue ||
+        reserved ||
+        e.decision !== 'retain-checker-oom'
+      )
+        throw Error('Unexpected adjudication')
+      reviewedFaults++
+      fault = false
+    }
     if (e.type === 'checkpoint') {
       if (stage !== 'study' || replayDue || fault) throw Error('Invalid checkpoint')
       checkpoint = true
@@ -92,6 +105,7 @@ export function counters(raw: string, stage: 'pilot' | 'revision' | 'study') {
     limit,
     ended,
     fault,
+    reviewedFaults,
     checkpoint,
     reserved,
     awaitingVerdict: !!pending,

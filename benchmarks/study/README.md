@@ -85,3 +85,25 @@ After saving a complete report, run `node benchmarks/study/diagnostics.mjs pilot
 Each call gets one category. Rejections are grouped by the axiom check or first Lean error, so a secondary error may be missed. A Lean heartbeat limit is distinct from a worker timeout. The original pilot cannot distinguish an empty proof from an oversized proof. Counts of accepted proposals can exceed solved runs when a wave produces multiple successes.
 
 Each repeated source hash counts once within its run. First count matches to any proposal in the assigned history. Otherwise count matches in the same wave, then matches only to an earlier private branch. A history entry can be truncated in the actual prompt. These categories distinguish opportunities to learn from failures, but they cannot show whether a writer read or used a diagnostic.
+
+## Adjudicating a checker memory kill
+
+A confirmed out-of-memory kill in the official worker is a fault. Preserve the entire journal, every reservation and the matching Docker events. Keep the original resource limits. Never rerun the proposal. This procedure only covers an explicitly reviewed study row whose metered, saved proposal reached the checker, produced an exit-137 fault, and has a complete outcome with every remaining slot marked unspent. Any accepted goal earlier in the wave still requires its replay. Missing usage, missing outcomes, provider failures, unknown kills and replay faults do not qualify.
+
+Before Docker's recent event history expires, identify the exact worker and time window and save its event sequence in a separate private file. For example, with the corresponding shell variables set, use a fresh output path.
+
+```sh
+docker events --since "$START" --until "$END" --filter type=container --filter container="$WORKER" \
+  --format '{{.TimeNano}} {{.Action}} {{.Actor.Attributes.name}} {{.Actor.Attributes.image}} {{.Actor.Attributes.exitCode}}' > "$EVENTS"
+node benchmarks/study/report.mjs study --interrupted
+```
+
+Check the printed digest against the preserved journal. Review the worker identity, timing, assignment, metering and evidence manually. Check that a known incomplete import control still behaves as expected in a fresh worker. Only after adjudication, use the full interrupted journal digest as `DIGEST` and run the following command once.
+
+```sh
+node benchmarks/study/execute.mjs --live study --after-oom "$DIGEST" --evidence "$EVENTS" --blocks 1
+```
+
+The command checks the evidence, records the decision and current revision, and moves to the next scheduled row. It never turns the fault into a clean checkpoint. A partially completed triple counts toward the requested block count. The first application permits an explicit change to the review tools and continuation logic while checking that the live execution loop and proof generation, checker, assignment and estimator inputs remain fixed. Subsequent clean checkpoints require the reviewed runner files.
+
+The primary estimate retains the faulty run, scoring zero absent an accepted goal. The sensitivity estimate removes the entire affected triple. The report separates reserved, charged and unspent slots. Unknown usage cannot be treated as zero. A positive result with any checker fault requires disclosure and further review even if the numerical threshold passes. Exercise the interrupted path on fixtures with `node benchmarks/study/simulate.mjs --amended --oom`.

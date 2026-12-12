@@ -9,13 +9,26 @@ import { sha, assertPinned } from '../../verifier/official/pins.ts'
 import { writer, requestJSON, signedIn } from '../../server/adapters.ts'
 import { approvedInputs, schedule, build, checkerHash, limits, hash } from './protocol.mjs'
 import { checkMathlib } from '../../server/mathlib.ts'
-import { reviewCheckpoint } from './report.mjs'
+import { boundary, checkOom, checkRepair } from './interruption.ts'
+import { reviewCheckpoint, reviewInterrupted } from './report.mjs'
 import { auditAccepted, studyRun } from '../../server/study.ts'
 
 const command = (bin, ...args) => execFileSync(bin, args, { encoding: 'utf8' }).trim()
 
 async function runStage(stage, options) {
-  const resume = options.resume === undefined ? undefined : hash.parse(options.resume)
+  const afterKill = options['after-oom'] !== undefined
+  assert.ok(
+    !afterKill || options.resume === undefined,
+    'Choose a clean checkpoint or an interruption',
+  )
+  assert.equal(
+    afterKill,
+    options.evidence !== undefined,
+    'Provide matching Docker events only for an interruption',
+  )
+  const digest = afterKill ? options['after-oom'] : options.resume
+  const resume = digest === undefined ? undefined : hash.parse(digest)
+  let decision
   const blocks =
     options.blocks === undefined ? 24 : z.coerce.number().int().min(1).max(24).parse(options.blocks)
   if (resume || options.blocks !== undefined)
@@ -58,11 +71,38 @@ async function runStage(stage, options) {
   let prev = null
   if (resume) {
     const raw = readFileSync(log, 'utf8')
-    const state = reviewCheckpoint(raw)
+    const state = afterKill ? reviewInterrupted(raw) : reviewCheckpoint(raw)
     assert.equal(state.journal, resume, 'Checkpoint changed')
     assert.equal(state.docker, docker)
     // Permit unrelated commits between invocations, never a change to runner inputs.
-    command('git', 'diff', '--quiet', state.revision, revision, '--', ...paths)
+    if (afterKill) {
+      const changed = command(
+        'git',
+        'diff',
+        '--name-only',
+        '--no-renames',
+        state.revision,
+        revision,
+        '--',
+        ...paths,
+      )
+        .split('\n')
+        .filter(Boolean)
+      const runner = (ref) => command('git', 'show', ref + ':benchmarks/study/execute.mjs')
+      checkRepair(changed, runner(state.revision), runner(revision))
+      const evidence = readFileSync(options.evidence, 'utf8')
+      checkOom(evidence, state.details)
+      const run = JSON.parse(raw.trimEnd().split('\n').at(-1)).run
+      decision = {
+        type: 'adjudication',
+        decision: 'retain-checker-oom',
+        run,
+        revision,
+        journal: resume,
+        details: state.details,
+        evidence,
+      }
+    } else command('git', 'diff', '--quiet', state.revision, revision, '--', ...paths)
     assert.ok(state.allowance.spent < allowance.limit, 'Usage ceiling reached')
     Object.assign(allowance, state.allowance)
     from = state.completed
@@ -76,7 +116,8 @@ async function runStage(stage, options) {
     appendFileSync(log, line + '\n', { flush: true })
     prev = sha(line)
   }
-  if (resume) append({ type: 'resume', checkpoint: resume, revision, started: Date.now() })
+  if (decision) append({ ...decision, started: Date.now() })
+  else if (resume) append({ type: 'resume', checkpoint: resume, revision, started: Date.now() })
   else
     append({
       type: 'start',
@@ -92,7 +133,7 @@ async function runStage(stage, options) {
       limits,
       started: Date.now(),
     })
-  const to = Math.min(from + blocks * 3, rows.length)
+  const to = boundary(from, blocks, rows.length)
   for (const row of rows.slice(from, to)) {
     guard()
     assert.ok(allowance.spent < allowance.limit, 'Usage ceiling reached')
@@ -145,7 +186,12 @@ if (import.meta.main) {
   assert.equal(process.argv[2], '--live')
   const { values } = parseArgs({
     args: process.argv.slice(4),
-    options: { blocks: { type: 'string' }, resume: { type: 'string' } },
+    options: {
+      blocks: { type: 'string' },
+      resume: { type: 'string' },
+      'after-oom': { type: 'string' },
+      evidence: { type: 'string' },
+    },
   })
   await runStage(process.argv[3], values)
 }

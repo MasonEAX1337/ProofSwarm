@@ -78,6 +78,7 @@ export function StudyProgress() {
           {pilot
             ? 'The pilot is excluded from the held-out comparison.'
             : 'The comparison uses 12 targets and two repetitions.'}{' '}
+          {s.reviewedFaults > 0 && <strong>Reviewed checker faults · {s.reviewedFaults}. </strong>}
           These counts are separate from the session export.
         </p>
       </section>

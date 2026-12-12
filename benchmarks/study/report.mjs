@@ -13,6 +13,7 @@ import { sha } from '../../verifier/official/pins.ts'
 import { frozenPrompt, auditAccepted } from '../../server/study.ts'
 import { generatedSource, repairParent } from '../../server/proofs.ts'
 import { checkMeter, checkReservation, checkAllowance } from '../../server/studyAudit.ts'
+import { checkOom, checkerKill } from './interruption.ts'
 import { estimate } from './estimate.mjs'
 
 const sum = (items, fn) => items.reduce((n, x) => n + fn(x), 0)
@@ -30,7 +31,11 @@ export function reviewCheckpoint(raw, fixture = false) {
   return audit('study', raw, fixture, true)
 }
 
-function audit(stage, raw, fixture, checkpoint = false) {
+export function reviewInterrupted(raw, fixture = false) {
+  return audit('study', raw, fixture, false, true)
+}
+
+function audit(stage, raw, fixture, checkpoint = false, interrupted = false) {
   let previous = null
   const lines = raw.trimEnd().split('\n')
   const events = lines.map((line) => {
@@ -102,6 +107,8 @@ function audit(stage, raw, fixture, checkpoint = false) {
   let spent = 0,
     calls = 0
   let idleMs = 0
+  let runnerRevision = header.revision
+  const interruptions = []
   for (const row of rows) {
     if (events[cursor]?.type === 'checkpoint') {
       assert.equal(stage, 'study')
@@ -122,7 +129,7 @@ function audit(stage, raw, fixture, checkpoint = false) {
           completed: runs.length,
           allowance: pause.allowance,
           journal: digest,
-          revision: header.revision,
+          revision: runnerRevision,
           docker: header.docker,
         }
       }
@@ -144,9 +151,10 @@ function audit(stage, raw, fixture, checkpoint = false) {
       matched = false,
       solved = false
     const slots = []
+    let killed
     let end = start.started
     while (events[cursor]?.type === 'reserve') {
-      assert.ok(!solved && slots.length < 6)
+      assert.ok(!solved && !killed && slots.length < 6)
       const reservation = next('reserve', id)
       assert.equal(reservation.wave, ++wave)
       assert.equal(reservation.slots.length, r.agents)
@@ -161,9 +169,12 @@ function audit(stage, raw, fixture, checkpoint = false) {
           assert.equal(entry.model, header.approval.model)
           assert.equal(entry.effort, header.approval.effort)
         }
-        checkReservation(original, a, proposal?.slot)
-        checkMeter(header.approval, a)
-        assert.ok(a.started >= waveStart && a.started <= a.modelStarted)
+        assert.ok(
+          Number.isSafeInteger(a.started) &&
+            a.started >= waveStart &&
+            Number.isSafeInteger(a.ended),
+        )
+        assert.ok(a.ended - start.started <= 3600000)
         assert.equal(a.index, slots.length + 1)
         assert.equal(a.branch, branch)
         assert.equal(a.stage, 'goal')
@@ -176,10 +187,34 @@ function audit(stage, raw, fixture, checkpoint = false) {
         )
         assert.equal(a.inputHash, sha(frozenPrompt(r, a, packets[row.target], instructions)))
         assert.equal(original.inputHash, a.inputHash)
+        if (killed) {
+          assert.equal(proposal, null)
+          assert.ok(a.ended >= end && a.started <= a.ended)
+          assert.equal(original.state, 'active')
+          assert.deepEqual(a, { ...original, state: 'error', result: 'unspent', ended: a.ended })
+          assert.deepEqual(
+            Object.keys(original).sort(),
+            [
+              'index',
+              'branch',
+              'stage',
+              'state',
+              'started',
+              'history',
+              'inputHash',
+              ...(a.revisionOf === undefined ? [] : ['revisionOf']),
+            ].sort(),
+          )
+          end = a.ended
+          slots.push(a)
+          continue
+        }
+        checkReservation(original, a, proposal?.slot)
+        checkMeter(header.approval, a)
+        assert.ok(a.started <= a.modelStarted)
         assert.ok(
           a.modelStarted >= end && a.modelStarted <= a.modelEnded && a.modelEnded <= a.ended,
         )
-        assert.ok(a.ended - start.started <= 3600000)
         assert.ok(spent < header.approval.tokenLimit)
         assert.match(a.outputHash, /^[a-f0-9]{64}$/)
         spent += a.tokens
@@ -215,6 +250,12 @@ function audit(stage, raw, fixture, checkpoint = false) {
             assert.equal(a.state, 'verified')
             auditAccepted(r, a.code, a.receipt)
             solved = true
+          } else if (a.result === 'fault') {
+            assert.equal(stage, 'study')
+            assert.equal(a.state, 'error')
+            assert.equal(a.log, checkerKill)
+            assert.equal(a.receipt, undefined)
+            killed = a
           } else assert.ok(a.result === 'rejected' && a.state === 'pruned' && a.log)
         }
         end = a.ended
@@ -222,14 +263,15 @@ function audit(stage, raw, fixture, checkpoint = false) {
         slots.push(a)
       }
       r.attempts.push(...batch)
-      if (solved && sum(slots, (a) => a.tokens) <= 50000) matched = true
+      if (solved && !killed && sum(slots, (a) => a.tokens) <= 50000) matched = true
     }
     const outcome = next('outcome', id)
     assert.equal(outcome.accepted, solved)
     assert.equal(outcome.reserved, slots.length)
     assert.ok(outcome.ended >= end)
     previousEnd = outcome.ended
-    assert.ok(!outcome.fault && (solved || slots.length === 6))
+    assert.equal(outcome.fault, killed?.log)
+    assert.ok(killed || solved || slots.length === 6)
     for (const a of slots.filter((a) => a.result === 'accepted')) {
       const replay = next('replay', id)
       assert.ok(replay.ok && replay.index === a.index)
@@ -237,27 +279,70 @@ function audit(stage, raw, fixture, checkpoint = false) {
       assert.ok(replay.ended >= previousEnd)
       previousEnd = replay.ended
     }
-    const sources = slots.map((a) => a.sourceHash).filter(Boolean)
+    if (killed) {
+      const journal = sha(lines.slice(0, cursor).join('\n') + '\n')
+      const details = {
+        row: row.row,
+        slot: killed.index,
+        source: killed.sourceHash,
+        checking: killed.checking,
+        ended: killed.ended,
+      }
+      if (interrupted && cursor === events.length) {
+        assert.equal(sha(raw), journal)
+        return {
+          stage,
+          readyForReview: false,
+          completed: runs.length + 1,
+          allowance: { limit: header.approval.tokenLimit, maxCalls: rows.length * 6, spent, calls },
+          journal,
+          revision: runnerRevision,
+          docker: header.docker,
+          details,
+        }
+      }
+      const decision = next('adjudication', id)
+      assert.equal(decision.journal, journal)
+      assert.equal(decision.decision, 'retain-checker-oom')
+      assert.match(decision.revision, /^[a-f0-9]{40}$/)
+      assert.deepEqual(decision.details, details)
+      checkOom(decision.evidence, killed)
+      assert.ok(Number.isSafeInteger(decision.started) && decision.started >= previousEnd)
+      idleMs += decision.started - previousEnd
+      previousEnd = decision.started
+      runnerRevision = decision.revision
+      interruptions.push({
+        ...details,
+        journal,
+        revision: runnerRevision,
+        evidence: sha(decision.evidence),
+      })
+    }
+    const charged = slots.filter((a) => a.result !== 'unspent')
+    const sources = charged.map((a) => a.sourceHash).filter(Boolean)
     runs.push({
       target: row.target,
       repetition: +row.repetition,
       policy: row.policy,
       verified: solved,
-      fault: false,
+      fault: !!killed,
       matched,
-      attempts: slots.length,
+      attempts: charged.length,
+      ...(stage === 'study'
+        ? { reserved: slots.length, unspent: slots.length - charged.length }
+        : {}),
       duplicates: sources.length - new Set(sources).size,
       malformed: slots.filter((a) => a.result === 'malformed').length,
       rejected: slots.filter((a) => a.result === 'rejected').length,
-      tokens: sum(slots, (a) => a.tokens),
-      cached: sum(slots, (a) => a.cached),
-      output: sum(slots, (a) => a.output),
-      modelMs: sum(slots, (a) => a.modelEnded - a.modelStarted),
+      tokens: sum(charged, (a) => a.tokens),
+      cached: sum(charged, (a) => a.cached),
+      output: sum(charged, (a) => a.output),
+      modelMs: sum(charged, (a) => a.modelEnded - a.modelStarted),
       checkerMs: sum(slots, (a) => (a.checking ? a.ended - a.checking : 0)),
       wallMs: outcome.ended - start.started,
     })
   }
-  assert.ok(!checkpoint, 'Study already complete')
+  assert.ok(!checkpoint && !interrupted, 'Study already complete')
   const finish = next('end')
   assert.equal(cursor, events.length)
   assert.ok(finish.ended >= previousEnd)
@@ -270,6 +355,7 @@ function audit(stage, raw, fixture, checkpoint = false) {
         'verified',
         'matched',
         'attempts',
+        ...(stage === 'study' ? ['reserved', 'unspent', 'fault'] : []),
         'duplicates',
         'malformed',
         'rejected',
@@ -303,6 +389,7 @@ function audit(stage, raw, fixture, checkpoint = false) {
     spent,
     elapsedMs: finish.ended - header.started,
     ...(idleMs ? { idleMs } : {}),
+    ...(interruptions.length ? { interruptions } : {}),
     totals,
     runs,
     analysis: stage === 'study' ? estimate(runs) : undefined,
@@ -313,6 +400,11 @@ function audit(stage, raw, fixture, checkpoint = false) {
 if (import.meta.main) {
   const stage = process.argv[2]
   const { read, path } = inputsFor(stage)
+  if (process.argv[3] === '--interrupted') {
+    assert.equal(stage, 'study')
+    console.log(reviewInterrupted(read('study.jsonl')))
+    process.exit(0)
+  }
   if (process.argv[3] === '--checkpoint') {
     assert.equal(stage, 'study')
     console.log(reviewCheckpoint(read('study.jsonl')))

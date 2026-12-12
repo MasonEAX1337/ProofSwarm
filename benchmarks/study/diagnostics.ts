@@ -6,11 +6,12 @@ type Slot = {
   history: number[]
   log?: string
   sourceHash?: string
-  result: 'malformed' | 'accepted' | 'rejected'
+  result: 'malformed' | 'accepted' | 'rejected' | 'fault' | 'unspent'
   tokens: number
 }
 
 export function category({ result, log = '' }: Pick<Slot, 'log' | 'result'>) {
+  if (result === 'fault') return 'checkerFault'
   if (result === 'accepted') return 'accepted'
   if (result === 'malformed') {
     if (log.startsWith('Only plain Lean tactics')) return 'plainTacticFilter'
@@ -59,7 +60,8 @@ export function summarize(raw: string) {
     if (e.type !== 'slot') continue
     assert.ok(policy)
     const a: Slot = e.slot
-    assert.ok(['accepted', 'rejected', 'malformed'].includes(a.result))
+    if (a.result === 'unspent') continue
+    assert.ok(['accepted', 'rejected', 'malformed', 'fault'].includes(a.result))
     const reason = category(a)
     const prior = a.sourceHash ? (seen.get(a.sourceHash) ?? []) : []
     for (const g of [totals, byPolicy.get(policy)!]) {

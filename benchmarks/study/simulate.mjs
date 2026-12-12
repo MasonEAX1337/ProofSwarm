@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 
 import { inputsFor } from './controls.mjs'
 import { build, schedule, proposalInputs } from './protocol.mjs'
-import { review, reviewSimulation, reviewCheckpoint } from './report.mjs'
+import { checkerKill } from './interruption.ts'
+import { summarize } from './diagnostics.ts'
+import { review, reviewSimulation, reviewCheckpoint, reviewInterrupted } from './report.mjs'
 import { sha } from '../../verifier/official/pins.ts'
 import { studyRun } from '../../server/study.ts'
 
@@ -32,6 +34,10 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
     prev = sha(line)
   }
   const rows = schedule(stage)
+  const faultAt =
+    stage === 'study' && process.argv.includes('--oom')
+      ? rows.findIndex((r, i) => i >= 3 && +r.agents === 3)
+      : -1
   const allowance = { spent: 0, limit: 500000, calls: 0, maxCalls: rows.length * 6 }
   append({
     type: 'start',
@@ -70,9 +76,40 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
           note: '',
         }),
       }),
-      check: async () => ({ ok: false, log: 'fixture' }),
+      check: async () => {
+        if (i === faultAt && ++sample === 2) throw Error(checkerKill)
+        return { ok: false, log: 'fixture' }
+      },
     })
-    assert.ok(!outcome.fault)
+    if (i === faultAt) {
+      assert.equal(outcome.fault, checkerKill)
+      const prefix = lines.join('\n') + '\n'
+      assert.throws(() => reviewCheckpoint(prefix, true))
+      assert.throws(() => reviewSimulation(stage, prefix))
+      const state = reviewInterrupted(prefix, true)
+      assert.equal(state.completed, i + 1)
+      assert.deepEqual(state.allowance, allowance)
+      const evidence = ['create', 'attach', 'start', 'oom', 'die', 'destroy']
+        .map(
+          (e) =>
+            state.details.checking +
+            '000000 ' +
+            e +
+            ' proofswarm-00000000-aaaa-bbbb-cccc-123456789012 proofswarm-mathlib:4.33.1 ' +
+            (e === 'die' ? '1' : '<no value>'),
+        )
+        .join('\n')
+      append({
+        type: 'adjudication',
+        run: r.id,
+        decision: 'retain-checker-oom',
+        details: state.details,
+        journal: state.journal,
+        revision: 'a'.repeat(40),
+        evidence,
+        started: Date.now(),
+      })
+    } else assert.ok(!outcome.fault)
     if (stage === 'study' && (i === 2 || i === 8)) {
       append({ type: 'checkpoint', completed: i + 1, allowance, ended: Date.now() })
       const prefix = lines.join('\n') + '\n'
@@ -90,7 +127,22 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
   const result = reviewSimulation(stage, data)
   assert.equal(result.readyForReview, false)
   assert.throws(() => review(stage, data), /Synthetic journal/)
-  assert.equal(result.calls, rows.length * 6)
+  assert.equal(result.calls, rows.length * 6 - (faultAt >= 0 ? 4 : 0))
+  if (faultAt >= 0) {
+    const fault = result.runs[faultAt]
+    assert.deepEqual(
+      [fault.fault, fault.attempts, fault.reserved, fault.unspent, fault.tokens],
+      [true, 2, 3, 1, 42],
+    )
+    assert.equal(result.analysis.faults.length, 1)
+    assert.equal(result.analysis.withoutFaultyBlocks.blocks, 23)
+    assert.equal(result.matchedAnalysis.withoutFaultyBlocks.excluded, 1)
+    assert.equal(result.interruptions.length, 1)
+    const d = summarize(data).totals
+    assert.equal(d.reasons.checkerFault.calls, 1)
+    assert.equal(d.calls, result.calls)
+    assert.equal(d.tokens, result.spent)
+  }
   if (stage === 'revision')
     assert.deepEqual(result.invalidBodies, {
       missingOrInvalidJSON: 0,
@@ -106,6 +158,20 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
   assert.throws(() => reviewSimulation(stage, data.replace('"history":[]', '"history":[123]')))
   // Rebuild the hash chain after each change so semantic checks are exercised.
   for (const mutate of [
+    ...(faultAt >= 0
+      ? [
+          (e) =>
+            e.splice(
+              e.findIndex((x) => x.type === 'adjudication'),
+              1,
+            ),
+          (e) => (e.find((x) => x.type === 'adjudication').journal = sha('changed')),
+          (e) => (e.find((x) => x.type === 'adjudication').evidence = 'missing'),
+          (e) => (e.find((x) => x.slot?.result === 'unspent').slot.tokens = 1),
+          (e) => (e.find((x) => x.slot?.result === 'fault').slot.log = 'Worker timed out'),
+          (e) => (e.find((x) => x.type === 'outcome' && x.fault).fault = undefined),
+        ]
+      : []),
     ...(stage === 'study'
       ? [
           (e) => e.find((x) => x.type === 'checkpoint').completed--,
