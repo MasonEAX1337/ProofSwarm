@@ -2,14 +2,26 @@
 import assert from 'node:assert/strict'
 
 import { inputsFor } from './controls.mjs'
-import { build, schedule, stageSchema } from './execute.mjs'
+import { build, schedule, proposalInputs } from './execute.mjs'
 import { review, reviewSimulation } from './report.mjs'
 import { sha } from '../../verifier/official/pins.ts'
 import { studyRun } from '../../server/study.ts'
 
 const settings = { model: 'fixture', effort: 'medium' }
 for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot', 'study']) {
-  const { read, manifest, instructions, fingerprint } = inputsFor(stage)
+  const amended = process.argv.includes('--amended') && stage === 'study'
+  const { read, manifest, instructions, fingerprint, schema, writerHash } = proposalInputs(
+    stage,
+    amended,
+  )
+  if (amended) {
+    const original = inputsFor(stage)
+    for (const name of ['manifest.json', 'packets.json', 'schedule.csv', 'controls.jsonl'])
+      assert.equal(read(name), original.read(name))
+    assert.equal(writerHash, inputsFor('revision').manifest.writerSha256)
+    assert.notEqual(writerHash, original.manifest.writerSha256)
+    assert.ok(schema.properties.proof.pattern)
+  }
   const packets = JSON.parse(read('packets.json'))
   const inputs = fingerprint()
   let prev = null
@@ -25,11 +37,15 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
     type: 'start',
     stage,
     pins: manifest.pins,
-    writer: manifest.writerSha256,
+    writer: writerHash,
     fixture: true,
-    schema: sha(JSON.stringify(stageSchema(stage))),
+    schema: sha(JSON.stringify(schema)),
     started: Date.now(),
-    approval: { ...settings, tokenLimit: allowance.limit },
+    approval: {
+      ...settings,
+      tokenLimit: allowance.limit,
+      ...(amended ? { revisionReview: sha('fixture') } : {}),
+    },
     inputs,
   })
   for (const row of rows) {
@@ -85,6 +101,7 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
     (e) => e.find((x) => x.type === 'proposal').slot.tokens++,
     (e) => e.find((x) => x.type === 'outcome').reserved--,
     (e) => (e[0].schema = 'f'.repeat(64)),
+    (e) => (e[0].approval.revisionReview = amended ? undefined : sha('fixture')),
   ]) {
     const events = lines.map((line) => JSON.parse(line))
     mutate(events)
@@ -99,5 +116,11 @@ for (const stage of process.argv.includes('--revision') ? ['revision'] : ['pilot
       .join('\n')
     assert.throws(() => reviewSimulation(stage, changed))
   }
-  console.log('Validated synthetic', stage, 'records:', result.calls, 'slots')
+  console.log(
+    'Validated synthetic',
+    amended ? 'amended study' : stage,
+    'records:',
+    result.calls,
+    'slots',
+  )
 }

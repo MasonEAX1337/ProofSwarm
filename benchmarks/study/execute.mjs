@@ -46,6 +46,7 @@ const permission = z
     cli: z.string().regex(/^codex-cli \d+\.\d+\.\d+$/),
     tokenLimit: z.number().int().positive(),
     pilotReview: hash.optional(),
+    revisionReview: hash.optional(),
   })
   .strict()
 const command = (bin, ...args) => execFileSync(bin, args, { encoding: 'utf8' }).trim()
@@ -63,14 +64,39 @@ export const limits = Object.freeze({
   pids: 160,
 })
 export const checkerHash = () => sha(original('../../server/mathlib.ts'))
-export const stageSchema = (stage) => (stage === 'revision' ? revisionSchema : proofSchema)
+// An optional, pre-outcome amendment changes the writer and response schema
+// together for every comparison arm. It cannot change the assigned problems.
+export function proposalInputs(stage, amended = false) {
+  const base = inputsFor(stage)
+  if (!amended)
+    return {
+      ...base,
+      writerHash: base.manifest.writerSha256,
+      schema: stage === 'revision' ? revisionSchema : proofSchema,
+    }
+  assert.equal(stage, 'study', 'Only the comparison can adopt the follow-up writer')
+  const followUp = inputsFor('revision')
+  assert.equal(followUp.manifest.originalManifest, sha(base.design))
+  assert.equal(sha(followUp.instructions), followUp.manifest.writerSha256)
+  const fingerprint = () => ({
+    ...base.fingerprint(),
+    'revision/manifest.json': sha(followUp.read('manifest.json')),
+    'revision/writer.md': sha(followUp.read('writer.md')),
+  })
+  return {
+    ...base,
+    instructions: followUp.instructions,
+    writerHash: followUp.manifest.writerSha256,
+    schema: revisionSchema,
+    fingerprint,
+  }
+}
 
 export function approvedInputs(stage) {
   assert.ok(['pilot', 'revision', 'study'].includes(stage), 'Explicitly choose pilot or study')
-  const context = inputsFor(stage)
-  const { read, fingerprint } = context
-  const approval = permission.parse(JSON.parse(read(stage + '.approval.json')))
-  const inputs = fingerprint()
+  const approval = permission.parse(JSON.parse(inputsFor(stage).read(stage + '.approval.json')))
+  const context = proposalInputs(stage, !!approval.revisionReview)
+  const inputs = context.fingerprint()
   assert.equal(approval.manifest, inputs['manifest.json'])
   assert.equal(approval.stage, stage)
   if (stage !== 'pilot') {
@@ -81,13 +107,26 @@ export function approvedInputs(stage) {
     const recorded = JSON.parse(original('pilot.jsonl').split('\n')[0]).approval
     for (const field of ['model', 'cli', 'effort']) assert.equal(approval[field], recorded[field])
   }
+  if (approval.revisionReview) {
+    const report = original('revision/revision.report.json')
+    const journal = original('revision/revision.jsonl')
+    const summary = JSON.parse(report)
+    assert.equal(approval.revisionReview, sha(report))
+    assert.equal(summary.stage, 'revision')
+    assert.equal(summary.readyForReview, true)
+    assert.equal(summary.journal, sha(journal))
+    const header = JSON.parse(journal.split('\n')[0])
+    assert.equal(header.stage, 'revision')
+    assert.deepEqual(header.approval, approvedInputs('revision').approval)
+    assert.equal(header.writer, context.writerHash)
+    assert.equal(header.schema, sha(JSON.stringify(context.schema)))
+  }
   return { ...context, approval, inputs }
 }
 
 async function runStage(stage) {
-  const { read, path, manifest, instructions, fingerprint, approval, inputs } =
+  const { read, path, manifest, instructions, fingerprint, approval, inputs, schema, writerHash } =
     approvedInputs(stage)
-  const schema = stageSchema(stage)
   const rows = schedule(stage)
   assert.equal(rows.length, stage === 'study' ? 72 : 3)
   const packets = JSON.parse(read('packets.json'))
@@ -113,7 +152,8 @@ async function runStage(stage) {
     assertPinned()
     assert.equal(command('codex', '--version'), approval.cli)
     assert.equal(image(), docker)
-    assert.equal(sha(instructions ?? writer), manifest.writerSha256)
+    assert.equal(sha(instructions ?? writer), writerHash)
+    assert.deepEqual(JSON.parse(read(stage + '.approval.json')), approval)
     assert.deepEqual(fingerprint(), inputs)
   }
   guard()

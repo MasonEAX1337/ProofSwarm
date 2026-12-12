@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { inputsFor } from './controls.mjs'
-import { schedule, build, approvedInputs, checkerHash, stageSchema, limits } from './execute.mjs'
+import { schedule, build, approvedInputs, checkerHash, proposalInputs, limits } from './execute.mjs'
 import { sha } from '../../verifier/official/pins.ts'
 import { frozenPrompt, auditAccepted } from '../../server/study.ts'
 import { generatedSource, repairParent } from '../../server/proofs.ts'
@@ -18,8 +18,6 @@ export function reviewSimulation(stage, raw) {
 }
 
 function audit(stage, raw, fixture) {
-  const { read, manifest, instructions, fingerprint } = inputsFor(stage)
-  const packets = JSON.parse(read('packets.json'))
   let previous = null
   const events = raw
     .trimEnd()
@@ -39,8 +37,13 @@ function audit(stage, raw, fixture) {
   }
   const header = next('start')
   assert.equal(header.stage, stage)
+  const { read, manifest, instructions, fingerprint, schema, writerHash } = proposalInputs(
+    stage,
+    !!header.approval.revisionReview,
+  )
+  const packets = JSON.parse(read('packets.json'))
   assert.deepEqual(header.pins, manifest.pins)
-  assert.equal(header.writer, manifest.writerSha256)
+  assert.equal(header.writer, writerHash)
   assert.deepEqual(header.inputs, fingerprint())
   if (fixture) {
     assert.equal(header.fixture, true)
@@ -71,7 +74,7 @@ function audit(stage, raw, fixture) {
   }
   // Original pilot journals predate the separate schema field.
   if (stage !== 'pilot' || header.schema !== undefined)
-    assert.equal(header.schema, sha(JSON.stringify(stageSchema(stage))))
+    assert.equal(header.schema, sha(JSON.stringify(schema)))
   const rows = schedule(stage)
   let previousEnd = header.started
   assert.ok(Number.isSafeInteger(previousEnd))
@@ -245,6 +248,13 @@ function audit(stage, raw, fixture) {
     stage,
     journal: sha(raw),
     readyForReview: !fixture,
+    ...(header.approval.revisionReview
+      ? {
+          revisionReview: header.approval.revisionReview,
+          writer: header.writer,
+          schema: header.schema,
+        }
+      : {}),
     invalidBodies: stage === 'revision' ? invalidBodies : undefined,
     calls,
     spent,
