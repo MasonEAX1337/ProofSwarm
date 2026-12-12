@@ -1,3 +1,6 @@
+import { reference } from './evidence.ts'
+import { mathlibReady } from './mathlib.ts'
+import { browse, official, refreshSnapshot } from './official.ts'
 import { verifierReady } from './container.ts'
 import { usesCodex, generates, engines } from '../shared.ts'
 import express from 'express'
@@ -5,11 +8,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { createRun, drive, recover } from './runner.ts'
+import { createRun, drive, recover, resolveTarget } from './runner.ts'
 import { model, version, signedIn, authIssue, resetAuthIssue } from './adapters.ts'
 import { problems } from './problems.ts'
 import { catalog } from './catalog.ts'
-import type { Run } from '../shared.ts'
+import type { Run, Config } from '../shared.ts'
 
 mkdirSync('.data', { recursive: true })
 const db = new DatabaseSync('.data/research.sqlite')
@@ -32,7 +35,12 @@ const runs: Run[] = db
   .sort((a, b) => b.created - a.created)
 const traces = JSON.parse(readFileSync('benchmarks/local.json', 'utf8')).runs
 const repairTraces = JSON.parse(readFileSync('benchmarks/repair.json', 'utf8')).runs
-let [lean, codex, docker] = await Promise.all([version(), signedIn(), verifierReady()])
+let [lean, codex, docker, mathlib] = await Promise.all([
+  version(),
+  signedIn(),
+  verifierReady(),
+  mathlibReady(),
+])
 let busy = false
 async function runAll(selected: Run[]) {
   busy = true
@@ -74,14 +82,43 @@ app.use('/api', (req, res, next) => {
   next()
 })
 app.get('/api/state', (_req, res) =>
-  res.json({ runs, lean, codex, model, problems, busy, docker, authIssue }),
+  res.json({
+    runs,
+    lean,
+    codex,
+    model,
+    problems: [...problems, ...official],
+    busy,
+    docker,
+    mathlib,
+    authIssue,
+  }),
 )
 app.get('/api/benchmark', (_req, res) => res.json(traces))
 app.get('/api/benchmark/repair', (_req, res) => res.json(repairTraces))
 app.post('/api/check', async (_req, res) => {
-  ;[lean, codex, docker] = await Promise.all([version(), signedIn(), verifierReady()])
+  ;[lean, codex, docker, mathlib] = await Promise.all([
+    version(),
+    signedIn(),
+    verifierReady(),
+    mathlibReady(),
+  ])
   resetAuthIssue()
-  res.json({ lean, codex, docker })
+  refreshSnapshot()
+  res.json({ lean, codex, docker, mathlib })
+})
+app.get('/api/mathlib/reference/:id', (req, res) => {
+  const t = official.find((p) => p.id === req.params.id)
+  if (!t) return res.status(404).json({ error: 'Reference unavailable.' })
+  res.json(reference(t))
+})
+app.get('/api/mathlib', (req, res) => {
+  const page = Number(req.query.page || 0)
+  if (!Number.isSafeInteger(page) || page < 0 || page > 1000)
+    return res.status(400).json({ error: 'Invalid page.' })
+  res.json(
+    browse(String(req.query.q || '').slice(0, 200), String(req.query.kind || 'Reference'), page),
+  )
 })
 app.get('/api/catalog', async (req, res) => {
   try {
@@ -90,8 +127,14 @@ app.get('/api/catalog', async (req, res) => {
     res.status(502).json({ error: 'Left to Solve is unavailable. Retry in a moment.' })
   }
 })
-function unavailable(engine: Run['engine']) {
+function unavailable(c: Config) {
+  const engine = c.engine
+  const target = resolveTarget(c)
+  if (!target) return 'Unsupported engine or problem.'
+  if (target.official && !mathlib)
+    return 'Mathlib worker unavailable. Run npm run mathlib:setup and npm run mathlib:build, then refresh Settings.'
   if (usesCodex(engine) && (!codex || authIssue)) return authIssue || 'ChatGPT login required.'
+  if (target.official) return
   if (generates(engine))
     return !docker
       ? 'Docker verifier missing. Run npm run verifier:build, then refresh Settings.'
@@ -101,10 +144,14 @@ function unavailable(engine: Run['engine']) {
 app.post('/api/runs', (req, res) => {
   if (busy) return res.status(409).json({ error: 'Another run is active.' })
   const parsed = config.safeParse(req.body)
-  if (!parsed.success || !problems.some((p) => p.id === parsed.data.problem))
+  if (
+    !parsed.success ||
+    !resolveTarget(parsed.data) ||
+    (parsed.data.paired && parsed.data.engine === 'reference')
+  )
     return res.status(400).json({ error: 'Invalid run configuration.' })
   const { paired, ...c } = parsed.data
-  const reason = unavailable(c.engine)
+  const reason = unavailable(c)
   if (reason) return res.status(409).json({ error: reason })
   const cohort = randomUUID()
   const selected = paired
@@ -127,7 +174,7 @@ app.post('/api/runs/:id/:action', (req, res) => {
   if (!r) return res.sendStatus(404)
   const action = req.params.action
   if (action === 'resume' && !busy && r.status === 'Paused' && r.budget > r.attempts.length) {
-    const reason = unavailable(r.engine)
+    const reason = unavailable(r)
     if (reason) return res.status(409).json({ error: reason })
     void runAll([r])
   } else if (action === 'pause' && r.status === 'Running') {

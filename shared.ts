@@ -21,6 +21,7 @@ export type Problem = {
   source?: string
   scope?: string
   official?: {
+    reference?: boolean
     module: string
     target: string
     path: string
@@ -44,10 +45,21 @@ export type CatalogItem = {
   upstreamCommit?: string
 }
 export const engines = {
+  reference: 'Replay reference proof · Mathlib',
   local: 'Local tactics · Lean 4',
   repair: 'Local proof repair · Docker',
   proof: 'Codex proof generation · Docker',
   codex: 'Codex tactic selection',
+}
+export const finiteStep = 'OeisA119591.conjecture.R1.H1'
+export function availableEngines(target: Problem) {
+  const { reference, ...local } = engines
+  if (!target.official) return local
+  return {
+    ...(target.official.reference ? { reference } : {}),
+    ...(target.id === finiteStep ? { repair: 'Witness search · Mathlib' } : {}),
+    proof: engines.proof,
+  }
 }
 export const usesCodex = (engine: string) => engine === 'proof' || engine === 'codex'
 export const generates = (engine: string) => engine === 'proof' || engine === 'repair'
@@ -70,7 +82,8 @@ export type Attempt = {
   code?: string
   log?: string
   revisionOf?: number
-  verifier?: 'docker' | 'host'
+  verifier?: 'docker' | 'host' | 'mathlib'
+  receipt?: unknown
   checking?: number
   tokens?: number
   cached?: number
@@ -93,6 +106,7 @@ export type Run = Config & {
 export type State = {
   busy: boolean
   docker: boolean
+  mathlib: boolean
   authIssue?: string
   runs: Run[]
   problems: Problem[]
@@ -129,6 +143,8 @@ export function summary(runs: Run[]) {
 }
 
 export function strategy(r: Run, i: number) {
+  if (r.engine === 'reference') return 'Reference replay'
+  if (r.problem === finiteStep && r.engine === 'repair') return 'Witness search ' + (i + 1)
   if (r.engine === 'repair') return 'Repair worker ' + (i + 1)
   if (r.engine === 'proof' && r.policy === 'single') return 'Proof writer'
   return r.problem === 'A119591.H1' ? 'Witness search ' + (i + 1) : branches[i]

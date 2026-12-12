@@ -1,6 +1,6 @@
 import { certificate, replay, witnessMenu } from './witness.ts'
 import { z } from 'zod'
-import { strategy, type Attempt, type Run } from '../shared.ts'
+import { finiteStep, strategy, type Attempt, type Run } from '../shared.ts'
 import { visible } from './search.ts'
 
 export class InvalidProof extends Error {}
@@ -49,11 +49,17 @@ export function proofPacket(r: Run, a: Attempt) {
   const history = visible(r, a.branch)
   return {
     attempt: a.index,
-    lean: '4.19.0',
-    imports: ['Std'],
+    lean: r.target.official ? '4.33.1' : '4.19.0',
+    imports: [r.target.official?.module ?? 'Std'],
+    statement: r.target.official ? r.target.goal : undefined,
+    context: r.target.official ? r.target.scope : undefined,
     strategy: strategy(r, a.branch),
     definitions: r.target.definitions,
-    theorem: a.stage === 'lemma' ? 'helper ' + r.target.lemma : 'candidate ' + r.target.goal,
+    theorem: r.target.official
+      ? 'OMA.solution : ' + r.target.official.target
+      : a.stage === 'lemma'
+        ? 'helper ' + r.target.lemma
+        : 'candidate ' + r.target.goal,
     helper: a.sharedFrom != null ? r.target.lemma : undefined,
     previous: prior && { attempt: prior.index, proof: prior.tactic, diagnostic: prior.log },
     otherAttempts: history
@@ -73,6 +79,17 @@ export function generatedSource(r: Run, a: Attempt) {
       .map((line) => '  ' + line)
       .join('\n')
   const packet = proofPacket(r, a)
+  if (r.target.official) {
+    return (
+      'import ' +
+      r.target.official.module +
+      '\n\nset_option maxHeartbeats 4000000 in\ntheorem ' +
+      packet.theorem +
+      ' := by\n' +
+      indent(a.tactic!) +
+      '\n'
+    )
+  }
   const helper =
     a.sharedFrom == null
       ? undefined
@@ -101,15 +118,14 @@ export function repair(r: Run, a: Attempt, reserved: Set<string>) {
   const used = visible(r, a.branch)
     .filter((m) => m.stage === a.stage)
     .map((m) => m.tactic)
-  if (r.problem === replay.id) {
-    const k = witnessMenu.find(
-      (choice) =>
-        !reserved.has(a.stage + choice) &&
-        !used.includes(certificate(choice).replaceAll('\n  ', '\n')),
-    )
-    if (!k) throw new InvalidProof('No remaining certificate candidates.')
-    if (r.policy === 'adaptive') reserved.add(a.stage + k)
-    return { tactic: certificate(k).replaceAll('\n  ', '\n'), notes: k }
+  if (r.problem === replay.id || r.problem === finiteStep) {
+    for (const choice of witnessMenu) {
+      const tactic = certificate(choice, !!r.target.official).replaceAll('\n  ', '\n')
+      if (used.includes(tactic) || reserved.has(tactic)) continue
+      if (r.policy === 'adaptive') reserved.add(tactic)
+      return { tactic, notes: choice }
+    }
+    throw new InvalidProof('No remaining certificate candidates.')
   }
   const suggestion = prior?.log?.match(/^Try this: (simp only \[[^\n]+\])$/m)?.[1]
   const prefix =

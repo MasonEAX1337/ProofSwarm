@@ -1332,3 +1332,22 @@ details p {
   height: 15px;
   vertical-align: text-bottom;
 }
+.ciResult {
+  border: 1px solid #2e5742;
+  border-radius: 10px;
+  background: #101f1b;
+  padding: 15px;
+}
+.ciResult > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: #81ecae;
+}
+.ciResult a {
+  font-size: 13px;
+}
+.ciResult > p {
+  margin: 7px 0 12px;
+}

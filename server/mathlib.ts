@@ -28,7 +28,8 @@ export function inspectOfficial(t: Problem, code: string, status: number, value:
   const log = verdict.reason + '\n' + verdict.log
   if (verdict.file !== 'proofs/' + t.id + '.lean' || verdict.problem !== t.id || !t.official)
     throw Error('Wrong problem in checker verdict.')
-  if (status === 1 && verdict.verdict === 'rejected') return { ok: false, log, receipt: undefined }
+  if (status === 1 && verdict.verdict === 'rejected' && !/killed|timeout:/i.test(verdict.reason))
+    return { ok: false, log, receipt: undefined }
   if (
     status !== 0 ||
     verdict.verdict !== 'accepted' ||

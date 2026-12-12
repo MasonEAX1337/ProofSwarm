@@ -14,7 +14,7 @@ export const replay: Problem = {
 
 export const witnessMenu = [1, 2, 3, 4].map((k) => 'Search exponents 1 through ' + k)
 // JS proposes a short certificate. Lean checks every divisor, range split and bound.
-export function certificate(choice: string) {
+export function certificate(choice: string, mathlib = false) {
   const limit = witnessMenu.indexOf(choice) + 1
   if (!limit) throw Error('Invalid witness search action')
   const proof = ['intro n lo hi']
@@ -27,7 +27,11 @@ export function certificate(choice: string) {
       proof.push(
         'by_cases h : n = ' + n,
         '· subst n',
-        '  exact ⟨' + k + ', by decide, trial ' + d + ' (by decide) (by decide) (by decide)⟩',
+        '  exact ⟨' +
+          k +
+          ', by decide, ' +
+          (mathlib ? 'by norm_num' : 'trial ' + d + ' (by decide) (by decide) (by decide)') +
+          '⟩',
       )
       break
     }

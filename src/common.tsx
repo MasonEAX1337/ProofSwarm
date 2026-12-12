@@ -128,7 +128,26 @@ export function Statement({ p }: { p: Problem }) {
           </a>
         </p>
       )}
-      <pre>theorem candidate {p.goal}</pre>
+      {p.official ? (
+        <>
+          <pre>{p.goal}</pre>
+          <details>
+            <summary>Pinned statement · Lean 4.33.1</summary>
+            <pre>
+              {'import ' + p.official.module + '\n\ntheorem OMA.solution : ' + p.official.target}
+            </pre>
+            <p>
+              Formal Conjectures · {p.official.formalConjectures.slice(0, 10)}
+              <br />
+              Mathlib · {p.official.mathlib.slice(0, 10)}
+              <br />
+              Left to Solve · {p.official.checker.slice(0, 10)}
+            </p>
+          </details>
+        </>
+      ) : (
+        <pre>theorem candidate {p.goal}</pre>
+      )}
       {p.definitions && (
         <details>
           <summary>Definitions</summary>

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { House, FileText, FlaskConical, Layers, Settings, Plus, RefreshCw, X } from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
-import type { State, Run, Attempt } from '../shared.ts'
+import type { State, Run, Attempt, Problem } from '../shared.ts'
 import { api, Select, Modal } from './common.tsx'
 import { demoRuns, demoGraph } from './demo.ts'
 import { Overview } from './Overview.tsx'
@@ -71,8 +71,10 @@ function App() {
     localStorage.setItem('session', v)
     focus('')
   }
-  function create(problem = '') {
-    show('new:' + problem)
+  const [extra, choose] = useState<Problem>()
+  function create(problem: string | Problem = '') {
+    choose(typeof problem === 'string' ? undefined : problem)
+    show('new:' + (typeof problem === 'string' ? problem : problem.id))
   }
   async function action(r: Run, act: string) {
     try {
@@ -182,6 +184,12 @@ function App() {
             Local proofs use Lean 4.19.0 and the standard library. The verifier checks the theorem’s
             axiom list.
           </p>
+          <h3>Mathlib 4.33.1 · {state.mathlib ? 'Ready' : 'Setup required'}</h3>
+          <p>
+            Official targets use Left to Solve’s pinned checker. Run{' '}
+            <code>npm run mathlib:setup</code> and <code>npm run mathlib:build</code>, then refresh.
+            The two reference proofs can be inspected offline.
+          </p>
           <h3>Docker verifier · {state.docker ? 'Ready' : 'Unavailable'}</h3>
           <p>
             Generated proofs require a read-only container with networking disabled. Build the image
@@ -227,7 +235,11 @@ function App() {
       )}
       {dialog.startsWith('new:') && (
         <NewRun
-          state={state}
+          state={
+            extra && !state.problems.some((p) => p.id === extra.id)
+              ? { ...state, problems: [...state.problems, extra] }
+              : state
+          }
           initial={dialog.slice(4)}
           close={() => show('')}
           launch={async (data) => {

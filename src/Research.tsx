@@ -1,3 +1,4 @@
+import { MathlibBrowser } from './Mathlib.tsx'
 import { useState, useEffect } from 'react'
 import { Search, ArrowUpRight, ArrowRight, ChevronRight, Plus } from 'lucide-react'
 import {
@@ -7,6 +8,7 @@ import {
   type CatalogItem,
   type Attempt,
   engines,
+  availableEngines,
   generates,
   usesCodex,
   policies,
@@ -21,7 +23,7 @@ export function Problems({
   create,
 }: {
   problems: Problem[]
-  create: (id: string) => void
+  create: (id: string | Problem) => void
 }) {
   const [source, setSource] = useState('suite'),
     [q, search] = useState(''),
@@ -31,6 +33,8 @@ export function Problems({
   const [target, view] = useState<Problem | CatalogItem>(),
     [reload, retry] = useState(0)
   const remote = source === 'lts'
+  const [kind, filter] = useState('All')
+  const mathlib = source === 'mathlib'
   useEffect(() => {
     if (!remote) return
     let current = true
@@ -57,8 +61,10 @@ export function Problems({
   }, [q, remote, reload])
   const list = remote
     ? items
-    : problems.filter((p) =>
-        [p.id, p.source, p.name, p.field].join(' ').toLowerCase().includes(q.toLowerCase()),
+    : problems.filter(
+        (p) =>
+          !p.official &&
+          [p.id, p.source, p.name, p.field].join(' ').toLowerCase().includes(q.toLowerCase()),
       )
   async function detail(p: Problem | CatalogItem) {
     if ('goal' in p) {
@@ -80,7 +86,11 @@ export function Problems({
         <Select
           label="Problem source"
           value={source}
-          options={{ suite: 'Local Lean suite', lts: 'Left to Solve' }}
+          options={{
+            suite: 'Local Lean suite',
+            mathlib: 'Mathlib · Left to Solve',
+            lts: 'Left to Solve',
+          }}
           onChange={(v) => {
             setSource(v)
             search('')
@@ -88,6 +98,20 @@ export function Problems({
             loading(false)
           }}
         />
+        {mathlib && (
+          <Select
+            label="Target type"
+            value={kind}
+            options={{
+              All: 'All targets',
+              Reference: 'Reference proofs',
+              Open: 'Open',
+              Known: 'Known',
+              Warmup: 'Warmups',
+            }}
+            onChange={filter}
+          />
+        )}
         <label className="search">
           <Search />
           <input
@@ -98,100 +122,117 @@ export function Problems({
           />
         </label>
       </div>
-      {remote && (
-        <p className="soft">
-          Live catalogue · Browse open problems and export research packets. Only reviewed local
-          targets run here.
-        </p>
-      )}
-      <section className="panel list">
-        {busy ? (
-          <p>Loading catalogue…</p>
-        ) : error ? (
-          <p>
-            {error}{' '}
-            <button className="link" onClick={() => retry(reload + 1)}>
-              Retry
-            </button>
-          </p>
-        ) : list.length ? (
-          list.map((p) => (
-            <button key={p.id} onClick={() => detail(p)}>
-              <div>
-                <b>{'goal' in p ? p.name : p.title}</b>
-                <span>
-                  {p.id} · {'goal' in p ? p.field : p.fields.join(', ')}
-                  {'scope' in p && p.scope ? ' · Left to Solve subproblem' : ''}
-                </span>
-              </div>
-              <ChevronRight className="end" />
-            </button>
-          ))
-        ) : (
-          <p>No problems found.</p>
-        )}
-      </section>
-      {target && (
-        <Modal
-          title={'goal' in target ? 'Local theorem' : 'Left to Solve'}
-          close={() => view(undefined)}
-        >
-          {'goal' in target ? (
-            <>
-              <Statement p={target} />
-              <button
-                className="primary"
-                onClick={() => {
-                  view(undefined)
-                  create(target.id)
-                }}
-              >
-                <Plus />
-                New run
-              </button>
-            </>
-          ) : (
-            <>
-              <h3>{target.title}</h3>
-              <p>{target.statement?.replaceAll('**', '') || target.id}</p>
-              {target.lean ? (
-                <pre>{target.lean}</pre>
-              ) : (
-                <p>There is no Lean declaration in this record.</p>
-              )}
-              <p className="soft">
-                {target.source} · Read-only. Export includes the source link and any pinned
-                declaration available.
-              </p>
-              {problems
-                .filter((p) => p.source === target.id)
-                .map((p) => (
-                  <button key={p.id} className="outline" onClick={() => view(p)}>
-                    Local target · {p.name}
-                    <ArrowRight />
-                  </button>
-                ))}
-              <div className="actions">
-                <a
-                  className="outline"
-                  href={'https://lefttosolve.com/p/' + encodeURIComponent(target.id)}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  View original <ArrowUpRight />
-                </a>
-                <Export
-                  label="Research packet"
-                  name={target.id + '.json'}
-                  data={{
-                    ...target,
-                    url: 'https://lefttosolve.com/p/' + encodeURIComponent(target.id),
-                  }}
-                />
-              </div>
-            </>
+      {mathlib ? (
+        <MathlibBrowser key={JSON.stringify([q, kind])} query={q} kind={kind} create={create} />
+      ) : (
+        <>
+          {remote && (
+            <p className="soft">
+              Live catalogue · Browse open problems and export research packets. Select Mathlib to
+              run pinned targets.
+            </p>
           )}
-        </Modal>
+          <section className="panel list">
+            {busy ? (
+              <p>Loading catalogue…</p>
+            ) : error ? (
+              <p>
+                {error}{' '}
+                <button className="link" onClick={() => retry(reload + 1)}>
+                  Retry
+                </button>
+              </p>
+            ) : list.length ? (
+              list.map((p) => (
+                <button key={p.id} onClick={() => detail(p)}>
+                  <div>
+                    <b>{'goal' in p ? p.name : p.title}</b>
+                    <span>
+                      {p.id} · {'goal' in p ? p.field : p.fields.join(', ')}
+                      {'scope' in p && p.scope ? ' · Left to Solve subproblem' : ''}
+                    </span>
+                  </div>
+                  <ChevronRight className="end" />
+                </button>
+              ))
+            ) : (
+              <p>No problems found.</p>
+            )}
+          </section>
+          {target && (
+            <Modal
+              title={'goal' in target ? 'Local theorem' : 'Left to Solve'}
+              close={() => view(undefined)}
+            >
+              {'goal' in target ? (
+                <>
+                  <Statement p={target} />
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      view(undefined)
+                      create(target.id)
+                    }}
+                  >
+                    <Plus />
+                    New run
+                  </button>
+                </>
+              ) : (
+                <>
+                  <h3>{target.title}</h3>
+                  <p>{target.statement?.replaceAll('**', '') || target.id}</p>
+                  {target.lean ? (
+                    <pre>{target.lean}</pre>
+                  ) : (
+                    <p>There is no Lean declaration in this record.</p>
+                  )}
+                  <p className="soft">
+                    {target.source} · Read-only. Export includes the source link and any pinned
+                    declaration available.
+                  </p>
+                  {problems
+                    .filter((p) => !p.official && p.source === target.id)
+                    .map((p) => (
+                      <button key={p.id} className="outline" onClick={() => view(p)}>
+                        Local target · {p.name}
+                        <ArrowRight />
+                      </button>
+                    ))}
+                  <button
+                    className="outline"
+                    onClick={() => {
+                      view(undefined)
+                      setSource('mathlib')
+                      filter('All')
+                      search(target.id)
+                    }}
+                  >
+                    Find pinned targets <ArrowRight />
+                  </button>
+                  <div className="actions">
+                    <a
+                      className="outline"
+                      href={'https://lefttosolve.com/p/' + encodeURIComponent(target.id)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      View original <ArrowUpRight />
+                    </a>
+                    <Export
+                      label="Research packet"
+                      name={target.id + '.json'}
+                      data={{
+                        ...target,
+                        url: 'https://lefttosolve.com/p/' + encodeURIComponent(target.id),
+                      }}
+                    />
+                  </div>
+                </>
+              )}
+            </Modal>
+          )}
+        </>
       )}
     </>
   )
@@ -293,19 +334,39 @@ type NewProps = {
   close: () => void
 }
 export function NewRun({ state, initial, launch, close }: NewProps) {
-  const [policy, setPolicy] = useState('adaptive'),
+  const starting = state.problems.find((p) => p.id === initial)
+  const [policy, setPolicy] = useState(starting?.official ? 'single' : 'adaptive'),
     [problem, setProblem] = useState(initial || (state.docker ? 'PS105' : state.problems[0].id)),
-    [engine, setEngine] = useState(state.docker && !initial ? 'repair' : 'local')
+    [engine, setEngine] = useState(
+      starting?.official
+        ? starting.official.reference
+          ? 'reference'
+          : 'proof'
+        : state.docker && !initial
+          ? 'repair'
+          : 'local',
+    )
   const [agents, count] = useState(3),
-    [budget, change] = useState(9),
+    [budget, change] = useState(starting?.official ? (starting.official.reference ? 1 : 2) : 9),
     [minutes, limit] = useState(10),
     [sending, send] = useState(false),
     [error, err] = useState('')
   const target = state.problems.find((p) => p.id === problem)!
   const generated = generates(engine)
+  const replay = engine === 'reference'
+  const official = target.official
+  function chooseEngine(v: string) {
+    if (v === 'reference' || usesCodex(v)) {
+      setPolicy('single')
+      change(v === 'reference' ? 1 : 2)
+    } else if (v === 'repair' && official) {
+      change(4)
+    }
+    setEngine(v)
+  }
   const blocked =
     sending ||
-    (generated ? !state.docker : !state.lean) ||
+    (official ? !state.mathlib : generated ? !state.docker : !state.lean) ||
     state.busy ||
     (usesCodex(engine) && (!state.codex || !!state.authIssue))
   return (
@@ -336,25 +397,29 @@ export function NewRun({ state, initial, launch, close }: NewProps) {
             label="Research target"
             value={problem}
             options={Object.fromEntries(state.problems.map((p) => [p.id, p.id + ' · ' + p.name]))}
-            onChange={setProblem}
+            onChange={(v) => {
+              const next = state.problems.find((p) => p.id === v)!
+              if (next.official) chooseEngine(next.official.reference ? 'reference' : 'proof')
+              else if (official) {
+                chooseEngine(state.docker ? 'repair' : 'local')
+                change(9)
+              }
+              setProblem(v)
+            }}
           />
         </label>
         {target.scope && (
-          <div className="soft">{target.scope} This does not settle the source problem.</div>
+          <div className="soft">
+            {official ? target.goal : target.scope + ' This does not settle the source problem.'}
+          </div>
         )}
         <label>
           Engine
           <Select
             label="Engine"
             value={engine}
-            options={engines}
-            onChange={(v) => {
-              if (usesCodex(v) && !usesCodex(engine)) {
-                setPolicy('single')
-                change(2)
-              }
-              setEngine(v)
-            }}
+            options={availableEngines(target)}
+            onChange={chooseEngine}
           />
         </label>
         <label>
@@ -362,7 +427,11 @@ export function NewRun({ state, initial, launch, close }: NewProps) {
           <Select
             label="Search policy"
             value={policy}
-            options={{ ...policies, paired: 'Compare independent vs. adaptive' }}
+            options={
+              replay
+                ? { single: 'Single agent' }
+                : { ...policies, paired: 'Compare independent vs. adaptive' }
+            }
             onChange={setPolicy}
           />
         </label>
@@ -395,6 +464,7 @@ export function NewRun({ state, initial, launch, close }: NewProps) {
             <input
               type="number"
               min="1"
+              disabled={replay}
               max="30"
               required
               value={budget || ''}
@@ -413,14 +483,33 @@ export function NewRun({ state, initial, launch, close }: NewProps) {
             />
           </label>
         </div>
-        {generated && (
-          <div className={state.docker ? 'soft' : 'notice'}>
-            {!state.docker
-              ? 'Run npm run verifier:build and refresh Settings to enable Docker checks.'
-              : engine === 'proof'
-                ? 'Codex writes Lean tactics and receives compiler diagnostics after failed checks.'
-                : 'Lean suggests rewrites. The local worker revises failed proofs and rechecks them in Docker.'}
+        {official ? (
+          <div className={state.mathlib ? 'soft' : 'notice'}>
+            {state.mathlib ? (
+              replay ? (
+                'Recheck the reference proof once with the official checker.'
+              ) : engine === 'repair' ? (
+                'Search bounded exponents and let Mathlib check each prime witness.'
+              ) : (
+                'Codex writes a tactic proof for the pinned declaration. Each attempt runs in a separate Mathlib container.'
+              )
+            ) : (
+              <>
+                Set up Mathlib on this runner with <code>npm run mathlib:setup</code> and{' '}
+                <code>npm run mathlib:build</code>, then refresh Settings.
+              </>
+            )}
           </div>
+        ) : (
+          generated && (
+            <div className={state.docker ? 'soft' : 'notice'}>
+              {!state.docker
+                ? 'Run npm run verifier:build and refresh Settings to enable Docker checks.'
+                : engine === 'proof'
+                  ? 'Codex writes Lean tactics and receives compiler diagnostics after failed checks.'
+                  : 'Lean suggests rewrites. The local worker revises failed proofs and rechecks them in Docker.'}
+            </div>
+          )
         )}
         {usesCodex(engine) ? (
           <div className="notice">
@@ -436,7 +525,7 @@ export function NewRun({ state, initial, launch, close }: NewProps) {
           <div className="soft">Deterministic search. No model usage.</div>
         )}
         {state.busy && <p>Another run is active. Wait for it to finish or pause it.</p>}
-        {!generated && !state.lean && <p>Lean 4.19.0 is required. Check Settings.</p>}
+        {!official && !generated && !state.lean && <p>Lean 4.19.0 is required. Check Settings.</p>}
         {error && <p role="alert">{error}</p>}
         <div className="actions end">
           <button type="button" onClick={close}>
@@ -490,7 +579,11 @@ export function Detail({
         <>
           <div className="actions">
             <Status status={r.status} />
-            {policies[r.policy]} · {engines[r.engine]} · {r.model} · {elapsed(r)}
+            {policies[r.policy]} ·{' '}
+            {r.target.official && r.engine === 'repair'
+              ? 'Witness search · Mathlib'
+              : engines[r.engine]}{' '}
+            · {r.model} · {elapsed(r)}
           </div>
           <Statement p={r.target} />
           <div className="soft">
@@ -534,7 +627,11 @@ export function Detail({
                 {m.revisionOf != null && <p>Revision of attempt #{m.revisionOf}</p>}
                 {m.verifier && (
                   <p>
-                    {m.verifier === 'docker' ? 'Docker · isolated Lean 4.19' : 'Local Lean 4.19'}
+                    {m.verifier === 'mathlib'
+                      ? 'Docker · Left to Solve · Lean 4.33.1'
+                      : m.verifier === 'docker'
+                        ? 'Docker · isolated Lean 4.19'
+                        : 'Local Lean 4.19'}
                     {m.ended && m.checking
                       ? ' · ' + ((m.ended - m.checking) / 1000).toFixed(2) + 's verification'
                       : ''}

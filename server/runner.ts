@@ -1,25 +1,47 @@
+import { byId, replayCode } from './official.ts'
+import { checkMathlib } from './mathlib.ts'
 import { isolated } from './container.ts'
 import { generatedSource, repairParent, InvalidProof, repair } from './proofs.ts'
 import { replay, witnessMenu } from './witness.ts'
 import { randomUUID } from 'node:crypto'
-import { duration, generates, usesCodex, type Config, type Run, type Attempt } from '../shared.ts'
+import {
+  availableEngines,
+  finiteStep,
+  duration,
+  generates,
+  usesCodex,
+  type Config,
+  type Run,
+  type Attempt,
+} from '../shared.ts'
 import { problems } from './problems.ts'
 import { allocate, localAction, plan, source } from './search.ts'
 import { verify, codex, model } from './adapters.ts'
 
+export function resolveTarget(c: Config) {
+  const target = problems.find((p) => p.id === c.problem) ?? byId(c.problem)
+  if (!target || !Object.hasOwn(availableEngines(target), c.engine)) return
+  if (c.engine === 'reference' && (c.policy !== 'single' || c.budget !== 1)) return
+  return target
+}
 export function createRun(c: Config, cohort?: string): Run {
-  const target = problems.find((p) => p.id === c.problem)
-  if (!target) throw Error('Unknown problem')
+  const target = resolveTarget(c)
+  if (!target) throw Error('Unsupported engine or problem')
   return {
     ...c,
     target,
     agents: c.policy === 'single' ? 1 : c.agents,
     id: randomUUID(),
-    model: usesCodex(c.engine)
-      ? model
-      : c.engine === 'repair'
-        ? 'Lean feedback v1'
-        : 'Tactic portfolio v1',
+    model:
+      c.engine === 'reference'
+        ? 'Reviewed proof'
+        : c.problem === finiteStep && c.engine === 'repair'
+          ? 'Bounded witnesses'
+          : usesCodex(c.engine)
+            ? model
+            : c.engine === 'repair'
+              ? 'Lean feedback v1'
+              : 'Tactic portfolio v1',
     status: 'Running',
     created: Date.now(),
     elapsed: 0,
@@ -52,6 +74,12 @@ export function recover(r: Run, checkpoint: number) {
 type Save = (r: Run) => void
 export async function drive(r: Run, save: Save, worker = verify, propose = codex) {
   const writing = generates(r.engine)
+  const target = resolveTarget(r)
+  if (!target || JSON.stringify(target.official) !== JSON.stringify(r.target.official)) {
+    finish(r, 'Paused', 'Target or checker version changed. Start a new run.')
+    save(r)
+    return
+  }
   r.since = Date.now()
   const remaining = () => r.minutes * 60000 - duration(r)
   save(r)
@@ -60,7 +88,9 @@ export async function drive(r: Run, save: Save, worker = verify, propose = codex
       finish(r, 'Exhausted', 'Run limit reached')
       break
     }
-    const finite = r.problem === replay.id && r.engine === 'local'
+    const finite =
+      (r.problem === replay.id && r.engine === 'local') ||
+      (r.problem === finiteStep && r.engine === 'repair')
     const space = finite
       ? witnessMenu.length * (r.policy === 'independent' ? r.agents : 1)
       : Infinity
@@ -97,16 +127,24 @@ export async function drive(r: Run, save: Save, worker = verify, propose = codex
           if (usesCodex(r.engine))
             Object.assign(a, await propose(snapshot, a, Math.max(1, Math.min(180000, remaining()))))
           if (remaining() <= 0) throw Error('Run limit reached')
-          a.code = writing ? generatedSource(snapshot, a) : source(snapshot, a, a.tactic!)
-          a.verifier = writing ? 'docker' : 'host'
+          a.code =
+            r.engine === 'reference'
+              ? replayCode(r.problem)
+              : writing
+                ? generatedSource(snapshot, a)
+                : source(snapshot, a, a.tactic!)
+          a.verifier = r.target.official ? 'mathlib' : writing ? 'docker' : 'host'
           a.checking = Date.now()
           save(r)
           const check = writing ? isolated : worker
-          const result = await check(
-            a.code,
-            a.stage === 'lemma' ? 'helper' : 'candidate',
-            Math.max(1, Math.min(writing ? 30000 : 15000, remaining())),
-          )
+          const result = r.target.official
+            ? await checkMathlib(r.target, a.code, Math.max(1, Math.min(300000, remaining())))
+            : await check(
+                a.code,
+                a.stage === 'lemma' ? 'helper' : 'candidate',
+                Math.max(1, Math.min(writing ? 30000 : 15000, remaining())),
+              )
+          if ('receipt' in result) a.receipt = result.receipt
           a.state = result.ok ? 'verified' : 'pruned'
           a.log = result.log
         } catch (error) {
