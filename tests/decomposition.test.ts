@@ -38,3 +38,15 @@ test('deterministically decompose simple closed propositions, defer scoped cases
   ])
     assert.equal(splitGoal({ ...t, goal }, 3), undefined)
 })
+test('split outside a reviewed namespace without qualifying unrelated identifiers', () => {
+  const item = { ...t, id: 'Bounds.goal', goal: 'theorem bounds : 4 ≤ k ∧ Bounds.k ≤ kk' }
+  const prefix = 'namespace Bounds\nnoncomputable def k : ℕ := 6'
+  const plan = splitGoal(item, 3, prefix)!
+  assert.deepEqual(
+    plan.graph.steps.map((s) => s.statement),
+    ['4 ≤ Bounds.k', 'Bounds.k ≤ kk'],
+  )
+  assert.equal(splitGoal(item, 3, prefix + '\nend Bounds'), undefined)
+  assert.equal(splitGoal(item, 3, 'namespace Other\ndef k : ℕ := 6'), undefined)
+  assert.equal(splitGoal(item, 3, prefix + '\nnamespace Inner'), undefined)
+})

@@ -65,8 +65,28 @@ export function frontier(g: Graph, checked: ReadonlyMap<string, unknown>) {
 
 // Conservative deterministic planner for closed conjunctions and equivalences.
 // More general statements use the structured planner. Lean checks every proposed type.
-export function splitGoal(t: Problem, remaining: number) {
-  const s = plainGoal(t)
+export function splitGoal(t: Problem, remaining: number, definitions = '') {
+  let s = plainGoal(t)
+  // The submitted theorem lives outside the source namespace. Only qualify
+  // simple, unambiguous definitions in the reviewed declaration prefix.
+  const scopes = [...definitions.matchAll(/^\s*namespace\s+(\S+)/gm)]
+  if (scopes.length) {
+    const ns = scopes[0][1]
+    if (
+      scopes.length !== 1 ||
+      !/^[A-Za-z_]\w*$/.test(ns) ||
+      !t.id.startsWith(ns + '.') ||
+      /^\s*end\b/m.test(definitions)
+    )
+      return
+    const local = definitions.slice(scopes[0].index)
+    const names = new Set(
+      [...local.matchAll(/^\s*(?:noncomputable\s+)?def\s+([\w']+)(?=\s|:)/gm)].map((m) => m[1]),
+    )
+    s = s.replace(/(?<![\p{L}\p{N}_.'])[\p{L}_][\p{L}\p{N}_']*(?![\p{L}\p{N}_.'])/gu, (name) =>
+      names.has(name) ? ns + '.' + name : name,
+    )
+  }
   if (/[∀∃,]|\b(?:fun|let|theorem)\b/u.test(s)) return
   let depth = 0
   const operators: { op: string; at: number }[] = []

@@ -7,7 +7,7 @@ import { problems } from '../../server/problems.ts'
 import { assertPinned, fc, oma, sha, versions } from '../../verifier/official/pins.ts'
 
 const here = resolve(import.meta.dirname, '../../.data/v0.4')
-if (process.argv[2] === '--write') mkdirSync(here, { recursive: true })
+if (import.meta.main && process.argv[2] === '--write') mkdirSync(here, { recursive: true })
 const read = (path) => readFileSync(path, 'utf8')
 const corpus = read(resolve(oma, 'data/catalog.json'))
 const writer = read(resolve(here, '../../skills/proof-generation.md'))
@@ -23,7 +23,7 @@ const order = (list, key) =>
 const emit = (name, data) => {
   const file = resolve(here, name)
   const body = typeof data === 'string' ? data : JSON.stringify(data, null, 2) + '\n'
-  if (process.argv[2] === '--write') writeFileSync(file, body, { flag: 'wx' })
+  if (import.meta.main && process.argv[2] === '--write') writeFileSync(file, body, { flag: 'wx' })
   else assert.ok(read(file) === body, 'Frozen file differs: ' + name)
   console.log(name, sha(body))
 }
@@ -270,3 +270,23 @@ export function revisionDesign(create = false) {
 }
 
 if (import.meta.main && process.argv[2] === '--write-revision') revisionDesign(true)
+
+// Return only the screened inputs left after reserving the diagnostics panel
+// and both pilots. The downstream panels do not change any v0.4 assignment.
+export function remainingCandidates() {
+  revisionDesign()
+  const [extra] = JSON.parse(read(resolve(here, 'revision/manifest.json'))).targets
+  const taken = new Set([...modules, extra.module])
+  const usedFamilies = new Set([...families, extra.id.split('.')[0]])
+  const key = (s) => s.replace(/^theorem\s+\S+\s*/, '').replace(/\s+/g, '')
+  const extraPackets = JSON.parse(read(resolve(here, 'revision/packets.json')))
+  const used = new Set([...statements, key(extraPackets[extra.id].statement)])
+  return structuredClone(
+    candidates.filter(
+      ({ item, packet }) =>
+        !taken.has(item.module) &&
+        !usedFamilies.has(item.id.split('.')[0]) &&
+        !used.has(key(packet.statement)),
+    ),
+  )
+}

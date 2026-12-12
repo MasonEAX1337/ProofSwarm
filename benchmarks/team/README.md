@@ -61,3 +61,22 @@ Use `node benchmarks/team/panel.ts audit <name>` for a complete panel. The local
 The panel audit reconstructs each prompt from the preceding decisions, including role, private history, checked dependencies, strategy and remaining helper capacity. It checks the trial's initial score before allocating the next branch. Only after the final trial does it reconcile bonuses against the hashes and missing-name diagnostics of reduced certificates. Use the same runner revision to audit a panel.
 
 Each row reports proposals per branch and the number of selections that differed from round-robin order. A blocked step is an unfinished plan node with an unmet prerequisite when search stopped. Restored helpers count facts that passed fresh checks before planning. Required snapshot helpers are the subset whose deletion broke the accepted final script. These counts distinguish retrieval, checked progress and script dependence. The audit checks internal consistency and does not authenticate the provider or replace independent proof replay.
+
+## Screening later targets
+
+With the pinned index and both offline pilot designs in place, generate a separate candidate list. No pilot outcomes, provider settings or approvals are needed. All commands here run offline after setup.
+
+```sh
+node benchmarks/team/candidates.mjs --save
+node benchmarks/team/candidates.mjs --check
+node benchmarks/team/splits.mjs --run
+node benchmarks/team/splits.mjs
+```
+
+Use the first command once. The second rederives the private file byte for byte. The last two run and verify negative controls for simple conjunctions and equivalences. They ask Lean to match both proposed types to the pinned target, leaving exactly two open goals. A type error, a missing declaration or an accepted proof fails the control. The split serves as a feasibility check only. Each graph arm still pays for its own plan.
+
+The seed `ProofSwarm-specialists-01` ranks catalogue entries classified Known with at most 450 characters of statement and 2,500 of screened definitions. It inherits the diagnostics study exclusions and removes that entire panel, both pilots, and the WrittenOnTheWallII exercise family. Use three number theory and two combinatorics declarations for scheduling. Prefer up to two simple splits per domain, then fill from the seeded order. This selection deliberately favors some decomposable statements and limits generalization.
+
+For memory, reserve two other families per domain. Pair one training declaration with a distinct evaluation declaration in each module. The resulting 13 statements span nine families. Review names, notation and possible logical equivalences before use. An index label gives no guarantee about formal difficulty, whether an informal result has a Lean proof or what an underlying model has seen.
+
+The candidate file has no approved budget and does not start a comparison. At six proposals per run, the five-arm design would allow 300 calls across 50 runs. A separate memory design would allow 96 calls across 16 evaluation runs, plus any separately budgeted training. Freeze the library before either memory condition sees evaluation data. Retain modules with no retrieved hits to avoid conditioning the comparison on favorable matches.
