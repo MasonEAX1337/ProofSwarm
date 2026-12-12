@@ -10,7 +10,7 @@ import { teamSearch } from '../../server/team.ts'
 import { mathlibReady } from '../../server/mathlib.ts'
 import { assertPinned, sha, versions } from '../../verifier/official/pins.ts'
 
-const id = z.string().regex(/^[a-z0-9-]{1,64}$/)
+import { localName as id, isolatedMemory, snapshotSchema } from './memory.ts'
 const schema = z
   .object({
     name: id,
@@ -23,6 +23,8 @@ const schema = z
     budget: z.number().int().min(1).max(100),
     tokenLimit: z.number().int().positive(),
     memory: id.optional(),
+    snapshot: snapshotSchema.optional(),
+    panel: z.array(z.string().min(1)).min(1).optional(),
   })
   .strict()
 if (process.argv[2] !== '--live' || !process.argv[3])
@@ -32,6 +34,11 @@ const name = id.parse(process.argv[3])
 const approved = readFileSync(resolve(dir, name + '.json'), 'utf8')
 const config = schema.parse(JSON.parse(approved))
 if (name !== config.name) throw Error('Approval name mismatch')
+if (config.snapshot && (config.memory || !config.panel?.includes(config.problem)))
+  throw Error('A frozen run requires its entire panel and no writable training library')
+if (config.panel && !config.snapshot) throw Error('Panel requires a frozen snapshot')
+if ((config.memory || config.snapshot) && !['collaborative', 'adaptive'].includes(config.arm))
+  throw Error('Memory requires a graph arm')
 const { arm, model, effort, definitions, tokenLimit, budget, minutes, problem } = config
 const run = createRun({
   problem,
@@ -59,11 +66,16 @@ const metadata = {
   revision: command('git', 'rev-parse', 'HEAD'),
   pins: versions,
   config: sha(approved),
+  snapshot: config.snapshot?.sha256,
 }
 mkdirSync(dir, { recursive: true })
 const file = resolve(dir, name + '.jsonl')
 writeFileSync(file, JSON.stringify(metadata) + '\n', { flag: 'wx', mode: 0o600 })
-const memory = config.memory ? new Knowledge(resolve(dir, config.memory + '.sqlite')) : undefined
+const memory = config.snapshot
+  ? isolatedMemory(dir, name, config.snapshot, config.panel!)
+  : config.memory
+    ? new Knowledge(resolve(dir, config.memory + '.sqlite'))
+    : undefined
 try {
   const result = await teamSearch(
     run,

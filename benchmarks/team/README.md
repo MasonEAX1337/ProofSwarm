@@ -39,3 +39,11 @@ For an offline integration check use `node verifier/official/helpers.ts` after M
 `node benchmarks/team/review.ts prepare <name>` exports just the accepted proof, problem ID, pins and source hash to the ignored `.data/review` directory. It requires a completed run, one accepted goal and a matching guarded receipt. Review the certificate before sharing. Names of providers and arms are omitted. Proof style can still reveal clues about the method.
 
 An evaluator with the pinned dependencies can run `node benchmarks/team/review.ts recheck <certificate-path>` from a clean checkout. This validates the wrapper, runs the offline official worker again and writes a separate verdict with the checker environment and certificate hash. Do not treat an author's own replay as independent evaluation. External reviewers should report the revision, exact hash, environment, outcome and any prior exposure. Separately review the mathematical interpretation, prior results and whether the contribution is genuinely new. No command publishes a proof or contacts an evaluator.
+
+## Frozen memory comparisons
+
+A writable `memory` name is for training or exploratory work. Keep all evaluation IDs out of training. Freeze the library once before evaluation with `node benchmarks/team/memory.ts freeze <training-name> <snapshot-name>`. This uses the SQLite backup API to include committed records still in the write-ahead log. It refuses to overwrite an existing snapshot.
+
+For each warm arm include the printed object as `snapshot` in its local JSON file and list **all** evaluation problem IDs in `panel`, including this arm's problem. Omit `memory`. The runner checks the snapshot digest and refuses any overlap with recorded lemma origins or prior applications. It gives each run an exclusive working copy and rechecks every retrieved dependency. For the cold arm omit all three fields. Use the same problem, definitions, model, effort, budget, token limit and search policy. Record wall time including retrieval and verification.
+
+A match by module is allowed because related statements often share useful facts. Review source families and definitions separately for equivalent or near-duplicate statements. The ID check alone cannot detect semantic duplication or prior exposure in model training.
