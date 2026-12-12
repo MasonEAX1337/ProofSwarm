@@ -36,6 +36,11 @@ test('reverse matched orders, pair repetitions by target and detect missing or d
     solved: r.condition === 'adaptive',
     calls: 6,
     tokens: 60,
+    cached: 24,
+    output: 12,
+    modelMs: 50,
+    observedModelCalls: 0,
+    observedEffortCalls: 0,
     wallMs: 100,
     lemmas: 0,
     reused: 0,
@@ -95,7 +100,16 @@ test('audit real team journals from a stub provider and refuse changes to histor
       },
       {
         append: (e) => events.push(e),
-        propose: async () => ({ response: '{}', metadata: { tokens: 15 } }),
+        propose: async () => ({
+          response: '{}',
+          metadata: {
+            tokens: 15,
+            cached: 5,
+            output: 2,
+            observedModel: null,
+            observedEffort: 'medium',
+          },
+        }),
         prove: async () => assert.fail('Unexpected worker'),
         finish: async () => assert.fail('Unexpected checker'),
       },
@@ -106,7 +120,11 @@ test('audit real team journals from a stub provider and refuse changes to histor
   const rows = audit(plan.rows, load)
   assert.equal(rows.length, 10)
   assert.ok(rows.every((r) => r.tokens === 90 && !r.solved && r.invalid === 6))
-  assert.equal(compare(plan, rows).totals.adaptive.tokensPerSuccess, null)
+  const total = compare(plan, rows).totals.adaptive
+  assert.equal(total.tokensPerSuccess, null)
+  assert.deepEqual([total.tokens, total.cached, total.output], [180, 60, 24])
+  assert.deepEqual([total.observedModelCalls, total.observedEffortCalls], [0, 12])
+  assert.ok(total.modelMs >= 0 && total.wallMs >= total.modelMs)
   const path = plan.rows[0].config.name + '.jsonl'
   const original = load(path)
   for (const change of [
@@ -120,6 +138,17 @@ test('audit real team journals from a stub provider and refuse changes to histor
   ]) {
     assert.ok(original.includes(change))
     files.set(path, original.replace(change, '"modified":true'))
+    assert.throws(() => audit(plan.rows, load))
+  }
+  for (const change of [
+    { cached: 14 },
+    { output: -1 },
+    { observedModel: 'other' },
+    { observedEffort: 'low' },
+  ]) {
+    const journal = original.split('\n').map((line) => JSON.parse(line))
+    Object.assign(journal.find((e) => e.type === 'usage').metadata, change)
+    files.set(path, journal.map((e) => JSON.stringify(e)).join('\n'))
     assert.throws(() => audit(plan.rows, load))
   }
   // A changed prompt must fail even if the reservation and trial agree.

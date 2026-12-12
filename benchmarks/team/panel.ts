@@ -8,6 +8,7 @@ import { sha, versions } from '../../verifier/official/pins.ts'
 import { byId } from '../../server/official.ts'
 import { directModule } from '../../server/lemmas.ts'
 import { packageAccepted } from '../../server/evaluation.ts'
+import { checkMeter } from '../../server/studyAudit.ts'
 import { createRun } from '../../server/runner.ts'
 import { replayDecisions } from './decisions.ts'
 import type { Arm } from '../../server/team.ts'
@@ -76,6 +77,11 @@ type Result = {
   calls: number
   tokens: number
   wallMs: number
+  cached: number
+  output: number
+  modelMs: number
+  observedModelCalls: number
+  observedEffortCalls: number
   lemmas: number
   reused: number
   invalid: number
@@ -105,6 +111,11 @@ export function compare(plan: ReturnType<typeof design>, results: Result[]) {
           attempts: sum((r) => r.calls),
           tokens,
           tokensPerSuccess: successes ? tokens / successes : null,
+          cached: sum((r) => r.cached),
+          output: sum((r) => r.output),
+          modelMs: sum((r) => r.modelMs),
+          observedModelCalls: sum((r) => r.observedModelCalls),
+          observedEffortCalls: sum((r) => r.observedEffortCalls),
           wallMs: sum((r) => r.wallMs),
           verifiedHelpers: sum((r) => r.lemmas),
           requiredHelpers: sum((r) => r.reused),
@@ -227,6 +238,11 @@ export function audit(rows: Row[], load = read) {
       c.panel,
     )
     let tokens = 0,
+      cached = 0,
+      output = 0,
+      modelMs = 0,
+      observedModelCalls = 0,
+      observedEffortCalls = 0,
       reused = 0,
       accepted = 0
     for (const [i, t] of trials.entries()) {
@@ -236,8 +252,16 @@ export function audit(rows: Row[], load = read) {
       assert.ok(t.started >= start.started && t.ended <= end.ended && t.started <= t.ended)
       assert.ok(i === 0 || t.started >= trials[i - 1].ended)
       assert.ok(tokens < c.tokenLimit && Number.isSafeInteger(t.tokens) && t.tokens > 0)
-      assert.equal(usage[i].metadata.tokens, t.tokens)
+      const meter = usage[i].metadata
+      checkMeter(start.settings, meter)
+      assert.equal(meter.tokens, t.tokens)
+      assert.ok([t.started, usage[i].ended, t.ended].every(Number.isSafeInteger))
+      modelMs += usage[i].ended - t.started
       tokens += t.tokens
+      cached += meter.cached
+      output += meter.output
+      observedModelCalls += Number(meter.observedModel != null)
+      observedEffortCalls += Number(meter.observedEffort != null)
       if (t.outcome === 'goal') {
         assert.equal(i, trials.length - 1)
         const item = packageAccepted(c.problem, t.final.code, t.final.receipt)
@@ -261,6 +285,11 @@ export function audit(rows: Row[], load = read) {
       solved: end.solved,
       calls: trials.length,
       tokens,
+      cached,
+      output,
+      modelMs,
+      observedModelCalls,
+      observedEffortCalls,
       wallMs: end.ended - start.started,
       decisions,
       lemmas: count('newLemma'),

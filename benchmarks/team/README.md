@@ -62,6 +62,8 @@ The panel audit reconstructs each prompt from the preceding decisions, including
 
 Each row reports proposals per branch and the number of selections that differed from round-robin order. A blocked step is an unfinished plan node with an unmet prerequisite when search stopped. Restored helpers count facts that passed fresh checks before planning. Required snapshot helpers are the subset whose deletion broke the accepted final script. These counts distinguish retrieval, checked progress and script dependence. The audit checks internal consistency and does not authenticate the provider or replace independent proof replay.
 
+The panel reader checks cached input and output against each total and compares the model and reasoning setting with the request wherever the CLI supplied them. The counts of calls reporting each setting accompany the totals. Missing identifiers are unknown. Keep cached input in the total exactly once. Model time measures elapsed time between reserving a slot and recording its answer, including provider startup and guard checks. Wall time also includes memory retrieval and checking. Offline certificate replay happens after the run.
+
 ## Screening later targets
 
 With the pinned index and both offline pilot designs in place, generate a separate candidate list. No pilot outcomes, provider settings or approvals are needed. All commands here run offline after setup.
