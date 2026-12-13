@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { sha } from '../../verifier/official/pins.ts'
 import { assessForecast, forecastRowSchema, type ForecastRow } from './models.ts'
 import type { Control } from './guard.ts'
-import type { Feedback } from './policy.ts'
+import { normalizedDiagnostic, type Feedback } from './policy.ts'
 import { features } from './targets.ts'
 import type { Problem } from '../../shared.ts'
 import { z } from 'zod'
@@ -59,7 +59,7 @@ export function forecastAt(
             seconds,
             tokens,
             feedback.filter((x) => x.success).length,
-            new Set(feedback.map((x) => x.diagnostic)).size,
+            new Set(feedback.map((x) => normalizedDiagnostic(x.diagnostic))).size,
             Number(/unsolved goals/.test(feedback.at(-1)?.diagnostic ?? '')),
           ]
         : []),

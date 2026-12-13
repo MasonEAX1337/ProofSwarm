@@ -110,3 +110,15 @@ test('T10 checker challenge nonces do not disguise an unchanged failure', () => 
     'continue',
   )
 })
+
+test('T11 a per-run overrun stops even a larger campaign and cannot be bypassed by selecting another target', () => {
+  const db = new BudgetLedger(':memory:')
+  try {
+    const cfg = { ...request, caps: { ...caps, tokens: 5000 } }
+    const receipt = db.settle(db.reserve(cfg), [{ tokens: 490 }, { tokens: 240 }])
+    assert.equal(receipt.reason, 'token_overrun')
+    assert.throws(() => db.reserve({ ...cfg, run: 'another' }), /overrun/)
+  } finally {
+    db.close()
+  }
+})

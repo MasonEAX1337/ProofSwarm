@@ -46,3 +46,22 @@ test('T13 billing, aliases and queue identity fail closed', () => {
   assert.throws(() => buildQueue({ ...config, ids: ['PS101', 'PS101'] }, 'repeat'))
   assert.throws(() => buildQueue({ ...config, ids: ['unknown'] }, 'absent'))
 })
+
+test('T12 compare alternatives at visible boundaries only with supported, affordable odds', async () => {
+  const { marginalChoice } = await import('../server/forecast/guard.ts')
+  const remaining = { calls: 4, tokens: 80000, seconds: 200 }
+  const current = {
+    problem: 'a',
+    priority: 1,
+    interval: [0.1, 0.3] as [number, number],
+    cost: { calls: 2, tokens: 10000, seconds: 100 },
+  }
+  const other = { ...current, problem: 'b', interval: [0.8, 0.94] as [number, number] }
+  assert.equal(marginalChoice(current, [other], remaining)?.target, 'b')
+  assert.equal(marginalChoice(current, [{ ...other, interval: null }], remaining), undefined)
+  assert.equal(
+    marginalChoice(current, [{ ...other, cost: { ...other.cost, seconds: 200 } }], remaining),
+    undefined,
+  )
+  assert.equal(marginalChoice(current, [{ ...other, interval: [0.2, 0.6] }], remaining), undefined)
+})

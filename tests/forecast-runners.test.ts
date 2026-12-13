@@ -99,3 +99,43 @@ test('T09/T10 guarded serial search preserves final check and charges one succes
     ledger.close()
   }
 })
+
+test('T14 a changed worker or model on resume cannot spend a second reservation', async () => {
+  const db = new BudgetLedger(':memory:')
+  try {
+    const r = createRun({ ...config, agents: 1, policy: 'single' })
+    r.control = control(r)
+    let calls = 0
+    await drive(
+      r,
+      () => {},
+      async () => {
+        throw Error('worker unavailable')
+      },
+      async () => {
+        calls++
+        return { tactic: 'simp', notes: 'fixture', tokens: 1300 }
+      },
+      new Guard(r, db),
+    )
+    assert.equal(r.status, 'Paused')
+    assert.equal(r.attempts.length, 1)
+    r.model = 'changed'
+    r.status = 'Running'
+    await drive(
+      r,
+      () => {},
+      mock,
+      async () => {
+        calls++
+        return { tactic: 'simp', notes: 'fixture', tokens: 10 }
+      },
+      new Guard(r, db),
+    )
+    assert.equal(calls, 1)
+    assert.match(r.reason ?? '', /changed/)
+    assert.equal(db.events(r.control.campaign).filter((e) => e.kind === 'reserve').length, 1)
+  } finally {
+    db.close()
+  }
+})

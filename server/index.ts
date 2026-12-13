@@ -76,7 +76,25 @@ async function runAll(selected: Run[]) {
       r.status = 'Running'
       delete r.reason
       save(r)
-      await drive(r, save, undefined, undefined, r.control ? new Guard(r, ledger) : undefined)
+      await drive(
+        r,
+        save,
+        undefined,
+        undefined,
+        r.control
+          ? new Guard(
+              r,
+              ledger,
+              r.queue
+                ? pending.filter(
+                    (x) =>
+                      !Object.values(r.queue!.quotas).some(Boolean) ||
+                      x.target.field === r.target.field,
+                  )
+                : [],
+            )
+          : undefined,
+      )
       if (['Paused', 'Stopped'].includes(r.status)) break
     }
   } catch (error) {

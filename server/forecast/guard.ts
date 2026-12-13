@@ -3,7 +3,7 @@ import { cpus, totalmem } from 'node:os'
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import { usesCodex, type Run } from '../../shared.ts'
-import { sha } from '../../verifier/official/pins.ts'
+import { sha, versions } from '../../verifier/official/pins.ts'
 import type { BudgetLedger } from './ledger.ts'
 import { choose, type Feedback, type Limits, type Decision } from './policy.ts'
 import { forecastAt } from './profile.ts'
@@ -67,6 +67,14 @@ export function control(
     policy: r.policy,
     agents: r.agents,
     model: r.model,
+    effort: extra.effort ?? 'cli-default',
+    checker: r.target.official ? versions : 'lean-4.19.0',
+    worker: r.target.official
+      ? 'proofswarm-mathlib:4.33.1'
+      : r.engine === 'local' || r.engine === 'codex'
+        ? 'local-lean'
+        : 'isolated-std',
+    scoring: sha(readFileSync(new URL('./models.ts', import.meta.url))),
     prompt: sha(readFileSync(new URL('../../skills/proof-generation.md', import.meta.url))),
     target: sha(JSON.stringify(r.target)),
     extra,
@@ -84,7 +92,60 @@ export function control(
   }
 }
 export type Control = ReturnType<typeof control>
+type Offer = {
+  problem: string
+  priority: number
+  interval: [number, number] | null
+  cost: Limits | null
+}
+function offer(run: Run, f: ReturnType<typeof forecastAt>): Offer {
+  const { seconds, tokens, calls } = f.costs
+  const cost =
+    seconds.p90 !== null && tokens.p90 !== null && calls.p90 !== null
+      ? { seconds: seconds.p90, tokens: tokens.p90, calls: calls.p90 }
+      : null
+  return { problem: run.problem, priority: run.queue?.priority ?? 1, interval: f.interval95, cost }
+}
+// Compare the upper bound for continuing with lower bounds for switching.
+// Charge at least one second for dispatch. A suggestion can never change the
+// writer's actions until the separate prospective comparison has passed.
+export function marginalChoice(
+  current: Offer,
+  others: Offer[],
+  remaining: Limits,
+  switchSeconds = 1,
+) {
+  if (!current.cost || !current.interval) return
+  const cost = current.cost
+  const score = (value: number, c: Limits) => {
+    const fraction = Math.max(
+      c.calls / remaining.calls,
+      c.seconds / remaining.seconds,
+      remaining.tokens ? c.tokens / remaining.tokens : c.tokens ? Infinity : 0,
+    )
+    return fraction > 0 && fraction <= 1 ? value / fraction : 0
+  }
+  const gain = current.priority * current.interval[1]
+  const candidates = others.flatMap((o) => {
+    if (!o.interval || !o.cost || o.problem === current.problem) return []
+    const alternativeCost = { ...o.cost, seconds: o.cost.seconds + switchSeconds }
+    const alternativeGain = o.interval[0] * o.priority
+    return [
+      {
+        target: o.problem,
+        validated: true,
+        cost,
+        gain,
+        alternativeCost,
+        alternativeGain,
+        score: score(alternativeGain, alternativeCost),
+      },
+    ]
+  })
+  return candidates.filter((o) => o.score > score(gain, cost)).sort((a, b) => b.score - a.score)[0]
+}
 export type Notice = {
+  alternative?: string
   at: number
   decision: Decision
   remaining: Limits
@@ -98,7 +159,9 @@ export class Guard {
   settings: Control
   ticket?: ReturnType<BudgetLedger['reserve']>
   until = Infinity
-  constructor(run: Run, ledger: BudgetLedger) {
+  alternatives: Run[]
+  constructor(run: Run, ledger: BudgetLedger, alternatives: Run[] = []) {
+    this.alternatives = alternatives
     if (!run.control) throw Error('Missing guard settings')
     this.run = run
     this.ledger = ledger
@@ -129,7 +192,6 @@ export class Guard {
       this.ledger.record(campaign, r.id, { reason: 'context_changed', at: feedback.length })
       throw Error('Solver, hardware, target or budget changed. Start a fresh campaign.')
     }
-    const decision = choose({ remaining, slot, mode, auxiliary, width, feedback })
     const at = feedback.length
     const forecast = forecastAt(
       r.target,
@@ -138,9 +200,31 @@ export class Guard {
       runCaps.seconds - remaining.seconds,
       runCaps.tokens - remaining.tokens,
     )
-    const notice: Notice = { at, decision, remaining, forecast }
+    const offers = this.alternatives.flatMap((other) => {
+      if (
+        !other.control ||
+        other.attempts.length ||
+        other.status === 'Stopped' ||
+        other.control.campaign !== campaign
+      )
+        return []
+      return [offer(other, forecastAt(other.target, other.control, [], 0, 0))]
+    })
+    const marginal =
+      mode === 'shadow' && offers.length
+        ? marginalChoice(offer(r, forecast), offers, remaining)
+        : undefined
+    const decision = choose({ remaining, slot, mode, auxiliary, width, feedback, marginal })
+    const notice: Notice = { at, decision, remaining, forecast, alternative: marginal?.target }
     r.forecast = notice
-    const input = { ...notice, assessment, context, detail, visible: sha(JSON.stringify(feedback)) }
+    const input = {
+      ...notice,
+      marginal,
+      assessment,
+      context,
+      detail,
+      visible: sha(JSON.stringify(feedback)),
+    }
     if (['defer', 'stop', 'complete'].includes(decision.actual)) {
       notice.receipt = this.ledger.record(campaign, r.id, input)
       return decision

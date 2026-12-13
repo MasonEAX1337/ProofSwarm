@@ -29,7 +29,7 @@ const measured = z
 type Meter = z.infer<typeof measured>
 type Event =
   | { kind: 'reserve'; request: Reservation }
-  | { kind: 'settle'; ticket: string; run: string; charges: Meter[] }
+  | { kind: 'settle'; ticket: string; run: string; charges: Meter[]; halt?: string }
   | { kind: 'decision'; run: string; detail: Record<string, unknown> }
 type Entry = Event & { time: number; digest: string }
 type Ticket = {
@@ -151,6 +151,7 @@ export class BudgetLedger {
     return this.append(req.campaign, (rows, time) => {
       const prior = rows.findLast((e) => e.kind !== 'decision')
       if (prior?.kind === 'reserve') throw Error('unsettled reservation')
+      if (prior?.kind === 'settle' && prior.halt) throw Error(prior.halt)
       const all = firstRequest(rows),
         localRows = forRun(rows, req.run),
         local = firstRequest(localRows)
@@ -204,9 +205,11 @@ export class BudgetLedger {
       const complete = [...rows, { ...event, time, digest: '' }]
       const global = usage(complete, caps, time),
         local = usage(forRun(complete, run), runCaps, time)
+      const reason = global.reason ?? local.reason
+      if (reason) event.halt = reason
       return {
         event,
-        output: (digest) => ({ ...global, digest, local, reason: global.reason ?? local.reason }),
+        output: (digest) => ({ ...global, digest, local, reason }),
       }
     })
   }
