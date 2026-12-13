@@ -10,8 +10,14 @@ const prelude = [
   'set_option autoImplicit false',
   'set_option maxHeartbeats 4000000',
 ]
-const scope = (t: Task) =>
-  t.split === 'Valid' ? 'open scoped Real Nat Topology Polynomial' : 'open scoped Nat Real'
+const scope = (t: Task) => {
+  if (t.opens) {
+    assert(t.split === 'Valid' && t.stratum === 'putnam')
+    assert(t.opens.every((s) => /^open(?: [A-Za-z][\w.]*)+$/.test(s)))
+    return t.opens.join('\n')
+  }
+  return t.split === 'Valid' ? 'open scoped Real Nat Topology Polynomial' : 'open scoped Nat Real'
+}
 const property = (t: Task) => 'def PSFamily (n : ℕ) : Prop := ' + t.induction
 const base = 'PSFamily 0'
 const step = '∀ n : ℕ, PSFamily n → PSFamily (n + 1)'

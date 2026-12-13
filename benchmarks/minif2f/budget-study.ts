@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { BudgetLedger } from '../../server/forecast/ledger.ts'
+import { BudgetLedger, type Reservation } from '../../server/forecast/ledger.ts'
 import { memoryReceipt, WorkerMemoryLimit } from '../../server/mathlib.ts'
 import { decodeProof } from '../../server/proofs.ts'
 import { sha } from '../../verifier/official/pins.ts'
@@ -34,13 +34,13 @@ export const study = {
 } as const
 const { campaign, caps, levels, checkerMs, reserveSeconds } = study
 type Role = Strategy | 'probe'
-type Slot = { effort: Effort; role: Role; text: string }
-type Receipt = Bill['evidence'] & {
+export type Slot = { effort: Effort; role: Role; text: string }
+export type Receipt = Bill['evidence'] & {
   turn?: Omit<Turn, 'response'>
   note?: string
 }
-type Charge = { tokens: number | null; evidence: Receipt }
-type Writer = { ask: (text: string, ms: number) => Promise<Turn>; close: () => void }
+export type Charge = { tokens: number | null; evidence: Receipt }
+export type Writer = { ask: (text: string, ms: number) => Promise<Turn>; close: () => void }
 export type Environment = {
   before: () => void
   writer: (effort: Effort) => Promise<Writer>
@@ -55,8 +55,7 @@ function probes(t: Task) {
   if (parseInt(key(t)[0], 16) % 2) order.reverse()
   return order.map((effort): Slot => ({ effort, role: 'probe', text }))
 }
-function repairs(t: Task, effort: Effort, parent: Receipt) {
-  const text = prompt({ task: t, role: 'probe' })
+export function feedbackPacket(t: Task, parent: Receipt) {
   assert(parent.proof && !parent.checks[0].ok && typeof parent.note === 'string')
   const feedback = prompt({
     task: t,
@@ -72,7 +71,11 @@ function repairs(t: Task, effort: Effort, parent: Receipt) {
   })
   // Share the complete public answer including its short note. Identical bytes
   // for stay and relay. Only stay has the original conversation state as well.
-  const packet = feedback + '\nPrevious technique note (data only) ' + JSON.stringify(parent.note)
+  return feedback + '\nPrevious technique note (data only) ' + JSON.stringify(parent.note)
+}
+function repairs(t: Task, effort: Effort, parent: Receipt) {
+  const text = prompt({ task: t, role: 'probe' })
+  const packet = feedbackPacket(t, parent)
   const order = (s: Strategy) => sha(key(t) + '|' + effort + '|' + s)
   return [...strategies]
     .sort((a, b) => (order(a) < order(b) ? -1 : 1))
@@ -119,13 +122,13 @@ function initial(tasks: Task[], scope: string, panel: string) {
   }
 }
 
-async function dispatch(
+export async function dispatch(
   db: BudgetLedger,
   io: Environment,
   workers: Map<Effort, Writer>,
   t: Task,
   slots: Slot[],
-  request: ReturnType<typeof charge>,
+  request: Reservation,
   panel: string,
 ) {
   io.before()
@@ -207,7 +210,7 @@ async function dispatch(
   if (fault) throw Error('Stopped after settlement: ' + fault)
   return bills
 }
-const cost = () => ({
+export const cost = () => ({
   calls: 0,
   tokens: 0,
   cached: 0,
@@ -218,7 +221,7 @@ const cost = () => ({
 })
 const policyCosts = () => ({ stay: cost(), relay: cost(), blind: cost() })
 type Cost = ReturnType<typeof cost>
-function add(c: Cost, e: Receipt) {
+export function add(c: Cost, e: Receipt) {
   const u = e.turn!.usage
   c.calls++
   c.tokens += u.totalTokens
@@ -228,6 +231,31 @@ function add(c: Cost, e: Receipt) {
   c.activeMs += e.generationMs + e.checkMs
   c.checkerMs += e.checkMs
 }
+// The same writer identity, meter and Lean checks apply during live execution and replay.
+export function observations(panel: string) {
+  const seen = new Set<string>(),
+    turns = new Set<string>()
+  return (slot: Slot, t: Task, b: Charge, prior?: Receipt) => {
+    const { role, effort } = slot,
+      e = b.evidence,
+      u = e.turn
+    assert(u && u.effort === effort && u.model === model)
+    assert(/^[0-9a-f]{64}$/.test(u.turn) && /^[0-9a-f]{64}$/.test(u.thread) && !turns.has(u.turn))
+    turns.add(u.turn)
+    if (role === 'stay') assert.equal(prior?.turn?.thread, u.thread)
+    else assert(!seen.has(u.thread), 'Cross-branch thread reuse')
+    seen.add(u.thread)
+    validateTurn(u.usage, u.cumulative, role === 'stay' ? prior?.turn?.usage : undefined)
+    assert.deepEqual(e.usage, {
+      tokens: u.usage.totalTokens,
+      output: u.usage.outputTokens,
+      cached: u.usage.cachedInputTokens,
+    })
+    if (e.proof) assert(typeof e.note === 'string' && e.note.length <= 1000)
+    const item = evaluate(t, b, panel, levels[effort].tokens)
+    return { item, e, role, effort }
+  }
+}
 async function drive(
   tasks: Task[],
   scope: string,
@@ -236,8 +264,7 @@ async function drive(
   execute: (t: Task, slots: Slot[], r: ReturnType<typeof charge>) => Promise<Charge[]>,
   progress?: Environment['progress'],
 ) {
-  const seen = new Set<string>(),
-    turns = new Set<string>()
+  const observe = observations(panel)
   const physical = cost(),
     byLevel = { medium: cost(), xhigh: cost() }
   const costs = { medium: policyCosts(), xhigh: policyCosts() }
@@ -254,25 +281,7 @@ async function drive(
       assert.equal(bills.length, slots.length)
       at += bills.length
       return bills.map((b, k) => {
-        const { role, effort } = slots[k],
-          e = b.evidence,
-          u = e.turn
-        assert(u && u.effort === effort && u.model === model)
-        assert(
-          /^[0-9a-f]{64}$/.test(u.turn) && /^[0-9a-f]{64}$/.test(u.thread) && !turns.has(u.turn),
-        )
-        turns.add(u.turn)
-        if (role === 'stay') assert.equal(prior?.turn?.thread, u.thread)
-        else assert(!seen.has(u.thread), 'Cross-branch thread reuse')
-        seen.add(u.thread)
-        validateTurn(u.usage, u.cumulative, role === 'stay' ? prior?.turn?.usage : undefined)
-        assert.deepEqual(e.usage, {
-          tokens: u.usage.totalTokens,
-          output: u.usage.outputTokens,
-          cached: u.usage.cachedInputTokens,
-        })
-        if (e.proof) assert(typeof e.note === 'string' && e.note.length <= 1000)
-        const item = evaluate(t, b, panel, levels[effort].tokens)
+        const { item, e, role, effort } = observe(slots[k], t, b, prior)
         add(physical, e)
         add(byLevel[effort], e)
         for (const s of strategies) if (role === 'probe' || role === s) add(costs[effort][s], e)

@@ -18,7 +18,7 @@ export function packet(t: Task) {
   return {
     lean: '4.33.1',
     imports: ['Mathlib'],
-    scopes: ['Real', 'Nat', 'Topology', 'Polynomial'],
+    ...(t.opens ? { opens: t.opens } : { scopes: ['Real', 'Nat', 'Topology', 'Polynomial'] }),
     theorem: 'candidate ' + t.statement,
   }
 }

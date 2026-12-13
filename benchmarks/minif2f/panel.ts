@@ -132,7 +132,7 @@ export function extract(
     }
     const stratum =
       corpus === 'PutnamBench'
-        ? /^putnam_\d{4}_[ab][123]$/.test(id)
+        ? /^putnam_\d{4}_[ab][1-6]$/.test(id)
           ? 'putnam'
           : undefined
         : strata.find((key) => id.startsWith(key))
@@ -208,6 +208,8 @@ export function extract(
 }
 export type Task = {
   id: string
+  // When present, preserve the exact sequence of upstream namespace opens.
+  opens?: string[]
   split: Partition
   stratum: Stratum | 'putnam'
   tier: string
