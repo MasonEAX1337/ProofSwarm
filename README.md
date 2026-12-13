@@ -17,6 +17,8 @@ The [Phase 3 study](docs/contest-confirmation.md) selects 78 new contest, algebr
 
 The [Phase 4 effort comparison](docs/effort-comparison.md) tests whether to keep the same writer or hand a rejected proof to a new one. It compares both strategies with a blind retry at two reasoning settings across miniF2F and PutnamBench. The [offline rehearsal](docs/effort-comparison.md#running-the-checks) uses synthetic proposals.
 
+The [Phase 5 adaptive escalation study](docs/adaptive-escalation.md) starts each fresh Putnam problem at medium effort. When Lean rejects a proof, it compares three repairs of the same failure and measures the added cost per verified problem.
+
 ## Predictive search · Research branch
 
 Run `node benchmarks/forecast/cli.ts demo` after installing dependencies, or open **Forecast** on the local dashboard to try a capped queue. The [operator guide](docs/predictive-search.md) explains target screening, budget receipts, historical replay and rollback. The [v1.1–v1.5 roadmap](docs/predictive-search-roadmap.md) tracks the implementation and evidence gates. Predictions default to unknown and the experimental scheduler stays in shadow.

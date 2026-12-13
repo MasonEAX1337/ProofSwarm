@@ -11,6 +11,7 @@ import { machine } from './phase2.ts'
 import { scalingPanel } from './scaling-panel.ts'
 import { checker, escalationPanel, preflight, examBand } from './escalation-panel.ts'
 import { audit, conduct, experiment } from './escalation.ts'
+import { costReview } from './escalation-costs.ts'
 import { prompt } from './comparison.ts'
 import { candidate } from './verify.ts'
 import { writerProcess, type Effort } from './threads.ts'
@@ -135,8 +136,8 @@ async function main() {
     return { digest: hash(plan), assignment, checked: checked.checked, tested, experiment }
   }
   assert(
-    (cmd === 'audit' && !arg) || (cmd === '--live' && arg),
-    'Use rehearse, seal, audit or --live <digest>',
+    ((cmd === 'audit' || cmd === 'costs') && !arg) || (cmd === '--live' && arg),
+    'Use rehearse, seal, audit, costs or --live <digest>',
   )
   const plan = read('plan'),
     scope = hash(plan)
@@ -146,13 +147,14 @@ async function main() {
   assert.equal(plan.checked.checked, tasks.length)
   assert.deepEqual(plan.tested, { accepted: 2, rejected: 2 })
   const file = resolve(dir, 'ledger.sqlite')
-  if (cmd === 'audit') {
+  if (cmd === 'audit' || cmd === 'costs') {
     assert.equal(read('started').digest, scope)
     const db = new BudgetLedger(file)
     try {
-      const report = await audit(tasks, db.events(experiment.campaign), scope, digest)
+      const events = db.events(experiment.campaign)
+      const report = await audit(tasks, events, scope, digest)
       assert.deepEqual(report, read('report'))
-      return report
+      return cmd === 'costs' ? costReview(report, events) : report
     } finally {
       db.close()
     }

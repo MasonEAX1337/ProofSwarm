@@ -8,6 +8,7 @@ import { candidate } from '../benchmarks/minif2f/verify.ts'
 import { type Environment } from '../benchmarks/minif2f/budget-study.ts'
 import { standalone, select } from '../benchmarks/minif2f/escalation-panel.ts'
 import { audit, conduct, experiment } from '../benchmarks/minif2f/escalation.ts'
+import { costReview, prefixes } from '../benchmarks/minif2f/escalation-costs.ts'
 import {
   chance,
   decision,
@@ -168,6 +169,11 @@ test('one medium screen and three identically informed repairs, shared costs cha
   assert.equal(result.costs.stay.tokens, 80 * 14)
   assert.equal(result.costs.escalate.tokens, 80 * 14)
   assert.equal(result.repairReasoningRatio, 3)
+  const review = costReview(result, events)
+  assert.equal(review.prefixes.tokens.limit, 80 * 14)
+  assert.equal(review.prefixes.tokens.escalate.solved, 40)
+  assert.equal(review.prefixes.tokens.stay.solved, 0)
+  assert.throws(() => costReview(result, events.slice(0, -1)))
   assert(result.robust)
   for (let i = 0; i < log.length; i += 4) {
     const [screen, ...repairs] = log.slice(i, i + 4)
@@ -259,4 +265,21 @@ test('fail closed on missing meter, invalid replay, holdout, duplicate, or lost 
       else await assert.rejects(audit(pool, events, 'seal', 'panel'))
     }
   }
+})
+test('same-budget prefixes stop at the first unaffordable problem and keep all offers', () => {
+  const sample = rows(3, 3, 0)
+  const low = { tokens: 2, activeMs: 2 },
+    expensive = { tokens: 5, activeMs: 2 }
+  const slow = { tokens: 2, activeMs: 5 }
+  const { tokens, activeMs } = prefixes(sample, [
+    { stay: low, relay: low, escalate: low },
+    { stay: low, relay: expensive, escalate: slow },
+    { stay: low, relay: low, escalate: low },
+  ])
+  assert.equal(tokens.limit, 6)
+  assert.equal(tokens.relay.reached, 1)
+  assert.equal(tokens.escalate.solved, 3)
+  assert.deepEqual(activeMs.escalate, { offered: 3, reached: 1, solved: 1, spent: 2 })
+  assert.equal(activeMs.relay.reached, 3)
+  assert.throws(() => prefixes(sample, []))
 })
