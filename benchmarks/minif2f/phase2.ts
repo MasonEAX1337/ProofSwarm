@@ -12,7 +12,7 @@ import { lockedPanel, hash } from './panel.ts'
 import { controls } from './cli.ts'
 import { verify, typecheck } from './verify.ts'
 import { config, development, prompt } from './comparison.ts'
-import { run, audit } from './matched.ts'
+import { run, audit, validateAmendment, type Amendment } from './matched.ts'
 
 const dir = resolve('.data/phase2/matched')
 function save(name: string, value: unknown) {
@@ -112,47 +112,110 @@ async function main() {
     save('plan', plan)
     return { digest: hash(plan), assignment: hash(plan.assignment), config }
   }
-  if (cmd !== 'audit' && cmd !== '--live')
-    throw Error('Expected rehearse, seal, --live <digest> or audit')
+  if (!['audit', '--live', 'amend', '--continue'].includes(cmd))
+    throw Error('Expected rehearse, seal, --live <digest>, amend, --continue <digest> or audit')
   const plan = read('plan'),
     digest = hash(plan)
   assert.deepEqual(assignment(), plan.assignment)
   const dbPath = join(dir, 'ledger.sqlite')
+  if (cmd === 'amend' && !arg) {
+    assert.equal(read('started').digest, digest)
+    const current = machine()
+    assert.deepEqual({ ...current, git: plan.machine.git }, plan.machine)
+    const db = new BudgetLedger(dbPath)
+    try {
+      const events = db.events(config.campaign)
+      const last = events.at(-1),
+        reserved = events.at(-2)
+      assert(events.length === 11 && last?.kind === 'settle' && reserved?.kind === 'reserve')
+      assert(
+        !last.halt &&
+          last.charges[0].evidence?.fault === 'checker' &&
+          reserved.request.context.role === 'handoff',
+      )
+      const task = tasks[2],
+        proof = last.charges[0].evidence?.proof
+      assert.equal(task.statementHash, reserved.request.context.target)
+      assert(typeof proof === 'string')
+      const check = () => verify(task, { kind: 'direct', proof }, config.checkMs, true)
+      const note = {
+        priorTip: last.digest,
+        original: digest,
+        git: current.git,
+        confirmation: await check(),
+        repeat: await check(),
+      }
+      await validateAmendment(tasks, events, digest, note)
+      save('amendment', note)
+      return {
+        digest: hash(note),
+        previousCalls: 5,
+        untouched: tasks.length - 3,
+        exploratory: true,
+      }
+    } finally {
+      db.close()
+    }
+  }
   if (cmd === 'audit' && !arg) {
     assert.equal(read('started').digest, digest)
     const db = new BudgetLedger(dbPath)
     try {
       const result = await audit(tasks, db, digest)
+      if (result.exploratory) {
+        const amendment = read('amendment')
+        const change = db
+          .events(config.campaign)
+          .find((e) => e.kind === 'decision' && e.run === 'amendment')
+        assert(change?.kind === 'decision')
+        assert.deepEqual(amendment, change.detail)
+        assert.equal(read('continued').digest, hash(amendment))
+      }
       assert.deepEqual(read('report'), result)
       return result
     } finally {
       db.close()
     }
   }
-  assert(cmd === '--live' && arg === digest, 'Missing or changed digest')
+  const note: Amendment | undefined = cmd === '--continue' ? read('amendment') : undefined
+  assert(
+    (cmd === '--live' && arg === digest) || (note && arg === hash(note)),
+    'Missing or changed digest',
+  )
   const before = () => {
     assert.equal(hash(read('plan')), digest)
-    assert.deepEqual(machine(), plan.machine, 'Environment changed')
+    if (note) assert.equal(hash(read('amendment')), arg)
+    assert.deepEqual(
+      machine(),
+      { ...plan.machine, git: note?.git ?? plan.machine.git },
+      'Environment changed',
+    )
   }
   before()
   assert(await signedIn(), 'ChatGPT login required')
-  save('started', { digest, at: Date.now() })
+  save(note ? 'continued' : 'started', { digest: arg, at: Date.now() })
   const db = new BudgetLedger(dbPath)
   try {
-    const report = await run(tasks, db, digest, {
-      before,
-      generate: (text, ms) => requestJSON(text, proofSchema, config.model, ms, config.effort),
-      check: verify,
-      notify: (s) =>
-        console.error(
-          JSON.stringify({
-            completed: s.offered,
-            calls: s.physical.calls,
-            tokens: s.physical.tokens,
-            paired: s.triggered,
-          }),
-        ),
-    })
+    const report = await run(
+      tasks,
+      db,
+      digest,
+      {
+        before,
+        generate: (text, ms) => requestJSON(text, proofSchema, config.model, ms, config.effort),
+        check: (t, s, ms) => verify(t, s, ms, true),
+        notify: (s) =>
+          console.error(
+            JSON.stringify({
+              completed: s.offered,
+              calls: s.physical.calls,
+              tokens: s.physical.tokens,
+              paired: s.triggered,
+            }),
+          ),
+      },
+      note,
+    )
     const checked = await audit(tasks, db, digest)
     assert.deepEqual(checked.stats, report.stats)
     save('report', checked)

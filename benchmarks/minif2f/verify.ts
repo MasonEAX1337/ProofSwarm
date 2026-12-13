@@ -92,13 +92,81 @@ export function inspect(code: string, name: string, result: { code: number; out:
     },
   }
 }
-export async function verify(t: Task, submission: Submission, ms = 180000) {
+// A bounded tactic can exhaust Lean's deterministic limits while the worker
+// continues normally. Only classify a structured rejection inside the tactic
+// with a subsequent audit. This branch can never accept a proof.
+export function boundedInspection(code: string, result: { code: number; out: string }) {
+  try {
+    return inspect(code, 'candidate', result)
+  } catch (error) {
+    if (
+      result.code !== 1 ||
+      /(out of memory|timed out|stack overflow|killed process|interrupted)/i.test(result.out)
+    )
+      throw error
+    const messages = result.out
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+    const lines = code.trimEnd().split('\n')
+    const start = lines.findIndex((s) => s.startsWith('theorem candidate ')) + 1
+    const stop =
+      lines.findIndex((s) => s.startsWith('example : PSGoal') || s === '#print axioms candidate') +
+      1
+    if (
+      !start ||
+      stop <= start ||
+      !messages.every(
+        (m) =>
+          m.fileName === 'Helper.lean' &&
+          typeof m.data === 'string' &&
+          Number.isInteger(m.pos?.line),
+      )
+    )
+      throw error
+    const limits = messages.filter(
+      (m) =>
+        m.severity === 'error' &&
+        m.pos.line > start &&
+        m.pos.line < stop &&
+        ((m.kind === 'runtime.maxRecDepth' &&
+          m.data.startsWith('maximum recursion depth has been reached')) ||
+          (m.kind === 'runtime.maxHeartbeats' &&
+            m.data.includes('deterministic') &&
+            m.data.includes('timeout'))),
+    )
+    const reports = messages.filter(
+      (m) =>
+        m.severity === 'information' &&
+        m.pos.line === lines.length &&
+        m.pos.column === 0 &&
+        !m.caption &&
+        m.data.startsWith("'candidate' depends on axioms: ["),
+    )
+    if (
+      !limits.length ||
+      reports.length !== 1 ||
+      messages.indexOf(reports[0]) <= messages.indexOf(limits[0])
+    )
+      throw error
+    const failure = inspectHelper(code, 'candidate', result.code, result.out)
+    if (failure.ok) throw error
+    return {
+      ok: false as const,
+      log: failure.log,
+      limit: String(limits[0].kind),
+      source: sha(code),
+    }
+  }
+}
+export async function verify(t: Task, submission: Submission, ms = 180000, bounded = false) {
   const p = lockedPanel()
   const fixed = p.chosen.find((x) => x.id === t.id)
   assert.deepEqual(t, fixed, 'Task differs from sealed benchmark')
   assert(t.split === 'Valid', 'Holdout sealed')
   const code = candidate(t, submission)
-  const checked = inspect(code, 'candidate', await contestWorker(code, ms))
+  const result = await contestWorker(code, ms)
+  const checked = bounded ? boundedInspection(code, result) : inspect(code, 'candidate', result)
   const final = submission.kind === 'combine' || submission.kind === 'direct'
   return {
     ...checked,

@@ -127,3 +127,101 @@ test('insufficient time for the whole block prevents any live reservation', asyn
     db.close()
   }
 })
+
+import { boundedInspection } from '../benchmarks/minif2f/verify.ts'
+import { sha } from '../verifier/official/pins.ts'
+test('only normal, located deterministic limit errors with a final audit count as bounded rejections', () => {
+  const source = candidate(tasks[0], { kind: 'direct', proof: 'omega' })
+  const n = source.trimEnd().split('\n').length
+  const line = source.split('\n').findIndex((s) => s === '  omega') + 1
+  const error = {
+    kind: 'runtime.maxRecDepth',
+    severity: 'error',
+    pos: { line, column: 3 },
+    fileName: 'Helper.lean',
+    data: 'maximum recursion depth has been reached',
+  }
+  const audit = {
+    kind: '[anonymous]',
+    severity: 'information',
+    fileName: 'Helper.lean',
+    data: "'candidate' depends on axioms: [sorryAx]",
+    pos: { line: n, column: 0 },
+  }
+  const input = (msg: unknown, code = 1) => ({
+    code,
+    out: JSON.stringify(msg) + '\n' + JSON.stringify(audit),
+  })
+  const v = boundedInspection(source, input(error))
+  assert(!v.ok && 'limit' in v && v.limit === error.kind && v.source === sha(source))
+  assert.throws(() => boundedInspection(source, input(error, 137)))
+  assert.throws(() => boundedInspection(source, input({ ...error, kind: 'other' })))
+  assert.throws(() => boundedInspection(source, input({ ...error, pos: { line: 2, column: 1 } })))
+  assert.throws(() => boundedInspection(source, { code: 1, out: JSON.stringify(error) }))
+  assert.throws(() =>
+    boundedInspection(source, input({ ...error, data: error.data + ' out of memory' })),
+  )
+  assert.throws(() => inspect(source, 'candidate', input(error)))
+})
+test('an explicit limit amendment keeps every prior charge, reuses the prior block and disallows promotion or a second restart', async () => {
+  const cohort = Array.from(
+    { length: 4 },
+    (_, i) =>
+      extract('theorem amc_case_' + i + ' (x : ℕ) : x + ' + i + ' ≥ x := by\n  sorry', 'Valid')
+        .rows[0],
+  )
+  const db = new BudgetLedger(':memory:')
+  let generated = 0
+  const io: IO = {
+    ...stub,
+    generate: async () => ({
+      response: JSON.stringify({
+        proof: ++generated === 3 || generated === 4 ? 'skip' : 'omega',
+        note: '',
+      }),
+      metadata: { tokens: 7 },
+    }),
+    check: async (...args) => {
+      if (generated === 5) throw Error('checker')
+      return stub.check(...args)
+    },
+  }
+  try {
+    await assert.rejects(run(cohort, db, 'seal', io), /halted/)
+    const original = db.events(config.campaign)
+    assert.equal(original.length, 11)
+    const task = cohort[2]
+    const limit = {
+      stage: 'direct' as const,
+      target: task.statementHash,
+      panel: lock.digest,
+      log: 'maximum recursion depth has been reached',
+      limit: 'runtime.maxRecDepth',
+      ok: false,
+      solved: false,
+      source: sha(candidate(task, { kind: 'direct', proof: 'omega' })),
+    }
+    const amendment = {
+      confirmation: limit,
+      repeat: limit,
+      priorTip: original.at(-1)!.digest,
+      original: 'seal',
+      git: 'revision',
+    }
+    await assert.rejects(run(cohort, db, 'seal', io, { ...amendment, priorTip: 'wrong' }))
+    await assert.rejects(
+      run(cohort, db, 'seal', io, { ...amendment, repeat: { ...limit, ok: true } }),
+    )
+    const result = await run(cohort, db, 'seal', io, amendment)
+    assert.equal(generated, 6)
+    assert.equal(result.remaining?.offered, 1)
+    assert.equal(result.stopped?.offered, 3)
+    assert.equal(result.stats.advance, false)
+    assert.equal(result.stats.physical.tokens, 42)
+    assert.deepEqual(db.events(config.campaign).slice(0, 11), original)
+    assert.equal((await audit(cohort, db, 'seal')).tip, result.tip)
+    await assert.rejects(run(cohort, db, 'seal', io, amendment))
+  } finally {
+    db.close()
+  }
+})

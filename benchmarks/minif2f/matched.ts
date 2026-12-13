@@ -26,6 +26,8 @@ type Verdict = {
   target: string
   panel: string
   log: string
+  limit?: string
+  source?: string
   receipt?: unknown
 }
 export type IO = {
@@ -61,6 +63,10 @@ async function evaluate(job: Job, proof: string | null, next: Check) {
     assert.equal(v.stage, sub.kind)
     assert.equal(v.solved, v.ok && (sub.kind === 'direct' || sub.kind === 'combine'))
     assert(v.log.trim())
+    if (v.limit) {
+      assert(!v.ok && ['runtime.maxRecDepth', 'runtime.maxHeartbeats'].includes(v.limit))
+      assert.equal(v.source, source)
+    }
     if (v.ok) {
       assert(audited(v.log, 'candidate'))
       assert.deepEqual(v.receipt, {
@@ -100,8 +106,18 @@ const receipt = (r: Observation) => ({
   ms: r.ms,
   format: r.proof !== null,
 })
-const report = (rows: Pair[]) => ({
-  stats: summary(rows),
+export type Amendment = {
+  priorTip: string
+  git: string
+  original: string
+  confirmation: Verdict
+  repeat: Verdict
+}
+const report = (rows: Pair[], note?: Amendment) => ({
+  stats: note ? { ...summary(rows), advance: false } : summary(rows),
+  ...(note
+    ? { exploratory: true, stopped: summary(rows.slice(0, 3)), remaining: summary(rows.slice(3)) }
+    : {}),
   pairs: rows.map(({ calls, ...rest }) => ({ ...rest, calls: calls.map(receipt) })),
 })
 const preamble = (tasks: Task[], digest: string) => ({
@@ -115,11 +131,108 @@ function capacity(calls: number, tokens: number, seconds: number, t: Task) {
     'Insufficient matched block reserve',
   )
 }
-export async function run(tasks: Task[], ledger: BudgetLedger, digest: string, io: IO) {
-  assert.equal(ledger.events(campaign).length, 0, 'Campaign already started')
+
+type Events = ReturnType<BudgetLedger['events']>
+function replay(events: Events, digest: string, note?: Amendment) {
+  const start = events[0]
+  let i = 1,
+    total = 0,
+    count = 0
+  const ask = async (job: Job) => {
+    const held = events[i++],
+      settled = events[i++]
+    assert(held.kind === 'reserve' && settled.kind === 'settle' && !settled.halt)
+    assert.deepEqual(held.request, {
+      campaign,
+      run: runKey(job),
+      scope: digest,
+      at: 0,
+      width: 1,
+      caps,
+      runCaps: slot,
+      perCallTokens: slot.tokens,
+      minSeconds: slot.seconds,
+      context: identify(job),
+    })
+    assert.equal(settled.ticket, held.digest)
+    assert.equal(settled.run, runKey(job))
+    assert.equal(settled.charges.length, 1)
+    const charge = settled.charges[0],
+      e = { ...charge.evidence } as Evidence
+    const tokens = z.int().positive().parse(charge.tokens)
+    assert.equal(z.object({ tokens: z.int().positive() }).parse(e.usage).tokens, tokens)
+    const ms = settled.time - held.time
+    assert(
+      ms >= e.generateMs && e.generateMs >= 0 && ms <= slot.seconds * 1000 && tokens <= slot.tokens,
+    )
+    assert(++count <= caps.calls && total + slot.tokens <= caps.tokens)
+    total += tokens
+    if (charge.evidence?.fault) {
+      assert(note && settled.digest === note.priorTip && charge.evidence.fault === 'checker')
+      assert(job.role === 'handoff' && e.checks.length === 0 && e.proof)
+      assert(!note.confirmation.ok && note.confirmation.limit)
+      assert.deepEqual(note.confirmation, note.repeat)
+      e.checks = [note.confirmation]
+    }
+    let cursor = 0
+    const verdict = await evaluate(job, e.proof, async () => e.checks[cursor++])
+    assert.equal(cursor, e.checks.length)
+    return { role: job.role, proof: e.proof, ...verdict, ms, tokens }
+  }
+  const reserve = (t: Task) => {
+    capacity(
+      caps.calls - count,
+      caps.tokens - total,
+      caps.seconds - (events[i - 1].time - start.time) / 1000,
+      t,
+    )
+  }
+  return { ask, reserve, position: () => i, total: () => total }
+}
+// The only adjustment admitted is a reproducible deterministic rejection
+// on the last branch of the interrupted first block. No new model response.
+export async function validateAmendment(
+  tasks: Task[],
+  events: Events,
+  digest: string,
+  note: Amendment,
+) {
+  assert.equal(note.original, digest)
+  assert.equal(events.length, 11)
+  assert.equal(events.at(-1)?.digest, note.priorTip)
+  const start = events[0],
+    last = events.at(-1)
+  assert(
+    start.kind === 'decision' &&
+      start.run === 'start' &&
+      last?.kind === 'settle' &&
+      last.charges[0].evidence?.fault === 'checker',
+  )
+  assert.deepEqual(start.detail, preamble(tasks, digest))
+  const reader = replay(events, digest, note)
+  const rows = await play(tasks.slice(0, 3), reader.ask, reader.reserve)
+  assert.equal(reader.position(), events.length)
+  assert.equal(rows.at(-1)?.calls.at(-1)?.role, 'handoff')
+  return rows
+}
+
+export async function run(
+  tasks: Task[],
+  ledger: BudgetLedger,
+  digest: string,
+  io: IO,
+  note?: Amendment,
+) {
+  const prior = ledger.events(campaign)
+  const history = note ? await validateAmendment(tasks, prior, digest, note) : []
+  const recorded = history.flatMap((row) => row.calls)
+  const seen = new Set(history.map((r) => r.target))
+  if (!note) assert.equal(ledger.events(campaign).length, 0, 'Campaign already started')
   tasks.forEach((task) => prompt({ task, role: 'probe' }))
-  ledger.record(campaign, 'start', preamble(tasks, digest))
+  if (note) ledger.record(campaign, 'amendment', note)
+  else ledger.record(campaign, 'start', preamble(tasks, digest))
   const reserve = (t: Task, rows: Pair[]) => {
+    if (seen.has(t.statementHash)) return
     io.before()
     const remaining = ledger.available(campaign, t.statementHash, caps, caps)
     capacity(remaining.calls, remaining.tokens, remaining.seconds, t)
@@ -128,6 +241,12 @@ export async function run(tasks: Task[], ledger: BudgetLedger, digest: string, i
   const rows = await play(
     tasks,
     async (job) => {
+      if (seen.has(job.task.statementHash)) {
+        const entry = recorded.shift()
+        assert(entry && entry.role === job.role)
+        return entry
+      }
+      assert.equal(recorded.length, 0)
       io.before()
       const ticket = ledger.reserve({
         campaign,
@@ -192,12 +311,20 @@ export async function run(tasks: Task[], ledger: BudgetLedger, digest: string, i
     },
     reserve,
   )
-  const output = report(rows)
+  const output = report(rows, note)
   const tip = ledger.record(campaign, 'end', output)
   return { ...output, tip }
 }
 export async function audit(tasks: Task[], ledger: BudgetLedger, digest: string) {
-  const events = ledger.events(campaign)
+  const all = ledger.events(campaign)
+  const changes = all.filter((x) => x.kind === 'decision' && x.run === 'amendment')
+  assert(changes.length <= 1)
+  const note = changes[0]?.kind === 'decision' ? (changes[0].detail as Amendment) : undefined
+  if (note) {
+    assert.equal(all.indexOf(changes[0]), 11)
+    await validateAmendment(tasks, all.slice(0, 11), digest, note)
+  }
+  const events = all.filter((x) => x !== changes[0])
   const start = events[0],
     end = events.at(-1)
   assert(
@@ -208,61 +335,13 @@ export async function audit(tasks: Task[], ledger: BudgetLedger, digest: string)
     'Incomplete campaign',
   )
   assert.deepEqual(start.detail, preamble(tasks, digest))
-  let i = 1,
-    total = 0,
-    count = 0
-  const rows = await play(
-    tasks,
-    async (job) => {
-      const held = events[i++],
-        settled = events[i++]
-      assert(held.kind === 'reserve' && settled.kind === 'settle' && !settled.halt)
-      assert.deepEqual(held.request, {
-        campaign,
-        run: runKey(job),
-        scope: digest,
-        at: 0,
-        width: 1,
-        caps,
-        runCaps: slot,
-        perCallTokens: slot.tokens,
-        minSeconds: slot.seconds,
-        context: identify(job),
-      })
-      assert.equal(settled.ticket, held.digest)
-      assert.equal(settled.run, runKey(job))
-      assert.equal(settled.charges.length, 1)
-      const charge = settled.charges[0],
-        e = charge.evidence as Evidence
-      const tokens = z.int().positive().parse(charge.tokens)
-      assert.equal(z.object({ tokens: z.int().positive() }).parse(e.usage).tokens, tokens)
-      const ms = settled.time - held.time
-      assert(
-        ms >= e.generateMs &&
-          e.generateMs >= 0 &&
-          ms <= slot.seconds * 1000 &&
-          tokens <= slot.tokens,
-      )
-      assert(++count <= caps.calls && total + slot.tokens <= caps.tokens)
-      total += tokens
-      let cursor = 0
-      const verdict = await evaluate(job, e.proof, async () => e.checks[cursor++])
-      assert.equal(cursor, e.checks.length)
-      return { role: job.role, proof: e.proof, ...verdict, ms, tokens }
-    },
-    (t) => {
-      capacity(
-        caps.calls - count,
-        caps.tokens - total,
-        caps.seconds - (events[i - 1].time - start.time) / 1000,
-        t,
-      )
-    },
-  )
-  assert.equal(i, events.length - 1)
+
+  const reader = replay(events, digest, note)
+  const rows = await play(tasks, reader.ask, reader.reserve)
+  assert.equal(reader.position(), events.length - 1)
   assert(end.time - start.time <= caps.seconds * 1000)
-  const output = report(rows)
+  const output = report(rows, note)
   assert.deepEqual(end.detail, output)
-  assert.equal(total, output.stats.physical.tokens)
+  assert.equal(reader.total(), output.stats.physical.tokens)
   return { ...output, tip: end.digest, wallMs: end.time - start.time }
 }
