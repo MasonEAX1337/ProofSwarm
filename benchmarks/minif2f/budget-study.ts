@@ -4,6 +4,7 @@ import { memoryReceipt, WorkerMemoryLimit } from '../../server/mathlib.ts'
 import { decodeProof } from '../../server/proofs.ts'
 import { sha } from '../../verifier/official/pins.ts'
 import { prompt } from './comparison.ts'
+import { boundedInspection, candidate } from './verify.ts'
 import { type Task } from './panel.ts'
 import { type Bill, type Verdict, evaluate } from './prospective.ts'
 import { model, SessionFault, validateTurn, type Effort, type Turn } from './threads.ts'
@@ -320,17 +321,139 @@ async function drive(
     reasoningRatio: ratio,
     medium: summary(rows, 'medium'),
     xhigh: summary(rows, 'xhigh'),
-    tests: stop === 'complete' ? contrasts(rows) : null,
+    tests: stop === 'complete' && rows.length === study.size ? contrasts(rows) : null,
   }
 }
+
+export type Recheck = { source: string; out: { code: number; out: string } }
+// The stopped journal remains immutable. A personally inspected, twice
+// reproduced deterministic diagnostic can qualify the untouched suffix for
+// a separate descriptive block. Never run the interrupted family again.
+export async function inspectInterruption(
+  tasks: Task[],
+  events: Events,
+  scope: string,
+  panel: string,
+  checks: Recheck[],
+) {
+  const first = events[0],
+    held = events.at(-2),
+    last = events.at(-1)
+  assert(first?.kind === 'decision' && first.run === 'start')
+  assert.deepEqual(first.detail, initial(tasks, scope, panel))
+  assert(
+    held?.kind === 'reserve' &&
+      last?.kind === 'settle' &&
+      !last.halt &&
+      last.ticket === held.digest,
+  )
+  const index = Number(held.request.context.index)
+  assert(Number.isInteger(index) && index >= study.checkpoint && index + 1 < tasks.length)
+  const t = tasks[index],
+    slots = probes(t)
+  assert.equal(last.run, t.statementHash)
+  assert.deepEqual(held.request, charge(t, slots, scope, index, 0))
+  let pos = 1
+  const prior = await drive(
+    tasks.slice(0, index),
+    scope,
+    panel,
+    () => true,
+    async (_t, _slots, r) => {
+      const a = events[pos++],
+        b = events[pos++]
+      assert(a.kind === 'reserve' && b.kind === 'settle' && !b.halt && b.ticket === a.digest)
+      assert.deepEqual(a.request, r)
+      assert.equal(b.run, r.run)
+      assert(a.time >= events[pos - 3].time && b.time >= a.time)
+      for (const c of b.charges as Charge[]) {
+        const e = c.evidence
+        assert(e.generationMs + e.checkMs <= b.time - a.time)
+        if (e.memory)
+          assert.deepEqual(memoryReceipt(e.memory.name, e.memory.events, a.time, b.time), e.memory)
+      }
+      return b.charges as Charge[]
+    },
+  )
+  assert.equal(pos, events.length - 2)
+  assert.equal(prior.stop, 'complete')
+  assert.equal(prior.tests, null)
+  assert.equal(last.charges.length, 2)
+  assert.equal(checks.length, 2)
+  const physical = { ...prior.physical }
+  assert(held.time >= events[pos - 1].time && last.time >= held.time)
+  assert(
+    canStart({
+      calls: caps.calls - physical.calls,
+      tokens: caps.tokens - physical.tokens,
+      seconds: caps.seconds - (held.time - first.time) / 1000,
+    }),
+  )
+  for (const [i, b] of (last.charges as Charge[]).entries()) {
+    const e = b.evidence,
+      u = e.turn
+    assert(u && u.effort === slots[i].effort && u.model === model)
+    validateTurn(u.usage, u.cumulative)
+    assert(
+      b.tokens === u.usage.totalTokens &&
+        b.tokens <= levels[u.effort].tokens &&
+        e.usage?.tokens === b.tokens,
+    )
+    assert(e.generationMs + e.checkMs <= last.time - held.time)
+    add(physical, e)
+    if (i === 0) {
+      assert.equal(evaluate(t, b, panel, levels[u.effort].tokens).status, 'rejected')
+      continue
+    }
+    assert(e.fault === 'checker' && e.proof && !e.checks.length && !e.expired && !e.memory)
+    const code = candidate(t, { kind: 'direct', proof: e.proof })
+    assert.equal(checks[0].source, sha(code))
+    assert.equal(checks[1].source, sha(code))
+    assert.deepEqual(checks[0].out, checks[1].out)
+    const v = boundedInspection(code, checks[0].out)
+    assert(!v.ok && 'limit' in v && v.limit === 'nested.runtime.maxRecDepth')
+  }
+  assert(
+    physical.calls <= caps.calls &&
+      physical.tokens <= caps.tokens &&
+      last.time - first.time <= caps.seconds * 1000,
+  )
+  return {
+    prior,
+    opening: {
+      entries: events.length,
+      tip: last.digest,
+      started: first.time,
+      used: index + 1,
+      physical,
+      source: checks[0].source,
+      diagnostic: sha(checks[0].out.out),
+    },
+  }
+}
+type Opening = Awaited<ReturnType<typeof inspectInterruption>>['opening']
+function block(tasks: Task[], events: Events, opening?: Opening) {
+  if (!opening) return tasks
+  const first = events[0],
+    held = events[opening.entries - 2]
+  assert(first.kind === 'decision' && first.time === opening.started && held.kind === 'reserve')
+  assert.equal(Number(held.request.context.index) + 1, opening.used)
+  assert.equal(events[opening.entries - 1]?.digest, opening.tip)
+  assert.deepEqual(first.detail.targets, initial(tasks, '', '').targets)
+  return tasks.slice(opening.used)
+}
+
 export async function conductStudy(
   tasks: Task[],
   db: BudgetLedger,
   scope: string,
   panel: string,
   io: Environment,
+  opening?: Opening,
 ) {
-  assert(!db.events(campaign).length, 'Single use')
+  const history = db.events(campaign)
+  assert.equal(history.length, opening?.entries ?? 0, 'Single use')
+  const pool = block(tasks, history, opening)
   io.before()
   db.record(campaign, 'start', initial(tasks, scope, panel))
   const workers = new Map<Effort, Writer>()
@@ -340,7 +463,7 @@ export async function conductStudy(
   }
   try {
     const report = await drive(
-      tasks,
+      pool,
       scope,
       panel,
       (t) => {
@@ -357,7 +480,15 @@ export async function conductStudy(
   }
 }
 
-export async function auditStudy(tasks: Task[], events: Events, scope: string, panel: string) {
+export async function auditStudy(
+  tasks: Task[],
+  all: Events,
+  scope: string,
+  panel: string,
+  opening?: Opening,
+) {
+  const pool = block(tasks, all, opening)
+  const events = all.slice(opening?.entries ?? 0)
   const first = events[0],
     end = events.at(-1)
   assert(
@@ -372,14 +503,14 @@ export async function auditStudy(tasks: Task[], events: Events, scope: string, p
     tokens = 0,
     i = 1
   const left = (time: number) => ({
-    calls: caps.calls - calls,
-    tokens: caps.tokens - tokens,
-    seconds: caps.seconds - (time - first.time) / 1000,
+    calls: caps.calls - calls - (opening?.physical.calls ?? 0),
+    tokens: caps.tokens - tokens - (opening?.physical.tokens ?? 0),
+    seconds: caps.seconds - (time - (opening?.started ?? first.time)) / 1000,
   })
   let start = 0
   const seen = new Set<string>()
   const report = await drive(
-    tasks,
+    pool,
     scope,
     panel,
     () => {

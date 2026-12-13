@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { BudgetLedger } from '../../server/forecast/ledger.ts'
 import { signedIn } from '../../server/adapters.ts'
@@ -10,11 +10,13 @@ import { packet, controls } from './cli.ts'
 import { contest } from './contest.ts'
 import { machine } from './phase2.ts'
 import { scalingPanel, scalingCheck, scalingPreflight } from './scaling-panel.ts'
-import { study, conductStudy, auditStudy } from './budget-study.ts'
+import { study, conductStudy, auditStudy, inspectInterruption } from './budget-study.ts'
 import { candidate } from './verify.ts'
 import { writerProcess, type Effort } from './threads.ts'
 import { hash, conflict } from './panel.ts'
-const dir = resolve('.data/phase4/comparison')
+const original = resolve('.data/phase4/comparison')
+const suffix = process.argv[2] === '--unused'
+const dir = suffix ? resolve('.data/phase4/unused') : original
 const read = (file: string) => JSON.parse(readFileSync(resolve(dir, file + '.json'), 'utf8'))
 const save = (file: string, o: unknown) =>
   writeFileSync(resolve(dir, file + '.json'), JSON.stringify(o, null, 2) + '\n', {
@@ -67,10 +69,31 @@ async function open(effort: Effort) {
     throw e
   }
 }
+async function inspectOpening() {
+  const load = (s: string) => JSON.parse(readFileSync(resolve(original, s + '.json'), 'utf8'))
+  const plan = load('plan'),
+    scope = hash(plan)
+  assert.deepEqual(plan.spec, spec)
+  assert.equal(scope, load('started').digest)
+  assert.deepEqual(plan.history, exposure())
+  const db = new BudgetLedger(resolve(original, 'ledger.sqlite'))
+  try {
+    return await inspectInterruption(tasks, db.events(study.campaign), scope, digest, [
+      load('../classify'),
+      load('../recheck'),
+    ])
+  } finally {
+    db.close()
+  }
+}
 async function main() {
-  const [cmd, arg, ...extra] = process.argv.slice(2)
+  const [cmd, arg, ...extra] = process.argv.slice(suffix ? 3 : 2)
   assert(!extra.length)
+  const review = suffix ? await inspectOpening() : undefined
+  const opening = review?.opening
+  if (cmd === 'inspect' && review && !arg) return review
   if (cmd === 'rehearse' && !arg) {
+    assert(!suffix)
     const db = new BudgetLedger(':memory:')
     let workers = 0,
       turns = 0
@@ -133,7 +156,15 @@ async function main() {
     const tested = await controls()
     assert.deepEqual(tested, { accepted: 2, rejected: 2 })
     assert.deepEqual(machine(), environment)
-    const plan = { spec, environment, history, checked, tested, created: Date.now() }
+    const plan = {
+      spec,
+      environment,
+      history,
+      checked,
+      tested,
+      ...(opening ? { opening } : {}),
+      created: Date.now(),
+    }
     mkdirSync(dir, { mode: 0o700 })
     save('plan', plan)
     return { digest: hash(plan), assignment, checked: checked.checked, tested, study }
@@ -143,6 +174,7 @@ async function main() {
   const plan = read('plan'),
     scope = hash(plan)
   assert.deepEqual(plan.spec, spec)
+  assert.deepEqual(plan.opening, opening)
   assert.equal(plan.checked.digest, digest)
   assert.equal(plan.checked.checked, study.size)
   assert.deepEqual(plan.tested, { accepted: 2, rejected: 2 })
@@ -152,7 +184,7 @@ async function main() {
     assert.equal(read('started').digest, scope)
     const db = new BudgetLedger(path)
     try {
-      const report = await auditStudy(tasks, db.events(study.campaign), scope, digest)
+      const report = await auditStudy(tasks, db.events(study.campaign), scope, digest, opening)
       assert.deepEqual(report, read('report'))
       return report
     } finally {
@@ -166,16 +198,24 @@ async function main() {
   }
   before()
   assert(await signedIn())
+  if (opening) copyFileSync(resolve(original, 'ledger.sqlite'), path, constants.COPYFILE_EXCL)
   save('started', { digest: scope, at: Date.now() })
   const db = new BudgetLedger(path)
   try {
-    const run = await conductStudy(tasks, db, scope, digest, {
-      before,
-      writer: open,
-      check: scalingCheck,
-      progress: (event) => console.error(JSON.stringify({ ...event, at: Date.now() })),
-    })
-    const result = await auditStudy(tasks, db.events(study.campaign), scope, digest)
+    const run = await conductStudy(
+      tasks,
+      db,
+      scope,
+      digest,
+      {
+        before,
+        writer: open,
+        check: scalingCheck,
+        progress: (event) => console.error(JSON.stringify({ ...event, at: Date.now() })),
+      },
+      opening,
+    )
+    const result = await auditStudy(tasks, db.events(study.campaign), scope, digest, opening)
     assert.equal(result.tip, run.tip)
     save('report', result)
     return result

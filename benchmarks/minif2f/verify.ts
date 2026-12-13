@@ -131,6 +131,14 @@ export function boundedInspection(code: string, result: { code: number; out: str
         m.pos.line < stop &&
         ((m.kind === 'runtime.maxRecDepth' &&
           m.data.startsWith('maximum recursion depth has been reached')) ||
+          (m.kind === 'nested.runtime.maxRecDepth' &&
+            m.data.includes(
+              'failed with a nested error:\nmaximum recursion depth has been reached',
+            )) ||
+          (m.kind === 'nested.runtime.maxHeartbeats' &&
+            m.data.includes('failed with a nested error:\n') &&
+            m.data.includes('deterministic') &&
+            m.data.includes('timeout')) ||
           (m.kind === 'runtime.maxHeartbeats' &&
             m.data.includes('deterministic') &&
             m.data.includes('timeout'))),

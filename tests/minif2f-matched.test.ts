@@ -154,6 +154,18 @@ test('only normal, located deterministic limit errors with a final audit count a
   })
   const v = boundedInspection(source, input(error))
   assert(!v.ok && 'limit' in v && v.limit === error.kind && v.source === sha(source))
+  for (const [kind, message] of [
+    ['nested.runtime.maxRecDepth', error.data],
+    ['nested.runtime.maxHeartbeats', '(deterministic) timeout at simplifier'],
+  ]) {
+    const nested = { ...error, kind, data: 'Tactic failed with a nested error:\n' + message }
+    const rejected = boundedInspection(source, input(nested))
+    assert(!rejected.ok && 'limit' in rejected && rejected.limit === kind)
+    assert.throws(() => boundedInspection(source, input(nested, 137)))
+    assert.throws(() => boundedInspection(source, input({ ...nested, kind: 'other' })))
+    assert.throws(() => boundedInspection(source, input({ ...nested, data: message })))
+    assert.throws(() => boundedInspection(source, { code: 1, out: JSON.stringify(nested) }))
+  }
   assert.throws(() => boundedInspection(source, input(error, 137)))
   assert.throws(() => boundedInspection(source, input({ ...error, kind: 'other' })))
   assert.throws(() => boundedInspection(source, input({ ...error, pos: { line: 2, column: 1 } })))

@@ -12,6 +12,7 @@ import {
   study,
   conductStudy,
   auditStudy,
+  inspectInterruption,
   type Environment,
 } from '../benchmarks/minif2f/budget-study.ts'
 
@@ -249,4 +250,58 @@ test('Putnam extraction admits only exact bare, standalone statements', () => {
   ])
     assert(!putnamHeader(id, s))
   assert(!putnamHeader('putnam_1999_a2', file))
+})
+
+test('two matching nested-limit checks permit only a descriptive unused block within the original clock', async (t) => {
+  const db = new BudgetLedger(':memory:')
+  t.after(() => db.close())
+  const { io } = fixture()
+  let n = 0
+  const check = io.check
+  io.check = async (...args) => {
+    if (args[0] === tasks[12] && ++n === 2) throw Error('nested')
+    return check(...args)
+  }
+  await assert.rejects(conductStudy(tasks, db, 'scope', 'pool', io), /checker/)
+  const es = db.events(study.campaign)
+  const code = candidate(tasks[12], { kind: 'direct', proof: 'skip' })
+  const lines = code.trim().split('\n')
+  const diagnostic = {
+    kind: 'nested.runtime.maxRecDepth',
+    severity: 'error',
+    fileName: 'Helper.lean',
+    pos: { line: lines.indexOf('  skip') + 1, column: 2 },
+    data: 'Tactic failed with a nested error:\nmaximum recursion depth has been reached',
+  }
+  const audit = {
+    kind: '[anonymous]',
+    severity: 'information',
+    fileName: 'Helper.lean',
+    pos: { line: lines.length, column: 0 },
+    data: "'candidate' depends on axioms: [sorryAx]",
+  }
+  const v = {
+    source: sha(code),
+    out: { code: 1, out: [diagnostic, audit].map((x) => JSON.stringify(x)).join('\n') },
+  }
+  const { prior, opening } = await inspectInterruption(tasks, es, 'scope', 'pool', [v, v])
+  assert.equal(prior.rows.length, 12)
+  assert.equal(prior.tests, null)
+  assert.equal(opening.used, 13)
+  assert.equal(opening.physical.calls, 98)
+  await assert.rejects(inspectInterruption(tasks, es, 'scope', 'pool', [v, { ...v, source: 'x' }]))
+  await assert.rejects(inspectInterruption(tasks, es, 'scope', 'pool', [v]))
+  await assert.rejects(conductStudy(tasks, db, 'more', 'pool', io, { ...opening, used: 12 }))
+  const r = await conductStudy(tasks, db, 'more', 'pool', io, opening)
+  assert.equal(r.rows.length, 19)
+  assert.equal(r.rows[0].target, tasks[13].statementHash)
+  assert.equal(r.tests, null)
+  const all = db.events(study.campaign)
+  const audited = await auditStudy(tasks, all, 'more', 'pool', opening)
+  assert.equal(audited.tip, r.tip)
+  assert.equal(db.available(study.campaign, 'extra', study.caps, study.caps).calls, 6)
+  await assert.rejects(conductStudy(tasks, db, 'more', 'pool', io, opening))
+  await assert.rejects(
+    auditStudy(tasks, all, 'more', 'pool', { ...opening, started: opening.started + 1 }),
+  )
 })
