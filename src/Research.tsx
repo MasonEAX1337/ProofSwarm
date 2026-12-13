@@ -1,3 +1,4 @@
+import { Assessment } from './Forecast.tsx'
 import { MathlibBrowser } from './Mathlib.tsx'
 import { useState, useEffect } from 'react'
 import { Search, ArrowUpRight, ArrowRight, ChevronRight, Plus } from 'lucide-react'
@@ -360,6 +361,8 @@ export function NewRun({ state, initial, launch, close }: NewProps) {
   const [agents, count] = useState(3),
     [budget, change] = useState(starting?.official ? (starting.official.reference ? 1 : 2) : 9),
     [minutes, limit] = useState(10),
+    [tokenLimit, setTokens] = useState(250000),
+    [mode, setMode] = useState('shadow'),
     [sending, send] = useState(false),
     [error, err] = useState('')
   const target = state.problems.find((p) => p.id === problem)!
@@ -377,6 +380,8 @@ export function NewRun({ state, initial, launch, close }: NewProps) {
   }
   const blocked =
     sending ||
+    (usesCodex(engine) &&
+      tokenLimit < 20000 * Math.min(policy === 'single' ? 1 : agents, budget)) ||
     (official ? !state.mathlib : generated ? !state.docker : !state.lean) ||
     state.busy ||
     (usesCodex(engine) && (!state.codex || !!state.authIssue))
@@ -391,6 +396,7 @@ export function NewRun({ state, initial, launch, close }: NewProps) {
               problem,
               engine,
               policy: policy === 'paired' ? 'independent' : policy,
+              guard: { mode, tokenLimit },
               paired: policy === 'paired',
               agents,
               budget,
@@ -494,6 +500,48 @@ export function NewRun({ state, initial, launch, close }: NewProps) {
             />
           </label>
         </div>
+        {!replay && (
+          <>
+            <label>
+              Decision mode
+              <Select
+                label="Decision mode"
+                value={mode}
+                onChange={setMode}
+                options={{
+                  shadow: 'Shadow · Record recommendations',
+                  guarded: 'Guarded · Stop identical failures',
+                  baseline: 'Baseline · Limits only',
+                }}
+              />
+            </label>
+            {usesCodex(engine) && (
+              <label>
+                Token ceiling per run
+                <input
+                  type="number"
+                  min="20000"
+                  max="10000000"
+                  required
+                  value={tokenLimit || ''}
+                  onChange={(e) => setTokens(+e.target.value)}
+                />
+              </label>
+            )}
+            <Assessment
+              config={{
+                problem,
+                engine,
+                policy: policy === 'paired' ? 'independent' : policy,
+                paired: policy === 'paired',
+                agents,
+                budget,
+                minutes,
+                guard: { mode, tokenLimit },
+              }}
+            />
+          </>
+        )}
         {official ? (
           <div className={state.mathlib ? 'soft' : 'notice'}>
             {state.mathlib ? (
@@ -528,7 +576,7 @@ export function NewRun({ state, initial, launch, close }: NewProps) {
               (state.codex
                 ? 'Uses your signed-in ChatGPT allowance. Up to ' +
                   budget * (policy === 'paired' ? 2 : 1) +
-                  ' Codex calls. No token cap. Model · ' +
+                  ' Codex calls. Tokens are checked between waves. The last wave can exceed the ceiling. Model · ' +
                   state.model
                 : 'Sign in using codex login, then refresh Settings.')}
           </div>

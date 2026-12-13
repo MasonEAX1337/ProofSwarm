@@ -93,6 +93,7 @@ export type Attempt = {
   notes?: string
 }
 export type Run = Config & {
+  queue?: { seed: string; priority: number; quotas: Record<string, number> }
   control?: import('./server/forecast/guard.ts').Control
   forecast?: import('./server/forecast/guard.ts').Notice
   id: string

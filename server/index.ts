@@ -1,3 +1,4 @@
+import { buildQueue, queueOrder } from './forecast/queue.ts'
 import { Guard, control, guardInput } from './forecast/guard.ts'
 import { forecastAt } from './forecast/profile.ts'
 import { assessTarget } from './forecast/targets.ts'
@@ -52,7 +53,25 @@ let busy = false
 async function runAll(selected: Run[]) {
   busy = true
   try {
-    for (const r of selected) {
+    let pending = selected.filter((r) => r.status !== 'Stopped')
+    while (pending.length) {
+      let r = pending[0]
+      if (r.queue && r.control) {
+        const finished = runs.filter((x) => x.cohort === r.cohort && !pending.includes(x))
+        const order = queueOrder(pending, ledger, finished)
+        ledger.record(r.control.campaign, 'campaign', { order })
+        const next = order.actual.find((x) => x.eligible)
+        if (!next) {
+          for (const item of pending) {
+            item.status = 'Exhausted'
+            item.reason = order.actual.find((x) => x.id === item.id)?.reason
+            save(item)
+          }
+          break
+        }
+        r = pending.find((x) => x.id === next.id)!
+      }
+      pending = pending.filter((x) => x !== r)
       if (r.status === 'Stopped') continue
       r.status = 'Running'
       delete r.reason
@@ -60,6 +79,13 @@ async function runAll(selected: Run[]) {
       await drive(r, save, undefined, undefined, r.control ? new Guard(r, ledger) : undefined)
       if (['Paused', 'Stopped'].includes(r.status)) break
     }
+  } catch (error) {
+    for (const r of selected)
+      if (r.status === 'Running' || r.status === 'Paused') {
+        r.status = 'Paused'
+        r.reason = error instanceof Error ? error.message : 'Campaign interrupted'
+        save(r)
+      }
   } finally {
     busy = false
   }
@@ -191,6 +217,41 @@ app.get('/api/forecast/:id', (req, res) => {
     res.status(409).json({ error: 'Cannot reconcile campaign' })
   }
 })
+app.post('/api/queue/:action', (req, res) => {
+  const { action } = req.params
+  if (!['preview', 'start'].includes(action)) return res.sendStatus(404)
+  if (busy && action === 'start') return res.status(409).json({ error: 'A run is already active.' })
+  try {
+    const campaign = randomUUID()
+    const selected = buildQueue(req.body, campaign)
+    const order = queueOrder(selected, ledger)
+    const reason = selected.map(unavailable).find(Boolean)
+    const preview = {
+      campaign,
+      order,
+      reason,
+      forecasts: selected.map((r) => ({
+        problem: r.problem,
+        name: r.target.name,
+        forecast: forecastAt(r.target, r.control!, [], 0, 0),
+      })),
+    }
+    if (action === 'preview') return res.json(preview)
+    if (reason || !order.actual.some((r) => r.eligible))
+      return res.status(409).json({ error: reason ?? 'Budget cannot cover a complete attempt.' })
+    ledger.record(campaign, 'campaign', { assignment: req.body, order })
+    for (const r of selected) {
+      r.status = 'Paused'
+      r.reason = 'Queued'
+      runs.unshift(r)
+      save(r)
+    }
+    void runAll(selected)
+    res.json(preview)
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : 'Invalid queue' })
+  }
+})
 app.post('/api/runs', (req, res) => {
   if (busy) return res.status(409).json({ error: 'Another run is active.' })
   const parsed = config.safeParse(req.body)
@@ -247,26 +308,31 @@ app.post('/api/runs/:id/:action', (req, res) => {
     r.budget > r.attempts.length
   ) {
     if (!r.control && usesCodex(r.engine))
-      return res
-        .status(409)
-        .json({
-          error: 'A legacy run has no metered reservation history. Start a new bounded run.',
-        })
+      return res.status(409).json({
+        error: 'A legacy run has no metered reservation history. Start a new bounded run.',
+      })
     if (r.forecast?.problem)
       return res
         .status(409)
         .json({ error: 'Usage or time limit unresolved. No new calls permitted.' })
     const reason = unavailable(r)
     if (reason) return res.status(409).json({ error: reason })
-    void runAll([r])
+    const group = r.queue ? runs.filter((x) => x.cohort === r.cohort && x.status === 'Paused') : [r]
+    if (group.some((x) => x.forecast?.problem || unavailable(x)))
+      return res.status(409).json({ error: 'A queue item requires review.' })
+    void runAll(group)
   } else if (action === 'pause' && r.status === 'Running') {
     r.status = 'Paused'
     r.reason = 'Paused by user'
     save(r)
   } else if (action === 'stop' && ['Running', 'Paused'].includes(r.status)) {
-    r.status = 'Stopped'
-    r.reason = 'Stopped by user'
-    save(r)
+    for (const x of r.queue ? runs.filter((x) => x.cohort === r.cohort) : [r]) {
+      if (['Running', 'Paused'].includes(x.status)) {
+        x.status = 'Stopped'
+        x.reason = 'Stopped by user'
+        save(x)
+      }
+    }
   } else return res.status(409).json({ error: 'Run state changed or another run is active.' })
   res.json(r)
 })

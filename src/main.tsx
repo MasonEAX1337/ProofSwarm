@@ -1,7 +1,18 @@
+import { ForecastPage } from './Forecast.tsx'
 import { StudyProgress } from './StudyStatus.tsx'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { House, FileText, FlaskConical, Layers, Settings, Plus, RefreshCw, X } from 'lucide-react'
+import {
+  House,
+  FileText,
+  FlaskConical,
+  Layers,
+  Activity,
+  Settings,
+  Plus,
+  RefreshCw,
+  X,
+} from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
 import type { State, Run, Attempt, Problem } from '../shared.ts'
@@ -10,7 +21,7 @@ import { demoRuns, demoGraph } from './demo.ts'
 import { Overview } from './Overview.tsx'
 import { Detail, Experiments, NewRun, Problems, type Selection } from './Research.tsx'
 
-const tabs = ['Overview', 'Problems', 'Experiments', 'Proof library']
+const tabs = ['Overview', 'Problems', 'Experiments', 'Proof library', 'Forecast']
 const getTab = () =>
   Math.max(
     0,
@@ -108,7 +119,7 @@ function App() {
             ProofSwarm
           </a>
           <nav>
-            {[House, FileText, FlaskConical, Layers].map((Icon, i) => (
+            {[House, FileText, FlaskConical, Layers, Activity].map((Icon, i) => (
               <a
                 key={i}
                 aria-current={tab === i ? 'page' : undefined}
@@ -132,7 +143,7 @@ function App() {
         <div className="pageHead">
           <h1>{tab ? tabs[tab] : 'Research overview'}</h1>
           <div className="actions">
-            {tab !== 1 && (
+            {tab !== 1 && tab !== 4 && (
               <Select
                 label="Session"
                 options={{
@@ -159,7 +170,9 @@ function App() {
             </button>
           </div>
         )}
-        {tab === 0 ? (
+        {tab === 4 ? (
+          <ForecastPage {...{ state, action, refresh }} />
+        ) : tab === 0 ? (
           <Overview
             {...{ runs, demo, current, open, action, paused }}
             pause={() => pause(!paused)}

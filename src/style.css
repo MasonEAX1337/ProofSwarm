@@ -1384,3 +1384,225 @@ details p {
     grid-row: 1;
   }
 }
+
+.forecastPage,
+.forecastPanel,
+.forecastBox {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.forecastPanel {
+  padding: clamp(16px, 2vw, 30px);
+  grid-template-columns: minmax(0, 1fr);
+}
+.forecastBox {
+  background: #101318;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 15px;
+  gap: 6px;
+  font-size: 14px;
+}
+.forecastBox b,
+.forecastMode,
+.forecastHeading,
+.forecastControls,
+.forecastTargets {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.forecastHeading,
+.forecastControls {
+  justify-content: space-between;
+}
+.forecastMode,
+.forecastBox b {
+  color: var(--lav);
+}
+.forecastMode {
+  font-size: 13px;
+  font-weight: 580;
+}
+.forecastTargets button {
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  color: var(--soft);
+  padding: 6px 12px;
+  font-size: 14px;
+}
+.forecastTargets button[aria-pressed='true'] {
+  color: #e3d6ff;
+  background: #392c52;
+  border-color: #8667b8;
+}
+.forecastControls .fields {
+  flex-direction: row;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.forecastControls input {
+  max-width: 180px;
+}
+.forecastControls .actions {
+  align-self: flex-end;
+}
+.forecastRun {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr 3fr;
+  gap: 12px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.forecastRun span:last-child {
+  color: var(--soft);
+}
+.forecastSummary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 16px;
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 16px;
+}
+.forecastSummary div {
+  font-size: 13px;
+  color: var(--soft);
+}
+.forecastSummary b {
+  display: block;
+  font-size: 18px;
+  color: var(--ink);
+}
+.forecastPanel .actions {
+  flex-wrap: wrap;
+}
+.forecastPanel .tableScroll {
+  overflow-x: auto;
+}
+.forecastPanel table {
+  min-width: 770px;
+}
+.forecastHeading .select {
+  max-width: 100%;
+}
+@media (max-width: 1250px) {
+  nav {
+    gap: 2px;
+    margin-left: 24px;
+  }
+  nav a {
+    padding: 0 8px;
+    gap: 6px;
+  }
+}
+@media (max-width: 1100px) {
+  nav svg {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  nav {
+    overflow-x: auto;
+    gap: 12px;
+    scrollbar-width: none;
+    white-space: nowrap;
+  }
+  .forecastControls .fields label {
+    flex-basis: 42%;
+  }
+  .forecastControls .fields input {
+    max-width: none;
+  }
+  .forecastRun {
+    grid-template-columns: 1fr 1fr;
+  }
+  .forecastTargets {
+    gap: 7px;
+  }
+  .forecastControls .fields button {
+    width: 100%;
+  }
+}
+@media (max-width: 740px) {
+  .bar nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 1px;
+    height: 58px;
+  }
+  .bar nav a {
+    white-space: normal;
+    flex-direction: column;
+    gap: 4px;
+    text-align: center;
+    padding: 0;
+    font-size: clamp(10px, 2.85vw, 13px);
+  }
+  .bar nav a svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+  }
+  .forecastPanel .tableScroll table {
+    min-width: 0;
+  }
+  .forecastPanel table,
+  .forecastPanel tbody {
+    display: block;
+    width: 100%;
+  }
+  .forecastPanel thead {
+    display: none;
+  }
+  .forecastPanel tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+    border-top: 1px solid var(--line);
+    padding: 12px 0;
+  }
+  .forecastPanel tr td {
+    font-size: 13px;
+    border: 0;
+    white-space: normal;
+    padding: 0;
+  }
+  .forecastPanel tr td:first-child {
+    display: none;
+  }
+  .forecastPanel tr td:nth-child(2) {
+    grid-column: 1/-1;
+  }
+  .forecastPanel tr td:nth-child(3)::before {
+    content: 'Proof chance';
+    display: block;
+    color: var(--soft);
+  }
+  .forecastPanel tr td:nth-child(4)::before {
+    content: 'Seconds · p50–p90';
+    display: block;
+    color: var(--soft);
+  }
+  .forecastPanel tr td:nth-child(5)::before {
+    content: 'Tokens';
+    display: block;
+    color: var(--soft);
+  }
+}
+@media (min-width: 741px) {
+  .forecastControls .fields label {
+    flex: 0 0 138px;
+  }
+}
+@media (max-width: 440px) {
+  .bar nav a {
+    font-size: 10px;
+  }
+}
