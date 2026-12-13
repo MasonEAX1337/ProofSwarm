@@ -165,7 +165,41 @@ const contestScript = readFileSync(
   'utf8',
 )
 export const contestWorkerHash = sha(contestScript)
-export function contestWorker(source: string, timeout: number) {
+// An exit of 137 alone could also be an external kill. Require the daemon's
+// ordered memory and death events for this exact ephemeral container.
+export function memoryReceipt(name: string, events: string, start: number, end: number) {
+  if (!/^proofswarm-[a-f0-9-]{36}$/.test(name)) return
+  const lines = events
+    .trim()
+    .split('\n')
+    .map((s) => s.split(' '))
+    .filter((e) => e[2] === name)
+  if (lines.length !== 2) return
+  const [a, b] = lines
+  if (
+    !/^[0-9a-f]{64}$/.test(a[1]) ||
+    a[1] !== b[1] ||
+    a[3] !== 'proofswarm-mathlib:4.33.1' ||
+    b[3] !== a[3] ||
+    a[4] !== 'oom' ||
+    b[4] !== 'die' ||
+    b[5] !== '137' ||
+    ![a[0], b[0]].every((s) => /^\d{19}$/.test(s)) ||
+    a[0] > b[0] ||
+    Number(a[0].slice(0, -6)) < start ||
+    Number(b[0].slice(0, -6)) > end
+  )
+    return
+  return { name, events: lines.map((a) => a.join(' ')).join('\n') }
+}
+export class WorkerMemoryLimit extends Error {
+  receipt: NonNullable<ReturnType<typeof memoryReceipt>>
+  constructor(receipt: NonNullable<ReturnType<typeof memoryReceipt>>) {
+    super('Container memory limit')
+    this.receipt = receipt
+  }
+}
+export function contestWorker(source: string, timeout: number, observeMemory = false) {
   if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 300000)
     throw Error('Invalid benchmark timeout')
   return mathlibWorker(
@@ -180,6 +214,7 @@ export function contestWorker(source: string, timeout: number) {
     source,
     timeout,
     true,
+    observeMemory,
   )
 }
 
@@ -202,13 +237,52 @@ export function helperWorker(module: string, code: string, timeout: number) {
   )
 }
 
-async function mathlibWorker(args: string[], code: string, timeout: number, helper: boolean) {
+async function mathlibWorker(
+  args: string[],
+  code: string,
+  timeout: number,
+  helper: boolean,
+  observeMemory = false,
+) {
   assertPinned()
   const name = 'proofswarm-' + randomUUID()
+  const start = Date.now()
+  let result
   try {
-    return await execute('docker', [...dockerArgs(name, helper), ...args], timeout, undefined, code)
+    result = await execute(
+      'docker',
+      [...dockerArgs(name, helper), ...args],
+      timeout,
+      undefined,
+      code,
+    )
   } catch (e) {
     await execute('docker', ['rm', '--force', name], 5000).catch(() => {})
     throw e
   }
+  if (observeMemory && result.code === 137) {
+    const events = await execute(
+      'docker',
+      [
+        'events',
+        '--since',
+        String(Math.floor(start / 1000) - 1),
+        '--until',
+        (Date.now() / 1000).toFixed(3),
+        '--filter',
+        'type=container',
+        '--filter',
+        'event=oom',
+        '--filter',
+        'event=die',
+        '--format',
+        '{{.TimeNano}} {{.Actor.ID}} {{.Actor.Attributes.name}} {{.Actor.Attributes.image}} {{.Action}} {{.Actor.Attributes.exitCode}}',
+      ],
+      5000,
+    )
+    const receipt = events.code === 0 && memoryReceipt(name, events.out, start, Date.now())
+    if (receipt) throw new WorkerMemoryLimit(receipt)
+    throw Error('Unexplained worker exit')
+  }
+  return result
 }

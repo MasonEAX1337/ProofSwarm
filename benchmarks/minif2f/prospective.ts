@@ -4,7 +4,7 @@ import { sha, versions } from '../../verifier/official/pins.ts'
 import { BudgetLedger } from '../../server/forecast/ledger.ts'
 import { audited, InferenceFault } from '../../server/adapters.ts'
 import { decodeProof } from '../../server/proofs.ts'
-import { contestWorkerHash } from '../../server/mathlib.ts'
+import { contestWorkerHash, memoryReceipt, WorkerMemoryLimit } from '../../server/mathlib.ts'
 import { prompt, type Job } from './comparison.ts'
 import { type Task } from './panel.ts'
 import { candidate } from './verify.ts'
@@ -50,6 +50,7 @@ type Evidence = {
   checkMs: number
   checks: Verdict[]
   expired?: boolean
+  memory?: WorkerMemoryLimit['receipt']
   fault?: string
 }
 type Bill = { tokens: number | null; evidence: Evidence }
@@ -99,6 +100,14 @@ function evaluate(t: Task, b: Bill, panel: string): Item {
   assert.equal(tokens, e.usage?.tokens)
   assert(tokens <= perCall && e.generationMs >= 0 && e.checkMs >= 0)
   const item = { proof: e.proof, tokens, ms: e.generationMs + e.checkMs, log: '' }
+  if (e.memory) {
+    assert(e.proof && !e.expired && !e.checks.length)
+    assert.deepEqual(
+      memoryReceipt(e.memory.name, e.memory.events, 0, Number.MAX_SAFE_INTEGER),
+      e.memory,
+    )
+    return { ...item, status: 'memory' }
+  }
   if (e.proof === null || e.expired) {
     assert(!e.checks.length)
     if (e.expired) assert(e.proof && e.checkMs >= settings.checkerMs)
@@ -168,7 +177,8 @@ async function dispatch(o: Offer, io: IO, db: BudgetLedger, digest: string, pane
       e.checks.push(result)
       if (result.ok) e.checks.push(await check())
     } catch (error) {
-      if (
+      if (error instanceof WorkerMemoryLimit && !e.checks.length) e.memory = error.receipt
+      else if (
         error instanceof Error &&
         error.message === 'Worker timed out' &&
         now() - start >= settings.checkerMs &&
@@ -280,14 +290,124 @@ async function drive(
     decision: stop === 'retry' || stop === 'handoff' ? stop : 'inconclusive',
   }
 }
+type Opening = {
+  tip: string
+  entries: number
+  seen: number
+  calls: number
+  tokens: number
+  started: number
+  memory: WorkerMemoryLimit['receipt']
+}
+
+// A distinct, prospectively sealed study can use the untouched suffix only
+// after a confirmed memory kill before the first statistical look. No
+// inference, credit, or refund is ever issued for the interrupted pair.
+export function quarantine(
+  tasks: Task[],
+  events: Events,
+  digest: string,
+  panel: string,
+  evidence: string,
+): Opening {
+  const first = events[0]
+  assert(first?.kind === 'decision' && first.run === 'start')
+  assert.deepEqual(first.detail, startRecord(tasks, digest, panel))
+  let calls = 0,
+    tokens = 0,
+    index = 0,
+    prior: Item | undefined
+  const rows: Row[] = []
+  for (let i = 1; i < events.length; i += 2) {
+    const held = events[i],
+      settled = events[i + 1]
+    assert(held.kind === 'reserve' && settled?.kind === 'settle' && !settled.halt)
+    assert(held.time >= events[i - 1].time && settled.time >= held.time)
+    const task = tasks[index],
+      o = offered(task, index, prior)
+    assert.deepEqual(held.request, charge(o, digest))
+    assert.equal(settled.ticket, held.digest)
+    assert.equal(settled.run, task.statementHash)
+    assert.equal(settled.charges.length, o.roles.length)
+    const bills = settled.charges as Bill[]
+    for (const b of bills) {
+      assert(b.tokens && b.tokens === b.evidence.usage?.tokens && b.tokens <= perCall)
+      assert(!b.evidence.memory && b.evidence.generationMs >= 0 && b.evidence.checkMs >= 0)
+      assert(b.evidence.generationMs + b.evidence.checkMs <= settled.time - held.time)
+      calls++
+      tokens += b.tokens
+    }
+    assert(
+      calls <= caps.calls &&
+        tokens <= caps.tokens &&
+        settled.time - first.time <= caps.seconds * 1000,
+    )
+    if (i + 2 === events.length) {
+      assert(prior && bills.length === 2 && bills[0].evidence.fault === 'worker')
+      assert(!bills[1].evidence.fault && bills[1].evidence.checkMs === 0)
+      assert(
+        bills.every((b) => b.evidence.proof && !b.evidence.checks.length && !b.evidence.expired),
+      )
+      const name = evidence.trim().split(' ')[2]
+      const memory = memoryReceipt(
+        name,
+        evidence,
+        held.time + Math.max(...bills.map((b) => b.evidence.generationMs)),
+        settled.time,
+      )
+      assert(memory && memory.events === evidence.trim(), 'Missing memory evidence')
+      assert(index + 1 < tasks.length)
+      return {
+        tip: settled.digest,
+        entries: events.length,
+        seen: index + 1,
+        calls,
+        tokens,
+        started: first.time,
+        memory,
+      }
+    }
+    const items = bills.map((b) => evaluate(task, b, panel))
+    if (!prior && items[0].status === 'rejected') {
+      prior = items[0]
+      continue
+    }
+    rows.push({
+      target: task.statementHash,
+      stratum: task.stratum,
+      probe: prior?.status ?? items[0].status,
+      retry: items[o.roles.indexOf('retry')]?.status ?? null,
+      handoff: items[o.roles.indexOf('handoff')]?.status ?? null,
+    })
+    assert(!decide(rows, tasks.length) && results(rows).differences < 7, 'Prior decision or look')
+    prior = undefined
+    index++
+  }
+  throw Error('Expected interrupted pair')
+}
+
+function checkSuffix(tasks: Task[], events: Events, opening: Opening) {
+  const first = events[0]
+  assert(first?.kind === 'decision' && first.run === 'start' && first.time === opening.started)
+  assert.equal(events[opening.entries - 1]?.digest, opening.tip)
+  assert(Array.isArray(first.detail.targets))
+  assert.deepEqual(
+    first.detail.targets.slice(opening.seen),
+    tasks.map((t) => ({ target: t.statementHash, first: sha(offered(t, 0).texts[0]) })),
+  )
+}
+
 export async function conduct(
   tasks: Task[],
   db: BudgetLedger,
   digest: string,
   panel: string,
   io: IO,
+  opening?: Opening,
 ) {
-  assert.equal(db.events(campaign).length, 0, 'Already started')
+  const previous = db.events(campaign)
+  assert.equal(previous.length, opening?.entries ?? 0, 'Already started')
+  if (opening) checkSuffix(tasks, previous, opening)
   const start = startRecord(tasks, digest, panel)
   io.before()
   db.record(campaign, 'start', start)
@@ -301,7 +421,16 @@ export async function conduct(
   const tip = db.record(campaign, 'end', result)
   return { ...result, tip }
 }
-export async function reconstruct(tasks: Task[], events: Events, digest: string, panel: string) {
+export async function reconstruct(
+  tasks: Task[],
+  all: Events,
+  digest: string,
+  panel: string,
+  opening?: Opening,
+) {
+  if (opening) checkSuffix(tasks, all, opening)
+  const events = all.slice(opening?.entries ?? 0)
+  const seenContainers = new Set<string>()
   const first = events[0],
     end = events.at(-1)
   assert(
@@ -316,9 +445,9 @@ export async function reconstruct(tasks: Task[], events: Events, digest: string,
     calls = 0,
     tokens = 0
   const remaining = (time: number) => ({
-    calls: caps.calls - calls,
-    tokens: caps.tokens - tokens,
-    seconds: caps.seconds - (time - first.time) / 1000,
+    calls: caps.calls - calls - (opening?.calls ?? 0),
+    tokens: caps.tokens - tokens - (opening?.tokens ?? 0),
+    seconds: caps.seconds - (time - (opening?.started ?? first.time)) / 1000,
   })
   const data = await drive(
     tasks,
@@ -346,6 +475,12 @@ export async function reconstruct(tasks: Task[], events: Events, digest: string,
       const bills = settled.charges as Bill[]
       calls += bills.length
       for (const bill of bills) {
+        const mem = bill.evidence.memory
+        if (mem) {
+          assert(opening && !seenContainers.has(mem.name))
+          assert.deepEqual(memoryReceipt(mem.name, mem.events, held.time, settled.time), mem)
+          seenContainers.add(mem.name)
+        }
         assert(
           bill.tokens &&
             bill.evidence.generationMs + bill.evidence.checkMs <= settled.time - held.time,
@@ -360,6 +495,7 @@ export async function reconstruct(tasks: Task[], events: Events, digest: string,
   assert.equal(data.physical.tokens, tokens)
   assert.deepEqual(end.detail, data)
   const wallMs = end.time - first.time
-  assert(wallMs <= caps.seconds * 1000 && end.time >= events[i - 1].time)
+  const left = remaining(end.time)
+  assert(left.seconds >= 0 && left.calls >= 0 && left.tokens >= 0 && end.time >= events[i - 1].time)
   return { ...data, tip: end.digest, wallMs }
 }

@@ -48,7 +48,7 @@ export async function preflight() {
   assert(result.ok, result.log.slice(0, 400))
   return { digest, checked: tasks.length, receipt: result.receipt }
 }
-export async function checkDirect(t: Task, proof: string, ms: number) {
+export async function checkDirect(t: Task, proof: string, ms: number, observeMemory = false) {
   assert.equal(t.split, 'Valid', 'Holdout sealed')
   const { tasks, digest } = contest()
   assert.deepEqual(
@@ -57,6 +57,6 @@ export async function checkDirect(t: Task, proof: string, ms: number) {
     'Outside the fresh cohort',
   )
   const code = candidate(t, { kind: 'direct', proof })
-  const out = boundedInspection(code, await contestWorker(code, ms))
+  const out = boundedInspection(code, await contestWorker(code, ms, observeMemory))
   return { ...out, target: t.statementHash, source: sha(code), panel: digest }
 }

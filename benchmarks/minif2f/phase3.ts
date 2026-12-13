@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { BudgetLedger } from '../../server/forecast/ledger.ts'
 import { requestJSON, signedIn } from '../../server/adapters.ts'
@@ -12,10 +12,12 @@ import { machine } from './phase2.ts'
 import { hash } from './panel.ts'
 import { contest, preflight, checkDirect, seed } from './contest.ts'
 import { prompt } from './comparison.ts'
-import { conduct, reconstruct, settings } from './prospective.ts'
+import { conduct, reconstruct, settings, quarantine } from './prospective.ts'
 import { pathProbability } from './evidence.ts'
 
-const dir = resolve('.data/phase3/confirmation')
+const original = resolve('.data/phase3/confirmation')
+const suffix = process.argv[2] === '--suffix'
+const dir = suffix ? resolve('.data/phase3/suffix') : original
 const read = (file: string) => JSON.parse(readFileSync(resolve(dir, file + '.json'), 'utf8'))
 const save = (file: string, data: unknown) =>
   writeFileSync(resolve(dir, file + '.json'), JSON.stringify(data, null, 2) + '\n', {
@@ -39,11 +41,35 @@ function assignment() {
     })),
   }
 }
+function interrupted() {
+  const { tasks, digest } = contest()
+  const plan = JSON.parse(readFileSync(resolve(original, 'plan.json'), 'utf8'))
+  const started = JSON.parse(readFileSync(resolve(original, 'started.json'), 'utf8'))
+  assert.equal(started.digest, hash(plan))
+  assert.deepEqual(plan.spec, assignment())
+  const db = new BudgetLedger(resolve(original, 'ledger.sqlite'))
+  try {
+    return quarantine(
+      tasks,
+      db.events(settings.campaign),
+      started.digest,
+      digest,
+      readFileSync(resolve(original, '../memory.events'), 'utf8'),
+    )
+  } finally {
+    db.close()
+  }
+}
 async function main() {
-  const [cmd, arg, ...extra] = process.argv.slice(2)
+  const [cmd, arg, ...extra] = process.argv.slice(suffix ? 3 : 2)
   assert(!extra.length)
-  const { tasks, digest: panel } = contest()
-  const spec = assignment()
+  const { tasks: pool, digest: panel } = contest()
+  const opening = suffix ? interrupted() : undefined
+  const tasks = pool.slice(opening?.seen ?? 0)
+  const base = assignment()
+  const spec = opening ? { ...base, opening, targets: base.targets.slice(opening.seen) } : base
+  if (cmd === 'inspect' && opening && !arg)
+    return { opening, eligible: tasks.length, assignment: hash(spec) }
   if (cmd === 'preflight' && !arg) return preflight()
   if (cmd === 'rehearse' && !arg) {
     const db = new BudgetLedger(':memory:')
@@ -106,14 +132,14 @@ async function main() {
     digest = hash(plan)
   assert.deepEqual(spec, plan.spec)
   assert.equal(plan.check.digest, panel)
-  assert.equal(plan.check.checked, tasks.length)
+  assert.equal(plan.check.checked, pool.length)
   assert.deepEqual(plan.controls, { accepted: 2, rejected: 2 })
   const dbPath = resolve(dir, 'ledger.sqlite')
   if (cmd === 'audit') {
     assert.equal(read('started').digest, digest)
     const db = new BudgetLedger(dbPath)
     try {
-      const checked = await reconstruct(tasks, db.events(settings.campaign), digest, panel)
+      const checked = await reconstruct(tasks, db.events(settings.campaign), digest, panel, opening)
       assert.deepEqual(read('report'), checked)
       return checked
     } finally {
@@ -127,16 +153,27 @@ async function main() {
   }
   before()
   assert(await signedIn(), 'ChatGPT login required')
+  if (opening) {
+    assert.deepEqual(interrupted(), opening)
+    copyFileSync(resolve(original, 'ledger.sqlite'), dbPath, constants.COPYFILE_EXCL)
+  }
   save('started', { digest, at: Date.now() })
   const db = new BudgetLedger(dbPath)
   try {
-    const result = await conduct(tasks, db, digest, panel, {
-      before,
-      generate: (text, ms) => requestJSON(text, proofSchema, settings.model, ms, settings.effort),
-      check: checkDirect,
-      progress: (value) => console.error(JSON.stringify({ ...value, at: Date.now() })),
-    })
-    const checked = await reconstruct(tasks, db.events(settings.campaign), digest, panel)
+    const result = await conduct(
+      tasks,
+      db,
+      digest,
+      panel,
+      {
+        before,
+        generate: (text, ms) => requestJSON(text, proofSchema, settings.model, ms, settings.effort),
+        check: (t, proof, ms) => checkDirect(t, proof, ms, !!opening),
+        progress: (value) => console.error(JSON.stringify({ ...value, at: Date.now() })),
+      },
+      opening,
+    )
+    const checked = await reconstruct(tasks, db.events(settings.campaign), digest, panel, opening)
     assert.equal(checked.tip, result.tip)
     save('report', checked)
     return checked

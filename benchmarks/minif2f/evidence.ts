@@ -10,7 +10,7 @@ export const boundary: Readonly<Record<number, number>> = Object.freeze({
   26: 6,
 })
 const looks = Object.keys(boundary).map(Number)
-export type Outcome = 'verified' | 'rejected' | 'invalid' | 'expired'
+export type Outcome = 'verified' | 'rejected' | 'invalid' | 'expired' | 'memory'
 export type Row = {
   target: string
   stratum: string
@@ -48,6 +48,7 @@ export function results(rows: Row[]) {
   const direct = count((x) => x.probe === 'verified')
   const invalid = count((x) => x.probe === 'invalid')
   const expired = count((x) => x.probe === 'expired')
+  const memory = count((x) => x.probe === 'memory')
   const handoffOnly = count((x) => x.handoff === 'verified' && x.retry !== 'verified')
   const retryOnly = count((x) => x.retry === 'verified' && x.handoff !== 'verified')
   const bothRecover = count((x) => x.retry === 'verified' && x.handoff === 'verified')
@@ -65,6 +66,7 @@ export function results(rows: Row[]) {
     direct,
     invalid,
     expired,
+    ...(memory ? { memory } : {}),
     handoffOnly,
     retryOnly,
     differences,

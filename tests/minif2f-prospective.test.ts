@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BudgetLedger } from '../server/forecast/ledger.ts'
-import { contestWorkerHash } from '../server/mathlib.ts'
+import { contestWorkerHash, memoryReceipt, WorkerMemoryLimit } from '../server/mathlib.ts'
 import { sha, versions } from '../verifier/official/pins.ts'
 import { extract } from '../benchmarks/minif2f/panel.ts'
 import { candidate } from '../benchmarks/minif2f/verify.ts'
-import { conduct, reconstruct, settings, type IO } from '../benchmarks/minif2f/prospective.ts'
+import {
+  conduct,
+  quarantine,
+  reconstruct,
+  settings,
+  type IO,
+} from '../benchmarks/minif2f/prospective.ts'
 
 const panel = 'fixture'
 const tasks = Array.from(
@@ -165,4 +171,94 @@ test('schedule rejects holdout and allows no spend with insufficient time', asyn
   assert.equal(result.stop, 'reserve')
   assert.equal(result.physical.calls, 1)
   await reconstruct(tasks, db.events(settings.campaign), 'plan', panel)
+})
+
+test('require matching container, time, image and reason before recognizing a memory kill', () => {
+  const { name, events } = memoryExample(1700000000000)
+  const read = (s: string) => memoryReceipt(name, s, 1700000000000, 1700000000001)
+  assert.deepEqual(read(events), { name, events })
+  for (const e of [
+    events.split('\n')[1],
+    events.replace('oom', 'kill'),
+    events.replace('137', '1'),
+    events.replace('aaaa', 'bbbb'),
+    events.replace(name, 'other'),
+    events.replace('4.33', '4.32'),
+    events.replace('1700000', '1800000'),
+    events + '\n' + events,
+  ])
+    assert(!read(e))
+  assert(!memoryReceipt(name, events, 1700000000001, 1700000000002))
+})
+function memoryExample(ms: number) {
+  const name = 'proofswarm-' + 'b'.repeat(36)
+  const line = ms + '000000 ' + 'a'.repeat(64) + ' ' + name + ' proofswarm-mathlib:4.33.1 '
+  return { name, events: line + 'oom <no value>\n' + line + 'die 137' }
+}
+
+test('quarantine both charged calls, keep the original clock and admit only unseen tasks', async (t) => {
+  let now = 1700000000000,
+    checks = 0
+  const db = new BudgetLedger(':memory:', () => now)
+  t.after(() => db.close())
+  await assert.rejects(
+    conduct(tasks, db, 'interrupted', panel, {
+      ...io,
+      check: async (...args) => {
+        if (++checks === 2) throw Error('interrupted')
+        return io.check(...args)
+      },
+    }),
+    /Stopped/,
+  )
+  const prior = db.events(settings.campaign)
+  const events = memoryExample(now).events
+  assert.throws(() => quarantine(tasks, prior, 'interrupted', panel, events.replace('oom', 'kill')))
+  const opening = quarantine(tasks, prior, 'interrupted', panel, events)
+  assert.deepEqual([opening.calls, opening.tokens, opening.seen], [3, 30, 1])
+  await assert.rejects(conduct(tasks, db, 'new', panel, io, opening))
+  const unseen = tasks.slice(1)
+  now += 9149000
+  const result = await conduct(
+    unseen,
+    db,
+    'fresh',
+    panel,
+    {
+      ...io,
+      check: async () => {
+        const event = memoryExample(now)
+        now += 2000
+        throw new WorkerMemoryLimit(event)
+      },
+    },
+    opening,
+  )
+  assert.equal(result.stop, 'reserve')
+  assert.equal(result.stats.memory, 1)
+  assert.equal(result.stats.triggered, 0)
+  assert.equal(result.physical.calls, 1)
+  assert.equal(result.rows[0].target, unseen[0].statementHash)
+  const all = db.events(settings.campaign)
+  await reconstruct(unseen, all, 'fresh', panel, opening)
+  await assert.rejects(conduct(unseen, db, 'fresh', panel, io, opening))
+  await assert.rejects(reconstruct(unseen, all, 'fresh', panel, { ...opening, tip: 'changed' }))
+  await assert.rejects(reconstruct(unseen, all, 'fresh', panel, { ...opening, started: now }))
+})
+
+test('a memory kill during replay remains a fatal integrity failure', async (t) => {
+  const db = new BudgetLedger(':memory:')
+  t.after(() => db.close())
+  let calls = 0
+  await assert.rejects(
+    conduct(tasks, db, 'plan', panel, {
+      ...io,
+      generate: async () => raw('omega'),
+      check: async (...args) => {
+        if (++calls === 2) throw new WorkerMemoryLimit(memoryExample(Date.now()))
+        return io.check(...args)
+      },
+    }),
+    /Stopped after settlement: replay/,
+  )
 })
