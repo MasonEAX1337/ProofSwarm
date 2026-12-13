@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { sha } from '../../verifier/official/pins.ts'
-import { assessForecast, forecastRowSchema, type ForecastRow } from './models.ts'
+import { budgetForFloor, assessForecast, forecastRowSchema, type ForecastRow } from './models.ts'
 import type { Control } from './guard.ts'
 import { normalizedDiagnostic, type Feedback } from './policy.ts'
 import { features } from './targets.ts'
@@ -44,13 +44,14 @@ export function forecastAt(
   feedback: Feedback[],
   seconds: number,
   tokens: number,
+  horizon = c.runCaps.calls,
 ) {
   const { rows, reason, expires } = loadProfile(c.profile)
   const f = features(p)
   const query = {
     scope: scopeFor(c),
     cohort: p.official ? p.field : 'development',
-    horizon: c.runCaps.calls,
+    horizon,
     boundary: feedback.length,
     features: [
       ...f.vector,
@@ -83,4 +84,17 @@ export function forecastAt(
     features: query.features,
     asOf: feedback.length,
   }
+}
+
+export function reachable(budget: number, agents: number, boundary = 0) {
+  return [...new Set([1, 3, 6, budget])]
+    .filter((h) => h > boundary && h <= budget && (h === budget || h % agents === 0))
+    .sort((a, b) => a - b)
+}
+
+export function previewCurve(target: Problem, c: Control, floor = 0.5) {
+  const forecasts = reachable(c.runCaps.calls, c.context.agents).map((h) =>
+    forecastAt(target, c, [], 0, 0, h),
+  )
+  return { floor, forecasts, minimum: budgetForFloor(forecasts, floor) }
 }

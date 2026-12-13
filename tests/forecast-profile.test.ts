@@ -178,7 +178,14 @@ test('T15 a split is sealed before collection, disjoint from all previously seen
 
 test('T15 the exact dashboard scope, remaining cost and features survive both decision boundaries', () => {
   const test = experiment()
-  const { rows } = reviewedRun(test)
+  const all = reviewedRun(test).rows
+  const rows = all.filter((r) => r.horizon === 2)
+  assert.deepEqual(
+    all
+      .filter((r) => r.horizon === 1)
+      .map((r) => [r.boundary, r.solved, r.calls, r.tokens, r.seconds]),
+    [[0, false, 1, 120, 0.5]],
+  )
   assert.equal(rows.length, 2)
   const c = test.run.control!
   assert.equal(rows[0].scope, scopeFor(c))
@@ -204,7 +211,14 @@ test('T15 the exact dashboard scope, remaining cost and features survive both de
 })
 test('T04 a missing, stale or mismatched positive replay cannot be a success or a negative', () => {
   const test = experiment(true)
-  const { rows } = reviewedRun(test)
+  const all = reviewedRun(test).rows
+  const rows = all.filter((r) => r.horizon === 2)
+  assert.deepEqual(
+    all
+      .filter((r) => r.horizon === 1)
+      .map((r) => [r.boundary, r.solved, r.calls, r.tokens, r.seconds]),
+    [[0, false, 1, 120, 0.5]],
+  )
   assert.equal(rows.length, 2)
   assert.ok(rows.every((r) => r.solved))
   for (const replay of [
@@ -293,14 +307,14 @@ test('T15 reads only copied WAL databases, skips missing replays and produces a 
   assert.equal(missing.pending.length, 1)
   assert.deepEqual(
     missing.artifact.rows.map((r) => r.solved),
-    [false, false],
+    [false, false, false],
   )
   writeFileSync(join(root, 'review', missing.pending[0].sha256 + '.recheck.json'), win.replay())
   const after = build()
   assert.ok(after.manifest.decisions.every((d) => !d.reason))
   assert.deepEqual(
     after.artifact.rows.map((r) => r.split),
-    ['development', 'development', 'holdout', 'holdout'],
+    ['development', 'development', 'development', 'holdout', 'holdout', 'holdout'],
   )
   assert.equal(after.manifest.profile, sha(JSON.stringify(after.artifact, null, 2) + '\n'))
   assert.equal(after.manifest.created, 4000)
@@ -308,4 +322,12 @@ test('T15 reads only copied WAL databases, skips missing replays and produces a 
   assert.deepEqual(before, hashes())
   db.prepare("UPDATE runs SET snapshot='{}' WHERE id=?").run(win.run.id)
   assert.equal(build().manifest.decisions[0].reason, 'wrong_run')
+})
+
+test('T08 prefix horizons respect the original budget and exclude unfinished waves', async () => {
+  const { reachable } = await import('../server/forecast/profile.ts')
+  assert.deepEqual(reachable(6, 1), [1, 3, 6])
+  assert.deepEqual(reachable(6, 3), [3, 6])
+  assert.deepEqual(reachable(5, 2, 2), [5])
+  assert.deepEqual(reachable(6, 1, 6), [])
 })

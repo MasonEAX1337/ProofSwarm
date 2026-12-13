@@ -23,7 +23,7 @@ import { packageAccepted, type Certificate } from '../../server/evaluation.ts'
 import { control } from '../../server/forecast/guard.ts'
 import { choose, type Feedback } from '../../server/forecast/policy.ts'
 import { features, groups } from '../../server/forecast/targets.ts'
-import { forecastAt, scopeFor } from '../../server/forecast/profile.ts'
+import { forecastAt, scopeFor, reachable } from '../../server/forecast/profile.ts'
 import { forecastRowSchema, reportForecasts } from '../../server/forecast/models.ts'
 import { BudgetLedger } from '../../server/forecast/ledger.ts'
 import { inventory } from './history.ts'
@@ -189,6 +189,7 @@ export function reviewedRun(input: Input) {
   let clock = first.time
   const audit = new BudgetLedger(':memory:', () => clock)
   const feedback: Feedback[] = []
+  const settled: { calls: number; time: number; tokens: number; solved: boolean }[] = []
   const prefixes: { at: number; timestamp: number; tokens: number; features: number[] }[] = []
   const receipts: string[] = []
   let solved = false,
@@ -328,6 +329,7 @@ export function reviewedRun(input: Input) {
         tokens += n
       }
       final = clock = b.time
+      settled.push({ calls: feedback.length, time: final, tokens, solved })
       const result = audit.settle(ticket, b.charges)
       assert.equal(result.digest, b.digest, 'bad_settlement_digest')
       assert.ok(!result.reason, 'incomplete_or_over_budget')
@@ -359,23 +361,27 @@ export function reviewedRun(input: Input) {
     'censored_outcome',
   )
   const x = features(p)
-  const rows = prefixes.map((b) =>
-    forecastRowSchema.parse({
-      id: sha(r.id),
-      scope: scopeFor(c),
-      family: input.family,
-      split: input.split,
-      target: x.statementHash,
-      cohort: p.field,
-      horizon: r.budget,
-      boundary: b.at,
-      features: b.features,
-      difficulty: null,
-      costStratum: x.statementChars < 150 ? 'short' : 'long',
-      solved,
-      seconds: (final - b.timestamp) / 1000,
-      tokens: tokens - b.tokens,
-      calls: feedback.length - b.at,
+  const rows = prefixes.flatMap((b) =>
+    reachable(r.budget, r.agents, b.at).map((horizon) => {
+      const end = settled.find((e) => e.calls === horizon || (e.solved && e.calls <= horizon))
+      assert.ok(end, 'missing_horizon')
+      return forecastRowSchema.parse({
+        id: sha(r.id),
+        scope: scopeFor(c),
+        family: input.family,
+        split: input.split,
+        target: x.statementHash,
+        cohort: p.field,
+        horizon,
+        boundary: b.at,
+        features: b.features,
+        difficulty: null,
+        costStratum: x.statementChars < 150 ? 'short' : 'long',
+        solved: end.solved,
+        seconds: (end.time - b.timestamp) / 1000,
+        tokens: end.tokens - b.tokens,
+        calls: end.calls - b.at,
+      })
     }),
   )
   return { rows, receipts }

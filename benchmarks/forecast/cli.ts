@@ -11,25 +11,37 @@ import { reviewDemo } from '../../server/forecast/review.ts'
 import { catalogue } from './preflight.ts'
 import { createRun } from '../../server/runner.ts'
 import { control } from '../../server/forecast/guard.ts'
-import { forecastAt } from '../../server/forecast/profile.ts'
+import { forecastAt, previewCurve } from '../../server/forecast/profile.ts'
 import { sha } from '../../verifier/official/pins.ts'
 
 const command = z.enum(['demo', 'inventory', 'assess', 'shadow', 'backtest', 'report'])
 export function runOffline(args: string[]) {
   const cmd = command.parse(args[0])
-  if (cmd === 'assess' && args[1] === '--target' && args.length === 3) {
-    const result = catalogue(args[2])
+  if (cmd === 'assess' && args[1] === '--target' && args.length >= 3 && args.length <= 5) {
+    const budget = z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(30)
+      .parse(args[3] ?? 3)
+    const floor = z.coerce
+      .number()
+      .min(0)
+      .max(1)
+      .parse(args[4] ?? 0.5)
+    const result = catalogue(args[2], budget)
     const r = createRun({
       problem: args[2],
       minutes: 5,
       agents: 1,
       policy: 'single',
-      budget: 3,
+      budget,
       engine: 'proof',
     })
     return {
       synthetic: false,
       assessment: result.rows[0],
+      curve: previewCurve(r.target, control(r), floor),
       forecast: forecastAt(r.target, control(r), [], 0, 0),
     }
   }
