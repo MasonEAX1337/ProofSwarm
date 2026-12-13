@@ -7,6 +7,10 @@ ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check the
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
+## Contest benchmark · Research branch
+
+The [Phase 1 guide](docs/contest-benchmark.md) explains how to reproduce the 80-problem miniF2F subset and check proofs in isolated Lean workers. There are 32 development problems and 48 held-out problems across eight groups. Ten induction problems support separate base and step proofs. Run `npm run panel -- fetch` and `npm run panel -- inspect` after installing dependencies. These commands make no model calls.
+
 ## Predictive search · Research branch
 
 Run `node benchmarks/forecast/cli.ts demo` after installing dependencies, or open **Forecast** on the local dashboard to try a capped queue. The [operator guide](docs/predictive-search.md) explains target screening, budget receipts, historical replay and rollback. The [v1.1–v1.5 roadmap](docs/predictive-search-roadmap.md) tracks the implementation and evidence gates. Predictions default to unknown and the experimental scheduler stays in shadow.
