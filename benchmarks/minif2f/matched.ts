@@ -132,8 +132,9 @@ function capacity(calls: number, tokens: number, seconds: number, t: Task) {
   )
 }
 
-type Events = ReturnType<BudgetLedger['events']>
-function replay(events: Events, digest: string, note?: Amendment) {
+export type Events = ReturnType<BudgetLedger['events']>
+export class Unresolved extends Error {}
+export function replay(events: Events, digest: string, note?: Amendment, terminal?: string) {
   const start = events[0]
   let i = 1,
     total = 0,
@@ -167,6 +168,14 @@ function replay(events: Events, digest: string, note?: Amendment) {
     )
     assert(++count <= caps.calls && total + slot.tokens <= caps.tokens)
     total += tokens
+    if (terminal && settled.digest === terminal) {
+      assert(e.proof && e.checks.length === 0 && ms - e.generateMs >= config.checkMs)
+      assert(
+        charge.evidence?.fault === 'checker_deadline' ||
+          (note && charge.evidence?.fault === 'checker' && job.role === 'fallback'),
+      )
+      throw new Unresolved('No checker verdict')
+    }
     if (charge.evidence?.fault) {
       assert(note && settled.digest === note.priorTip && charge.evidence.fault === 'checker')
       assert(job.role === 'handoff' && e.checks.length === 0 && e.proof)
@@ -222,15 +231,24 @@ export async function run(
   digest: string,
   io: IO,
   note?: Amendment,
+  unit?: { previous: string; branches: number; stages: number },
 ) {
   const prior = ledger.events(campaign)
   const history = note ? await validateAmendment(tasks, prior, digest, note) : []
   const recorded = history.flatMap((row) => row.calls)
   const seen = new Set(history.map((r) => r.target))
-  if (!note) assert.equal(ledger.events(campaign).length, 0, 'Campaign already started')
+  if (unit) {
+    assert(!note && tasks.length === 1 && prior.at(-1)?.digest === unit.previous)
+    assert(
+      !prior.some(
+        (e) => e.kind === 'reserve' && e.request.context.target === tasks[0].statementHash,
+      ),
+      'Already attempted',
+    )
+  } else if (!note) assert.equal(ledger.events(campaign).length, 0, 'Campaign already started')
   tasks.forEach((task) => prompt({ task, role: 'probe' }))
   if (note) ledger.record(campaign, 'amendment', note)
-  else ledger.record(campaign, 'start', preamble(tasks, digest))
+  else ledger.record(campaign, 'start', { ...preamble(tasks, digest), ...(unit ? { unit } : {}) })
   const reserve = (t: Task, rows: Pair[]) => {
     if (seen.has(t.statementHash)) return
     io.before()
@@ -283,7 +301,20 @@ export async function run(
         }
         stage = 'checker'
         const verdict = await evaluate(job, evidence.proof, async (sub) => {
-          const v = await io.check(job.task, sub, timeout(config.checkMs))
+          const ms = timeout(config.checkMs)
+          const before = ledger.now()
+          const v = await io.check(job.task, sub, ms).catch((error) => {
+            if (
+              unit &&
+              error instanceof Error &&
+              error.message === 'Worker timed out' &&
+              ms === config.checkMs &&
+              ledger.now() - before >= ms &&
+              evidence.checks.length === 0
+            )
+              stage = 'checker_deadline'
+            throw error
+          })
           evidence.checks.push(v)
           return v
         })
@@ -310,6 +341,7 @@ export async function run(
       return success
     },
     reserve,
+    unit,
   )
   const output = report(rows, note)
   const tip = ledger.record(campaign, 'end', output)

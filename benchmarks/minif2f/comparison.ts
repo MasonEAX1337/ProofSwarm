@@ -79,13 +79,14 @@ export async function play(
   tasks: Task[],
   ask: (job: Job) => Promise<Observation>,
   checkpoint?: (t: Task, completed: Pair[]) => void,
+  offset = { branches: 0, stages: 0 },
 ) {
   assert(tasks.length > 0)
   assert.equal(new Set(tasks.map((t) => t.family)).size, tasks.length)
   assert.equal(new Set(tasks.map((t) => t.statementHash)).size, tasks.length)
   tasks.forEach((t) => packet(t))
-  let branch = first('handoff'),
-    stage = first('stage')
+  let branch = first('handoff') + offset.branches,
+    stage = first('stage') + offset.stages
   const rows: Pair[] = []
   for (const task of tasks) {
     checkpoint?.(task, rows)

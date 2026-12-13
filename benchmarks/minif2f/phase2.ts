@@ -23,7 +23,7 @@ function save(name: string, value: unknown) {
   })
 }
 const read = (name: string) => JSON.parse(readFileSync(join(dir, name + '.json'), 'utf8'))
-function assignment() {
+export function assignment() {
   return {
     config,
     panel: lockedPanel().seal.digest,
@@ -38,7 +38,7 @@ function assignment() {
     })),
   }
 }
-function machine() {
+export function machine() {
   const cmd = (binary: string, ...args: string[]) =>
     execFileSync(binary, args, { timeout: 5000, encoding: 'utf8' }).trim()
   assert.equal(

@@ -225,3 +225,68 @@ test('an explicit limit amendment keeps every prior charge, reuses the prior blo
     db.close()
   }
 })
+
+import { independent, reviewUnit, totals } from '../benchmarks/minif2f/blocks.ts'
+test('a measured checker deadline isolates one family, preserves its charge and cannot reopen it', async () => {
+  let now = 10
+  const db = new BudgetLedger(':memory:', () => now)
+  try {
+    const from = db.record(config.campaign, 'origin', {})
+    let generated = 0
+    const io: IO = {
+      ...stub,
+      generate: async () => {
+        generated++
+        return { response: JSON.stringify({ proof: 'omega', note: '' }), metadata: { tokens: 22 } }
+      },
+      check: async (...args) => {
+        if (generated === 1) {
+          now += 90000
+          throw Error('Worker timed out')
+        }
+        return stub.check(...args)
+      },
+    }
+    await independent(tasks, db, 'seal', from, io)
+    const e = db.events(config.campaign)
+    assert.equal(await reviewUnit(tasks[0], e.slice(0, 1), e.slice(1, 4), 'seal'), null)
+    assert.equal((await reviewUnit(tasks[1], e.slice(0, 4), e.slice(4), 'seal'))?.staged, true)
+    assert.equal(totals(e).calls, 4)
+    assert.equal(totals(e).tokens, 88)
+    await assert.rejects(independent(tasks, db, 'seal', from, io), /Changed ledger/)
+    await assert.rejects(independent(tasks, db, 'seal', e.at(-1)!.digest, io), /Already attempted/)
+    assert.equal(generated, 4)
+  } finally {
+    db.close()
+  }
+})
+test('an early worker crash and an expired replay cannot be treated as an ordinary proposal deadline', async () => {
+  for (const at of [1, 2]) {
+    let now = 0,
+      checks = 0
+    const db = new BudgetLedger(':memory:', () => now)
+    try {
+      const from = db.record(config.campaign, 'origin', {})
+      await assert.rejects(
+        independent(tasks, db, 'seal', from, {
+          ...stub,
+          generate: async () => ({
+            response: JSON.stringify({ proof: 'omega', note: '' }),
+            metadata: { tokens: 7 },
+          }),
+          check: async (...args) => {
+            if (++checks === at) {
+              now += at === 2 ? 90000 : 1200
+              throw Error('Worker timed out')
+            }
+            return stub.check(...args)
+          },
+        }),
+        /halted: checker$/,
+      )
+      assert.equal(totals(db.events(config.campaign)).calls, 1)
+    } finally {
+      db.close()
+    }
+  }
+})
