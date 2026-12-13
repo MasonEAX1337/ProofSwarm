@@ -2,6 +2,8 @@
 
 The [miniF2F benchmark](contest-benchmark.md) separates development calibration from held-out evaluation. It provides statement checks, a direct proof route and ten induction targets with two required helpers. Its own receipts and local ledger keep contest results separate from the official target catalogue and the predictive search archive.
 
+The [paired development comparison](paired-comparison.md) charges the same initial proof to both policies and tests their next actions after a checked failure. Two further induction comparisons test whether specialist writers can jointly produce a complete proof. The two samples overlap. Report their outcomes separately.
+
 Development code and synthetic tests alone cannot establish a performance improvement. Run the [diagnostics study](../benchmarks/study/README.md) and [specialist search](../benchmarks/team/README.md) separately. Private study files, provider output and SQLite stores stay out of Git. All live drivers require explicit invocation. No GitHub workflow starts inference.
 
 | Milestone | Implementation | Evidence needed for a research claim |

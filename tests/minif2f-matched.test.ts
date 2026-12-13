@@ -290,3 +290,75 @@ test('an early worker crash and an expired replay cannot be treated as an ordina
     }
   }
 })
+
+import { review } from '../benchmarks/minif2f/blocks.ts'
+test('end-to-end offline review includes censored work in spend and excludes it from paired wins', async () => {
+  const panel = Array.from(
+    { length: 23 },
+    (_, i) =>
+      extract(
+        'theorem mathd_algebra_fake_' + i + ' (x : ℕ) : x + ' + i + ' ≥ x := by\n  sorry',
+        'Valid',
+      ).rows[0],
+  )
+  let clock = 0,
+    n = 0
+  const db = new BudgetLedger(':memory:', () => clock)
+  const io: IO = {
+    ...stub,
+    generate: async () => {
+      clock += 100
+      n++
+      const proof = n === 18 ? 'sorry' : [3, 4, 6, 9, 12].includes(n) ? 'skip' : 'omega'
+      return { response: JSON.stringify({ proof, note: '' }), metadata: { tokens: 10 } }
+    },
+    check: async (...args) => {
+      if (n === 5) throw Error('checker')
+      if (n === 19) {
+        clock += 90000
+        throw Error('Worker timed out')
+      }
+      return stub.check(...args)
+    },
+  }
+  try {
+    await assert.rejects(run(panel, db, 'start', io), /Campaign halted: checker$/)
+    const task = panel[2]
+    const record = {
+      stage: 'direct' as const,
+      target: task.statementHash,
+      panel: lock.digest,
+      log: 'maximum recursion depth has been reached',
+      limit: 'runtime.maxRecDepth',
+      ok: false,
+      solved: false,
+      source: sha(candidate(task, { kind: 'direct', proof: 'omega' })),
+    }
+    const note = {
+      original: 'start',
+      git: 'revision',
+      priorTip: db.events(config.campaign).at(-1)!.digest,
+      confirmation: record,
+      repeat: record,
+    }
+    await assert.rejects(run(panel, db, 'start', io, note), /Campaign halted: checker$/)
+    assert.equal(n, 19)
+    const before = db.events(config.campaign),
+      from = before.at(-1)!.digest
+    await independent(panel.slice(10), db, 'block', from, io)
+    const entries = db.events(config.campaign)
+    const result = await review(panel, entries, 'start', note, 'block', from)
+    assert.equal(n, 32)
+    assert.equal(result.physical.tokens, 320)
+    assert.equal(result.completePairs.physical.tokens, 300)
+    assert.equal(result.independentBlock.offered, 13)
+    assert.equal(result.completePairs.offered, 22)
+    assert.equal(result.advance, false)
+    assert.deepEqual(result.unresolved, [panel[9].statementHash])
+    assert.deepEqual(entries.slice(0, before.length), before)
+    await assert.rejects(review(panel, entries, 'start', note, 'changed', from))
+    await assert.rejects(review(panel, entries.slice(0, -1), 'start', note, 'block', from))
+  } finally {
+    db.close()
+  }
+})

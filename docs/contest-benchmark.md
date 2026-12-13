@@ -75,6 +75,8 @@ For a deliberately budgeted development run only, `node benchmarks/minif2f/calib
 
 ## Decision after Phase 1
 
+The [Phase 2 protocol](paired-comparison.md) implements the matched development comparison and defines the decision rule for considering further evaluation.
+
 - With mixed outcomes, retain this benchmark for designing a matched comparison. Freeze the policies, budget, counting rule, treatment of faults and minimum useful effect before any evaluation.
 - With six equal outcomes, retire this writer and sample combination for comparison and revise the design on development data. Preserve all observations.
 - On a protocol fault, stop and investigate. Do not recode a fault as a mathematical rejection.

@@ -11,6 +11,8 @@ ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check the
 
 The [Phase 1 guide](docs/contest-benchmark.md) explains how to reproduce the 80-problem miniF2F subset and check proofs in isolated Lean workers. There are 32 development problems and 48 held-out problems across eight groups. Ten induction problems support separate base and step proofs. Run `npm run panel -- fetch` and `npm run panel -- inspect` after installing dependencies. These commands make no model calls.
 
+The [Phase 2 comparison](docs/paired-comparison.md) tests whether sharing a failed proof and its Lean diagnostic helps more than starting fresh. Both strategies start from the same first attempt and have the same resource limits. A separate two-writer test splits induction proofs into base and step cases. Run `node benchmarks/minif2f/phase2.ts rehearse` after fetching the panel for an offline demonstration.
+
 ## Predictive search · Research branch
 
 Run `node benchmarks/forecast/cli.ts demo` after installing dependencies, or open **Forecast** on the local dashboard to try a capped queue. The [operator guide](docs/predictive-search.md) explains target screening, budget receipts, historical replay and rollback. The [v1.1–v1.5 roadmap](docs/predictive-search-roadmap.md) tracks the implementation and evidence gates. Predictions default to unknown and the experimental scheduler stays in shadow.

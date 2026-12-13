@@ -9,6 +9,7 @@ import { assignment, machine } from './phase2.ts'
 import { opening, independent, review, totals } from './blocks.ts'
 import { config, development } from './comparison.ts'
 import { verify } from './verify.ts'
+import { missingRange, uncertainty } from './intervals.ts'
 
 const dir = resolve('.data/phase2/matched')
 const read = (name: string) => JSON.parse(readFileSync(resolve(dir, name + '.json'), 'utf8'))
@@ -20,7 +21,7 @@ const save = (name: string, data: unknown) =>
   })
 async function main() {
   const [cmd, arg, ...extra] = process.argv.slice(2)
-  assert(!extra.length && ['seal', 'audit', '--live', 'inspect'].includes(cmd))
+  assert(!extra.length && ['seal', 'audit', 'analyze', '--live', 'inspect'].includes(cmd))
   const tasks = development()
   const plan = read('plan'),
     original = hash(plan),
@@ -65,10 +66,50 @@ async function main() {
       tasks.slice(10).map((t) => t.statementHash),
     )
     const check = () => review(tasks, events(), original, amendment, digest, block.from)
-    if (cmd === 'audit' && !arg) {
+    if ((cmd === 'audit' || cmd === 'analyze') && !arg) {
       assert.equal(read('block-start').digest, digest)
+      const entries = events()
+      const cut = entries.findIndex((e) => e.digest === block.from) + 1
+      assert(cut > 0 && entries[0].time === block.clockOrigin)
+      assert.deepEqual(totals(entries.slice(0, cut)), block.bill)
       const data = await check()
       assert.deepEqual(data, read('block-report'))
+      if (cmd === 'analyze') {
+        const blank = () => ({ calls: 0, tokens: 0, ms: 0 })
+        const charged = { retry: blank(), handoff: blank(), staged: blank() }
+        for (const [index, item] of entries.entries()) {
+          if (item.kind !== 'settle') continue
+          const held = entries[index - 1]
+          assert(held.kind === 'reserve' && held.digest === item.ticket)
+          const role = held.request.context.role
+          const accounts =
+            role === 'probe' || role === 'fallback'
+              ? [charged.retry, charged.handoff]
+              : role === 'retry'
+                ? [charged.retry]
+                : role === 'handoff'
+                  ? [charged.handoff]
+                  : [charged.staged]
+          for (const account of accounts) {
+            account.calls++
+            account.tokens += item.charges[0].tokens!
+            account.ms += item.time - held.time
+          }
+        }
+        return {
+          exploratory: true,
+          advance: false,
+          offered: data.offered,
+          unresolved: data.unresolved.length,
+          complete: data.completePairs,
+          charged,
+          physical: data.physical,
+          possibleGainOnOffered: missingRange(data.offered, data.completePairs),
+          exchangeableFamilySensitivity: uncertainty(data.completePairs),
+          independentBlock: data.independentBlock,
+          tip: data.tip,
+        }
+      }
       return data
     }
     assert(cmd === '--live' && arg === digest)
