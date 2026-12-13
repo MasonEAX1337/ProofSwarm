@@ -15,6 +15,7 @@
   "include": [
     "benchmarks/team",
     "benchmarks/forecast",
+    "benchmarks/minif2f",
     "server",
     "src",
     "tests",

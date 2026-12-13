@@ -3,6 +3,10 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - 'benchmarks/minif2f/panel*'
+      - 'benchmarks/minif2f/cli.ts'
+      - 'benchmarks/minif2f/worker.sh'
+      - 'benchmarks/minif2f/verify.ts'
       - 'verifier/official/**'
       - 'benchmarks/review/**'
       - 'server/evaluation.ts'
@@ -18,6 +22,10 @@ on:
       - '.github/workflows/mathlib.yml'
   pull_request:
     paths:
+      - 'benchmarks/minif2f/panel*'
+      - 'benchmarks/minif2f/cli.ts'
+      - 'benchmarks/minif2f/worker.sh'
+      - 'benchmarks/minif2f/verify.ts'
       - 'verifier/official/**'
       - 'benchmarks/review/**'
       - 'server/evaluation.ts'
@@ -55,6 +63,10 @@ jobs:
       - run: npm run mathlib:setup
       - run: npm run mathlib:build
       - run: npm run mathlib:check
+      - name: Validate the pinned miniF2F subset and sandbox controls without solving held-out tasks
+        run: |
+          npm run panel -- fetch
+          npm run panel -- check
       - name: Verify a reference with two dependent helpers and deletion controls
         run: node verifier/official/helpers.ts
       - name: Check blinded batch replay on the known reference

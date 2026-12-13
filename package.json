@@ -8,6 +8,7 @@
     "dev": "npm run build && npm start",
     "build": "tsc && vite build",
     "benchmark": "node server/benchmark.ts",
+    "panel": "node benchmarks/minif2f/cli.ts",
     "verifier:build": "sh verifier/build.sh",
     "smoke": "node server/smoke.ts",
     "mathlib:setup": "node verifier/official/run.ts setup",

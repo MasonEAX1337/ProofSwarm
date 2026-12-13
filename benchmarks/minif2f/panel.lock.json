@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "repo": "https://github.com/google-deepmind/miniF2F",
+  "pin": "f0a20e14c1eeccd859d51bb4c2b3ee487889c303",
+  "files": {
+    "MiniF2F/Valid.lean": "57fd247dd3539ce91e6c9659d00490c5b473b4d1aafae53f46455c92419b8850",
+    "MiniF2F/Test.lean": "8e135204947654a6f5234ee3da830ea7b72337f33dc29229fd8be6c69ac1c0b7",
+    "MiniF2F/ProblemImports.lean": "ed4eb9efdfe3698c65ccd225e804a32f4027f32d64e47376df20681f268024d6",
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  "seed": "proofswarm-mini-v1",
+  "versions": {
+    "checker": "c4a65d308c4f46f57c4bc2e4a5a4558d55fdf115",
+    "formalConjectures": "9097e2f90e66d2f6244209cb1c07f7120d17ec53",
+    "mathlib": "0df444a360eaa60ab8c11dca51a86af692955474",
+    "toolchain": "leanprover/lean4:v4.33.1"
+  },
+  "totals": {
+    "Valid": 256,
+    "Test": 244
+  },
+  "exclusions": {
+    "Valid": {
+      "variant_or_qualified": 12,
+      "unsupported_syntax": 5
+    },
+    "Test": {
+      "not_nat_first": 2,
+      "nonstandard_or_proved": 2
+    }
+  },
+  "counts": {
+    "Valid": 4,
+    "Test": 6
+  },
+  "strata": [
+    "mathd_algebra",
+    "mathd_numbertheory",
+    "amc",
+    "aime",
+    "imo",
+    "algebra",
+    "numbertheory",
+    "induction"
+  ],
+  "tiers": {
+    "mathd_algebra": "foundation",
+    "mathd_numbertheory": "foundation",
+    "amc": "contest",
+    "aime": "advanced",
+    "imo": "advanced",
+    "algebra": "contest",
+    "numbertheory": "contest",
+    "induction": "contest"
+  },
+  "size": 80,
+  "staged": 10,
+  "development": "95ac17bcfd99614b02de3b57ded4d298355c6c328f24c3217526c4e4cb287fcf",
+  "holdout": "94eb506b0ea45dacf06d9fd3c75f0876d7e6430604c3d09dd883cdc9eb00ac63",
+  "digest": "064a20c5c83b45abae2edea1f9b3f7fc1c4f2275ebb500bae9755405e3510a9e"
+}

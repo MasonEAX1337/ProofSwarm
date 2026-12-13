@@ -158,6 +158,31 @@ export async function checkMathlib(t: Problem, code: string, timeout: number) {
 const helperScript = readFileSync(resolve(dir, 'helper.sh'), 'utf8')
 export const helperWorkerHash = sha(helperScript)
 
+// A separate statement-only benchmark. Never pass a solver-supplied shell command
+// or mount the benchmark repository, study files or reference solutions.
+const contestScript = readFileSync(
+  new URL('../benchmarks/minif2f/worker.sh', import.meta.url),
+  'utf8',
+)
+export const contestWorkerHash = sha(contestScript)
+export function contestWorker(source: string, timeout: number) {
+  if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 300000)
+    throw Error('Invalid benchmark timeout')
+  return mathlibWorker(
+    [
+      '-c',
+      contestScript,
+      'contest',
+      versions.formalConjectures,
+      versions.mathlib,
+      versions.toolchain,
+    ],
+    source,
+    timeout,
+    true,
+  )
+}
+
 export function helperWorker(module: string, code: string, timeout: number) {
   if (!/^FormalConjectures\.[\p{L}0-9_.«»\x27]+$/u.test(module))
     throw Error('Invalid direct import')
