@@ -317,6 +317,7 @@ export async function codex(run: Run, a: Attempt, timeout: number) {
     writing ? proofSchema : schema,
     run.model,
     timeout,
+    run.control?.context.collection?.effort,
   )
   Object.assign(a, metadata)
   try {

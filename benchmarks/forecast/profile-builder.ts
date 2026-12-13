@@ -137,6 +137,7 @@ export function readSeal(root: string, key: string, now: number) {
 
 type Events = ReturnType<BudgetLedger['events']>
 type Input = {
+  requirePinned?: boolean
   run: Run
   target: Problem
   family: string
@@ -166,6 +167,11 @@ export function reviewedRun(input: Input) {
     'unsupported_run',
   )
   assert.ok(r.model && r.model !== 'Codex default', 'implicit_model')
+  if (input.requirePinned)
+    assert.ok(
+      c.context.collection && c.context.environment.revision !== 'unversioned',
+      'unbound_worker',
+    )
   assert.ok(r.status === 'Verified' || r.status === 'Exhausted', 'incomplete_run')
   assert.equal(r.problem, p.id, 'target_changed')
   assert.deepEqual(r.target, p, 'target_changed')
@@ -471,6 +477,7 @@ export function buildReviewedProfile(
   seal: z.infer<typeof sealed>,
   catalog: Problem[],
   now: number,
+  requirePinned = true,
 ) {
   assert.deepEqual(
     seal,
@@ -517,6 +524,7 @@ export function buildReviewedProfile(
       const r: Run = JSON.parse(raw)
       assert.ok(r.id === attempt.request.run && r.control?.campaign === campaign, 'wrong_run')
       const result = reviewedRun({
+        requirePinned,
         run: r,
         target: targets.get(unit.id)!,
         family: unit.family,

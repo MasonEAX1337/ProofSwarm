@@ -20,6 +20,38 @@ export const guardInput = z
   .strict()
 
 let revision: string
+// Collection is opt-in. The ordinary dashboard, demos and inventory do not
+// need an installed CLI, a running daemon or an assumed reasoning effort.
+export function collectionScope(model: string, effort: string, worker: unknown) {
+  return {
+    model: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9.-]+$/)
+      .parse(model),
+    effort: z.enum(['low', 'medium', 'high']).parse(effort),
+    worker: z
+      .object({
+        cli: z.string().min(1),
+        image: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+      })
+      .strict()
+      .parse(worker),
+  }
+}
+function collect(r: Run, extra: Record<string, unknown>) {
+  const effort = process.env.PROOFSWARM_FORECAST_EFFORT
+  if (!effort || !r.target.official || r.engine !== 'proof' || extra.arm) return null
+  const read = (cmd: string, args: string[]) =>
+    execFileSync(cmd, args, {
+      timeout: 4000,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+  return collectionScope(r.model, effort, {
+    cli: read('codex', ['--version']),
+    image: read('docker', ['image', 'inspect', 'proofswarm-mathlib:4.33.1', '--format', '{{.Id}}']),
+  })
+}
 function machine() {
   if (!revision) {
     try {
@@ -48,6 +80,7 @@ export function control(
   extra: Record<string, unknown> = {},
 ) {
   const opts = guardInput.parse(settings)
+  const collection = collect(r, extra)
   const metered = usesCodex(r.engine)
   if (opts.strictTokens && metered) throw Error('Strict tokens unavailable with post-call metering')
   const runCaps = {
@@ -67,7 +100,8 @@ export function control(
     policy: r.policy,
     agents: r.agents,
     model: r.model,
-    effort: extra.effort ?? 'cli-default',
+    collection,
+    effort: collection?.effort ?? extra.effort ?? 'cli-default',
     checker: r.target.official ? versions : 'lean-4.19.0',
     worker: r.target.official
       ? 'proofswarm-mathlib:4.33.1'
@@ -75,7 +109,16 @@ export function control(
         ? 'local-lean'
         : 'isolated-std',
     scoring: sha(readFileSync(new URL('./models.ts', import.meta.url))),
-    prompt: sha(readFileSync(new URL('../../skills/proof-generation.md', import.meta.url))),
+    prompt: sha(
+      readFileSync(
+        new URL(
+          r.engine === 'codex'
+            ? '../../skills/proof-search.md'
+            : '../../skills/proof-generation.md',
+          import.meta.url,
+        ),
+      ),
+    ),
     target: sha(JSON.stringify(r.target)),
     extra,
     runCaps,

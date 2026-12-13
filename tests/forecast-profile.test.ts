@@ -293,7 +293,12 @@ test('T15 reads only copied WAL databases, skips missing replays and produces a 
         .run(run.control!.campaign, JSON.stringify(entry), digest)
     }
   }
-  const build = () => buildReviewedProfile(root, seal, [p, q], 4000)
+  // The fixture intentionally lacks a real solver. Production collection must reject it.
+  assert.equal(
+    buildReviewedProfile(root, seal, [p, q], 4000).manifest.decisions[0].reason,
+    'unbound_worker',
+  )
+  const build = () => buildReviewedProfile(root, seal, [p, q], 4000, false)
   const hashes = () =>
     [
       'research.sqlite',
@@ -330,4 +335,17 @@ test('T08 prefix horizons respect the original budget and exclude unfinished wav
   assert.deepEqual(reachable(6, 3), [3, 6])
   assert.deepEqual(reachable(5, 2, 2), [5])
   assert.deepEqual(reachable(6, 1, 6), [])
+})
+
+test('T14 training requires an explicit solver and immutable worker image, with drift detection before reservation', async () => {
+  const { collectionScope } = await import('../server/forecast/guard.ts')
+  const worker = { cli: 'test-cli', image: 'sha256:' + 'a'.repeat(64) }
+  assert.throws(() => collectionScope('Codex default', 'medium', worker))
+  assert.throws(() => collectionScope('model', 'cli-default', worker))
+  assert.throws(() => collectionScope('model', 'low', { ...worker, image: 'latest' }))
+  const pinned = collectionScope('model', 'medium', worker)
+  assert.notDeepEqual(pinned, collectionScope('model', 'high', worker))
+  assert.notDeepEqual(pinned, collectionScope('model', 'medium', { ...worker, cli: 'changed' }))
+  const sample = experiment()
+  assert.throws(() => reviewedRun({ ...sample, requirePinned: true }), /unbound_worker/)
 })

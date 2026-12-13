@@ -141,7 +141,7 @@ export function assessTarget(p: Problem | undefined, opts: Readiness = {}) {
   const reasons =
     blocked || defer
       ? [blocked ?? defer!]
-      : [...(opts.hits === 0 ? ['no_retrieval'] : []), 'insufficient_independent_families']
+      : [...(opts.hits === 0 ? ['no_retrieval'] : []), 'static_assessment_only']
   const target = p
     ? {
         id: p.id,
