@@ -150,3 +150,21 @@ test('T14 preview defers before dispatch when only part of the wave fits', async
   assert.equal(launchAssessment(r, control(r, { reserveSeconds: 181 }), true).status, 'defer')
   assert.equal(launchAssessment(r, control(r), false).status, 'blocked')
 })
+
+test('T06 record screening and forecast time separately from verification without changing deterministic inputs', () => {
+  const db = new BudgetLedger(':memory:')
+  try {
+    const r = createRun(config)
+    r.control = control(r)
+    const guard = new Guard(r, db)
+    guard.plan([], 2, false)
+    const entry = db.events(r.control.campaign)[0]
+    assert.ok(entry.kind === 'reserve')
+    const timing = entry.request.context.timing as Record<string, number>
+    assert.ok(timing.preflightMs >= 0 && timing.forecastMs >= 0 && timing.alternativesMs >= 0)
+    assert.ok(timing.totalDecisionMs >= timing.forecastMs + timing.preflightMs)
+    assert.equal('timing' in (entry.request.context.forecast as object), false)
+  } finally {
+    db.close()
+  }
+})

@@ -227,6 +227,7 @@ export class Guard {
     auxiliary: boolean,
     detail: Record<string, unknown> = {},
   ) {
+    const started = performance.now()
     const r = this.run
     const { campaign, mode, caps, runCaps, slot, context } = this.settings
     const remaining = this.ledger.available(campaign, r.id, caps, runCaps)
@@ -250,6 +251,7 @@ export class Guard {
       throw Error('Solver, hardware, target or budget changed. Start a fresh campaign.')
     }
     const at = feedback.length
+    const screened = performance.now()
     const forecast = forecastAt(
       r.target,
       this.settings,
@@ -257,6 +259,7 @@ export class Guard {
       runCaps.seconds - remaining.seconds,
       runCaps.tokens - remaining.tokens,
     )
+    const assessed = performance.now()
     const offers = this.alternatives.flatMap((other) => {
       if (
         !other.control ||
@@ -272,10 +275,18 @@ export class Guard {
         ? marginalChoice(offer(r, forecast), offers, remaining)
         : undefined
     const decision = choose({ remaining, slot, mode, auxiliary, width, feedback, marginal })
+    const decided = performance.now()
     const notice: Notice = { at, decision, remaining, forecast, alternative: marginal?.target }
     r.forecast = notice
     const input = {
       ...notice,
+      // Timing is evidence about this invocation, never an input to the score or its scope.
+      timing: {
+        preflightMs: screened - started,
+        forecastMs: assessed - screened,
+        alternativesMs: decided - assessed,
+        totalDecisionMs: decided - started,
+      },
       marginal,
       assessment,
       context,
