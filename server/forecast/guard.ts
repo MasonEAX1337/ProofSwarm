@@ -135,6 +135,17 @@ export function control(
   }
 }
 export type Control = ReturnType<typeof control>
+export function launchAssessment(r: Run, c: Control, worker: boolean) {
+  const width = Math.min(r.agents, r.budget)
+  return assessTarget(r.target, {
+    engineeringReference: true,
+    worker,
+    calls: r.budget,
+    reserveFits: [c.caps, c.runCaps].every(
+      (x) => x.calls >= width && x.seconds >= c.slot.seconds && x.tokens >= width * c.slot.tokens,
+    ),
+  })
+}
 type Offer = {
   problem: string
   priority: number
@@ -219,7 +230,10 @@ export class Guard {
     const r = this.run
     const { campaign, mode, caps, runCaps, slot, context } = this.settings
     const remaining = this.ledger.available(campaign, r.id, caps, runCaps)
-    const assessment = assessTarget(r.target, { calls: remaining.calls })
+    const assessment = assessTarget(r.target, {
+      calls: remaining.calls,
+      engineeringReference: true,
+    })
     const current = control(
       r,
       {

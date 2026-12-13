@@ -73,9 +73,21 @@ export function replayTraces(traces: Trace[]) {
   return [...group(traces, (r) => r.scope + '|' + r.cohort)].map(([scope, rows]) => {
     const cases = rows.map(replayPrefix)
     const result = stoppingGate(cases.flatMap((c) => (c.candidate ? [c.candidate] : [])))
+    const excluded = cases.filter((c) => !c.eligible).length
+    // A complete-case estimate cannot certify safety when a missing continuation
+    // may contain a late win. Keep observed harms and descriptive savings.
+    if (excluded) {
+      result.upper95 = null
+      if (result.gate === 'passed') result.gate = 'inconclusive'
+      const lost = cases.filter((c) => !c.eligible && c.missed).length
+      if (lost) {
+        result.missed += lost
+        result.gate = 'failed'
+      }
+    }
     return {
       scope,
-      excluded: cases.filter((c) => !c.eligible).length,
+      excluded,
       ...result,
       savedCalls: cases.reduce((n, c) => n + c.savedCalls, 0),
       cases,

@@ -139,3 +139,14 @@ test('T14 a changed worker or model on resume cannot spend a second reservation'
     db.close()
   }
 })
+
+test('T14 preview defers before dispatch when only part of the wave fits', async () => {
+  const { launchAssessment } = await import('../server/forecast/guard.ts')
+  const r = createRun(config)
+  const a = launchAssessment(r, control(r, { tokenLimit: 39999 }), true)
+  assert.equal(a.status, 'defer')
+  assert.deepEqual(a.reasons, ['insufficient_reserve'])
+  assert.equal(launchAssessment(r, control(r, { tokenLimit: 40000 }), true).status, 'eligible')
+  assert.equal(launchAssessment(r, control(r, { reserveSeconds: 181 }), true).status, 'defer')
+  assert.equal(launchAssessment(r, control(r), false).status, 'blocked')
+})

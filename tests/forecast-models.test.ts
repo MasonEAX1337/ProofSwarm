@@ -250,3 +250,46 @@ test('G4 counts independent matched campaign blocks, retains the cheaper policy 
   )
   assert.throws(() => portfolioGate([...blocks, blocks[1]], 31), /duplicate/i)
 })
+
+test('T12 missing traces cannot be silently dropped from a passing shadow comparison', async () => {
+  const { replayTraces } = await import('../benchmarks/forecast/shadow.ts')
+  const cases = Array.from({ length: 61 }, (_, i) => ({
+    family: 'f' + i,
+    id: 'r' + i,
+    scope: 'one',
+    cohort: 'test',
+    observed: i !== 60,
+    verified: i === 0,
+    tokens: 300,
+    wallSeconds: 30,
+    calls: 3,
+    events: [1, 2, 3].map((index) => ({
+      index,
+      wave: index,
+      role: 'goal' as const,
+      outcome: 'rejected' as const,
+      checked: true,
+      started: 1000 * index,
+      ended: 1000 * index + 300,
+      script: i === 0 ? String(index) : 'same',
+      diagnostic: 'same',
+      tokens: 100,
+      cached: 0,
+      output: 10,
+      modelMs: 100,
+      checkerMs: 200,
+    })),
+    boundaries: [1, 2, 3].map((calls) => ({
+      calls,
+      tokens: calls * 100,
+      seconds: calls * 10,
+      helpers: 0,
+      finalChecks: calls,
+      verified: i === 0 && calls === 3,
+      digest: 'test',
+    })),
+  }))
+  assert.equal(replayTraces(cases.slice(0, -1))[0].gate, 'passed')
+  assert.equal(replayTraces(cases)[0].gate, 'inconclusive')
+  assert.equal(replayTraces(cases)[0].upper95, null)
+})

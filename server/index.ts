@@ -1,7 +1,6 @@
 import { buildQueue, queueOrder } from './forecast/queue.ts'
-import { Guard, control, guardInput } from './forecast/guard.ts'
+import { Guard, control, guardInput, launchAssessment } from './forecast/guard.ts'
 import { forecastAt } from './forecast/profile.ts'
-import { assessTarget } from './forecast/targets.ts'
 import { BudgetLedger } from './forecast/ledger.ts'
 import { studyStatus } from './study-status.ts'
 import { reference } from './evidence.ts'
@@ -208,15 +207,20 @@ app.post('/api/forecast', (req, res) => {
   const { guard, paired, ...c } = parsed.data
   const r = createRun(c)
   const obstacle = unavailable(c)
-  const assessment = assessTarget(r.target, {
-    worker: r.target.official ? mathlib : generates(c.engine) ? docker : !!lean,
-    calls: c.budget,
-  })
   try {
     const settings = control(r, guard)
+    const assessment = launchAssessment(
+      r,
+      settings,
+      r.target.official ? mathlib : generates(c.engine) ? docker : !!lean,
+    )
     res.json({
       assessment,
-      obstacle,
+      obstacle:
+        obstacle ??
+        (assessment.status === 'defer'
+          ? 'The first wave exceeds the available reserve.'
+          : undefined),
       forecast: forecastAt(r.target, settings, [], 0, 0),
       slot: settings.slot,
       caps: settings.runCaps,
@@ -292,6 +296,9 @@ app.post('/api/runs', (req, res) => {
   if (c.engine !== 'reference') {
     try {
       const first = control(selected[0], guard)
+      const ready = launchAssessment(selected[0], first, true)
+      if (ready.status !== 'eligible')
+        return res.status(409).json({ error: ready.reasons.join(', ') })
       const caps = {
         calls: c.budget * selected.length,
         seconds: c.minutes * 60 * selected.length,
@@ -316,9 +323,16 @@ app.post('/api/runs/:id/:action', (req, res) => {
   if (!r) return res.sendStatus(404)
   const action = req.params.action
   if (action === 'baseline' && r.control && !busy && r.status === 'Paused') {
-    r.control.mode = 'baseline'
-    ledger.record(r.control.campaign, r.id, { override: 'baseline', at: r.attempts.length })
-    save(r)
+    for (const member of runs.filter(
+      (x) => x.control?.campaign === r.control!.campaign && x.status === 'Paused',
+    )) {
+      ledger.record(r.control.campaign, member.id, {
+        override: 'baseline',
+        at: member.attempts.length,
+      })
+      member.control!.mode = 'baseline'
+      save(member)
+    }
   } else if (
     action === 'resume' &&
     !busy &&

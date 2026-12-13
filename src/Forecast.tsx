@@ -69,7 +69,7 @@ function usePreview<T>(url: string, body: string) {
 export function Assessment({ config }: { config: object }) {
   const data = usePreview<{
     forecast: Forecast
-    assessment: { status: string; route: string | null }
+    assessment: { status: string; route: string | null; reasons: string[] }
     obstacle?: string
     slot: { tokens: number; seconds: number }
   }>('forecast', JSON.stringify(config))
@@ -81,6 +81,15 @@ export function Assessment({ config }: { config: object }) {
       </b>
       {f && data?.value ? (
         <>
+          <div className="soft">
+            {data.value.obstacle
+              ? 'Launch blocked'
+              : data.value.assessment.reasons.includes('engineering_only')
+                ? 'Reference control · Excluded from research results'
+                : data.value.assessment.route === 'single'
+                  ? 'Direct search is available'
+                  : label(data.value.assessment.status)}
+          </div>
           <div>
             Verified proof <strong>{odds(f)}</strong> · Time in seconds{' '}
             <strong>{range(f, 'seconds')}</strong> · Tokens <strong>{range(f, 'tokens')}</strong>

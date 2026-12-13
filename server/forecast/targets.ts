@@ -114,6 +114,8 @@ export function exposure(kind: Comparison, calls: number, matches: number[] = []
   }
 }
 type Readiness = {
+  engineeringReference?: boolean
+  reserveFits?: boolean
   worker?: boolean
   definitionsReady?: boolean
   calls?: number
@@ -125,7 +127,7 @@ export function assessTarget(p: Problem | undefined, opts: Readiness = {}) {
   const calls = opts.calls ?? 3
   const blocked = !p
     ? 'target_unavailable'
-    : p.official?.reference
+    : p.official?.reference && !opts.engineeringReference
       ? 'reference_only'
       : p.official &&
           Object.entries(versions).some(
@@ -136,12 +138,21 @@ export function assessTarget(p: Problem | undefined, opts: Readiness = {}) {
           ? 'checker_unavailable'
           : null
   const defer =
-    opts.definitionsReady === false ? 'definitions_missing' : calls < 1 ? 'no_final_slot' : null
+    opts.definitionsReady === false
+      ? 'definitions_missing'
+      : calls < 1
+        ? 'no_final_slot'
+        : opts.reserveFits === false
+          ? 'insufficient_reserve'
+          : null
   const status = blocked ? ('blocked' as const) : defer ? ('defer' as const) : ('eligible' as const)
   const reasons =
     blocked || defer
       ? [blocked ?? defer!]
-      : [...(opts.hits === 0 ? ['no_retrieval'] : []), 'static_assessment_only']
+      : [
+          ...(opts.hits === 0 ? ['no_retrieval'] : []),
+          p?.official?.reference ? 'engineering_only' : 'static_assessment_only',
+        ]
   const target = p
     ? {
         id: p.id,
