@@ -27,7 +27,7 @@ export const settings = {
   minimumRejections: 3,
 } as const
 const { campaign, caps, perCall } = settings
-type Verdict = {
+export type Verdict = {
   ok: boolean
   target: string
   panel: string
@@ -53,7 +53,7 @@ type Evidence = {
   memory?: WorkerMemoryLimit['receipt']
   fault?: string
 }
-type Bill = { tokens: number | null; evidence: Evidence }
+export type Bill = { tokens: number | null; evidence: Evidence }
 type Item = { status: Outcome; tokens: number; ms: number; proof: string | null; log: string }
 type Role = 'probe' | 'retry' | 'handoff'
 type Offer = { task: Task; roles: Role[]; texts: string[]; index: number }
@@ -93,12 +93,12 @@ function canPay(balance: { calls: number; tokens: number; seconds: number }) {
     balance.seconds >= settings.reserveSeconds
   )
 }
-function evaluate(t: Task, b: Bill, panel: string): Item {
+export function evaluate(t: Task, b: Bill, panel: string, limit: number = perCall): Item {
   const e = b.evidence
   assert(!e.fault)
   const tokens = z.int().positive().parse(b.tokens)
   assert.equal(tokens, e.usage?.tokens)
-  assert(tokens <= perCall && e.generationMs >= 0 && e.checkMs >= 0)
+  assert(tokens <= limit && e.generationMs >= 0 && e.checkMs >= 0)
   const item = { proof: e.proof, tokens, ms: e.generationMs + e.checkMs, log: '' }
   if (e.memory) {
     assert(e.proof && !e.expired && !e.checks.length)

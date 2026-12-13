@@ -106,7 +106,11 @@ export function conflict(a: Task, b: Task) {
 function quantify(binders: string, body: string) {
   return binders ? '∀ ' + binders + ', ' + body : body
 }
-export function extract(source: string, split: Partition) {
+export function extract(
+  source: string,
+  split: Partition,
+  corpus: 'miniF2F' | 'PutnamBench' = 'miniF2F',
+) {
   const rows: Task[] = []
   const excluded: Record<string, number> = {}
   const reject = (why: string) => {
@@ -126,7 +130,12 @@ export function extract(source: string, split: Partition) {
       reject('variant_or_qualified')
       continue
     }
-    const stratum = strata.find((key) => id.startsWith(key))
+    const stratum =
+      corpus === 'PutnamBench'
+        ? /^putnam_\d{4}_[ab][123]$/.test(id)
+          ? 'putnam'
+          : undefined
+        : strata.find((key) => id.startsWith(key))
     if (!stratum) {
       reject('unclassified')
       continue
@@ -184,7 +193,7 @@ export function extract(source: string, split: Partition) {
       id,
       split,
       stratum,
-      tier: tiers[stratum],
+      tier: stratum === 'putnam' ? 'advanced' : tiers[stratum],
       family: family(id),
       line: i + 1,
       sourceHash: sha(header),
@@ -200,7 +209,7 @@ export function extract(source: string, split: Partition) {
 export type Task = {
   id: string
   split: Partition
-  stratum: Stratum
+  stratum: Stratum | 'putnam'
   tier: string
   family: string
   line: number

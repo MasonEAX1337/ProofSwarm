@@ -5,6 +5,10 @@ on:
     paths:
       - 'benchmarks/minif2f/contest.ts'
       - 'benchmarks/minif2f/phase3.ts'
+      - 'benchmarks/minif2f/phase4.ts'
+      - 'benchmarks/minif2f/scaling-panel.ts'
+      - 'benchmarks/minif2f/putnam.lock.json'
+      - 'benchmarks/minif2f/budget-study.ts'
       - 'benchmarks/minif2f/panel*'
       - 'benchmarks/minif2f/cli.ts'
       - 'benchmarks/minif2f/worker.sh'
@@ -26,6 +30,10 @@ on:
     paths:
       - 'benchmarks/minif2f/contest.ts'
       - 'benchmarks/minif2f/phase3.ts'
+      - 'benchmarks/minif2f/phase4.ts'
+      - 'benchmarks/minif2f/scaling-panel.ts'
+      - 'benchmarks/minif2f/putnam.lock.json'
+      - 'benchmarks/minif2f/budget-study.ts'
       - 'benchmarks/minif2f/panel*'
       - 'benchmarks/minif2f/cli.ts'
       - 'benchmarks/minif2f/worker.sh'
@@ -73,6 +81,9 @@ jobs:
           npm run panel -- check
           node benchmarks/minif2f/phase3.ts preflight
           node benchmarks/minif2f/phase3.ts rehearse
+          node benchmarks/minif2f/scaling-panel.ts fetch
+          node benchmarks/minif2f/scaling-panel.ts preflight
+          node benchmarks/minif2f/phase4.ts rehearse
       - name: Verify a reference with two dependent helpers and deletion controls
         run: node verifier/official/helpers.ts
       - name: Check blinded batch replay on the known reference

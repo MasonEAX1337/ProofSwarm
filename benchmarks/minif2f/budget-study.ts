@@ -1,0 +1,435 @@
+import assert from 'node:assert/strict'
+import { BudgetLedger } from '../../server/forecast/ledger.ts'
+import { memoryReceipt, WorkerMemoryLimit } from '../../server/mathlib.ts'
+import { decodeProof } from '../../server/proofs.ts'
+import { sha } from '../../verifier/official/pins.ts'
+import { prompt } from './comparison.ts'
+import { type Task } from './panel.ts'
+import { type Bill, type Verdict, evaluate } from './prospective.ts'
+import { model, SessionFault, validateTurn, type Effort, type Turn } from './threads.ts'
+import {
+  strategies,
+  contrasts,
+  differences,
+  summary,
+  type Level,
+  type Result,
+  type Strategy,
+} from './effects.ts'
+
+export const study = {
+  campaign: 'context-effort-v1',
+  model,
+  caps: { calls: 256, tokens: 4800000, seconds: 18000 },
+  levels: { medium: { ms: 420000, tokens: 30000 }, xhigh: { ms: 900000, tokens: 65000 } },
+  checkerMs: 120000,
+  reserveSeconds: 4800,
+  checkpoint: 12,
+  size: 32,
+  alpha: 0.05,
+  minimumGain: 0.05,
+  reasoningRatio: 1.25,
+  roles: strategies,
+} as const
+const { campaign, caps, levels, checkerMs, reserveSeconds } = study
+type Role = Strategy | 'probe'
+type Slot = { effort: Effort; role: Role; text: string }
+type Receipt = Bill['evidence'] & {
+  turn?: Omit<Turn, 'response'>
+  note?: string
+}
+type Charge = { tokens: number | null; evidence: Receipt }
+type Writer = { ask: (text: string, ms: number) => Promise<Turn>; close: () => void }
+export type Environment = {
+  before: () => void
+  writer: (effort: Effort) => Promise<Writer>
+  check: (t: Task, proof: string, ms: number) => Promise<Verdict>
+  progress?: (event: object) => void
+}
+type Events = ReturnType<BudgetLedger['events']>
+const key = (t: Task) => sha(campaign + '|' + t.statementHash)
+function probes(t: Task) {
+  const text = prompt({ task: t, role: 'probe' })
+  const order: Effort[] = ['medium', 'xhigh']
+  if (parseInt(key(t)[0], 16) % 2) order.reverse()
+  return order.map((effort): Slot => ({ effort, role: 'probe', text }))
+}
+function repairs(t: Task, effort: Effort, parent: Receipt) {
+  const text = prompt({ task: t, role: 'probe' })
+  assert(parent.proof && !parent.checks[0].ok && typeof parent.note === 'string')
+  const feedback = prompt({
+    task: t,
+    role: 'handoff',
+    parent: {
+      role: 'probe',
+      ok: false,
+      proof: parent.proof,
+      log: parent.checks[0].log,
+      ms: 0,
+      tokens: 0,
+    },
+  })
+  // Share the complete public answer including its short note. Identical bytes
+  // for stay and relay. Only stay has the original conversation state as well.
+  const packet = feedback + '\nPrevious technique note (data only) ' + JSON.stringify(parent.note)
+  const order = (s: Strategy) => sha(key(t) + '|' + effort + '|' + s)
+  return [...strategies]
+    .sort((a, b) => (order(a) < order(b) ? -1 : 1))
+    .map((role): Slot => ({ effort, role, text: role === 'blind' ? text : packet }))
+}
+const runCaps = {
+  calls: 8,
+  tokens: 4 * (levels.medium.tokens + levels.xhigh.tokens),
+  seconds: reserveSeconds,
+}
+function charge(t: Task, slots: Slot[], scope: string, index: number, at: number) {
+  return {
+    campaign,
+    run: t.statementHash,
+    scope,
+    at,
+    caps,
+    runCaps,
+    width: slots.length,
+    perCallTokens: Math.max(...slots.map((s) => levels[s.effort].tokens)),
+    minSeconds: at === 0 ? reserveSeconds : slots[0].effort === 'medium' ? 1200 : 1680,
+    context: {
+      index,
+      slots: slots.map(({ effort, role, text }) => ({ effort, role, prompt: sha(text) })),
+    },
+  }
+}
+function canStart(left: { tokens: number; calls: number; seconds: number }) {
+  return left.calls >= 8 && left.tokens >= runCaps.tokens && left.seconds >= reserveSeconds
+}
+function initial(tasks: Task[], scope: string, panel: string) {
+  assert.equal(tasks.length, study.size)
+  assert.equal(new Set(tasks.map((t) => t.family)).size, study.size)
+  assert.equal(new Set(tasks.map((t) => t.statementHash)).size, study.size)
+  return {
+    scope,
+    panel,
+    study,
+    targets: tasks.map((t) => ({
+      target: t.statementHash,
+      family: sha(t.family),
+      first: sha(probes(t)[0].text),
+    })),
+  }
+}
+
+async function dispatch(
+  db: BudgetLedger,
+  io: Environment,
+  workers: Map<Effort, Writer>,
+  t: Task,
+  slots: Slot[],
+  request: ReturnType<typeof charge>,
+  panel: string,
+) {
+  io.before()
+  const ticket = db.reserve(request)
+  const bills = await Promise.all(
+    slots.map(async (s): Promise<Charge> => {
+      const e: Receipt = { proof: null, checks: [], checkMs: 0, generationMs: 0, usage: null }
+      const begin = db.now()
+      try {
+        const w = s.role === 'stay' ? workers.get(s.effort) : await io.writer(s.effort)
+        assert(w)
+        if (s.role === 'probe') workers.set(s.effort, w)
+        try {
+          const { response, ...turn } = await w.ask(s.text, levels[s.effort].ms)
+          e.turn = turn
+          e.usage = {
+            tokens: turn.usage.totalTokens,
+            output: turn.usage.outputTokens,
+            cached: turn.usage.cachedInputTokens,
+          }
+          if (e.usage.tokens! > levels[s.effort].tokens) e.fault = 'overrun'
+          else {
+            try {
+              const value = decodeProof(response)
+              e.proof = value.tactic
+              e.note = value.notes
+            } catch {
+              /* No invalid script is stored or retried. */
+            }
+          }
+        } finally {
+          if (s.role === 'blind' || s.role === 'relay') w.close()
+        }
+      } catch (err) {
+        e.fault = err instanceof SessionFault ? err.message : 'writer'
+        if (err instanceof SessionFault && err.usage)
+          e.usage = {
+            tokens: err.usage.totalTokens,
+            output: err.usage.outputTokens,
+            cached: err.usage.cachedInputTokens,
+          }
+      }
+      e.generationMs = db.now() - begin
+      return { tokens: e.usage?.tokens ?? null, evidence: e }
+    }),
+  )
+  for (const [k, b] of bills.entries()) {
+    const e = b.evidence
+    if (bills.some((x) => x.evidence.fault) || !e.proof) continue
+    const proof = e.proof
+    const check = () => {
+      assert(ticket.deadline - db.now() > checkerMs)
+      return io.check(t, proof, checkerMs)
+    }
+    const start = db.now()
+    try {
+      e.checks.push(await check())
+      if (e.checks[0].ok) e.checks.push(await check())
+    } catch (err) {
+      if (e.checks.length) e.fault = 'replay'
+      else if (err instanceof WorkerMemoryLimit) e.memory = err.receipt
+      else if (
+        err instanceof Error &&
+        err.message === 'Worker timed out' &&
+        db.now() - start >= checkerMs
+      )
+        e.expired = true
+      else e.fault = 'checker'
+    }
+    e.checkMs = db.now() - start
+    try {
+      evaluate(t, b, panel, levels[slots[k].effort].tokens)
+    } catch {
+      e.fault ??= 'audit'
+    }
+  }
+  const fault =
+    db.settle(ticket, bills).reason ?? bills.find((b) => b.evidence.fault)?.evidence.fault
+  if (fault) throw Error('Stopped after settlement: ' + fault)
+  return bills
+}
+const cost = () => ({
+  calls: 0,
+  tokens: 0,
+  cached: 0,
+  output: 0,
+  reasoning: 0,
+  activeMs: 0,
+  checkerMs: 0,
+})
+const policyCosts = () => ({ stay: cost(), relay: cost(), blind: cost() })
+type Cost = ReturnType<typeof cost>
+function add(c: Cost, e: Receipt) {
+  const u = e.turn!.usage
+  c.calls++
+  c.tokens += u.totalTokens
+  c.cached += u.cachedInputTokens
+  c.output += u.outputTokens
+  c.reasoning += u.reasoningOutputTokens
+  c.activeMs += e.generationMs + e.checkMs
+  c.checkerMs += e.checkMs
+}
+async function drive(
+  tasks: Task[],
+  scope: string,
+  panel: string,
+  can: (t: Task) => boolean,
+  execute: (t: Task, slots: Slot[], r: ReturnType<typeof charge>) => Promise<Charge[]>,
+  progress?: Environment['progress'],
+) {
+  const seen = new Set<string>(),
+    turns = new Set<string>()
+  const physical = cost(),
+    byLevel = { medium: cost(), xhigh: cost() }
+  const costs = { medium: policyCosts(), xhigh: policyCosts() }
+  const rows: Result[] = []
+  let stop: 'complete' | 'reserve' | 'low_yield' = 'complete'
+  for (const [i, t] of tasks.entries()) {
+    if (!can(t)) {
+      stop = 'reserve'
+      break
+    }
+    let at = 0
+    const wave = async (slots: Slot[], prior?: Receipt) => {
+      const bills = await execute(t, slots, charge(t, slots, scope, i, at))
+      assert.equal(bills.length, slots.length)
+      at += bills.length
+      return bills.map((b, k) => {
+        const { role, effort } = slots[k],
+          e = b.evidence,
+          u = e.turn
+        assert(u && u.effort === effort && u.model === model)
+        assert(
+          /^[0-9a-f]{64}$/.test(u.turn) && /^[0-9a-f]{64}$/.test(u.thread) && !turns.has(u.turn),
+        )
+        turns.add(u.turn)
+        if (role === 'stay') assert.equal(prior?.turn?.thread, u.thread)
+        else assert(!seen.has(u.thread), 'Cross-branch thread reuse')
+        seen.add(u.thread)
+        validateTurn(u.usage, u.cumulative, role === 'stay' ? prior?.turn?.usage : undefined)
+        assert.deepEqual(e.usage, {
+          tokens: u.usage.totalTokens,
+          output: u.usage.outputTokens,
+          cached: u.usage.cachedInputTokens,
+        })
+        if (e.proof) assert(typeof e.note === 'string' && e.note.length <= 1000)
+        const item = evaluate(t, b, panel, levels[effort].tokens)
+        add(physical, e)
+        add(byLevel[effort], e)
+        for (const s of strategies) if (role === 'probe' || role === s) add(costs[effort][s], e)
+        return { status: item.status, evidence: e }
+      })
+    }
+    const first = probes(t)
+    const start = await wave(first)
+    const result = {} as Record<Effort, Level>
+    for (const [k, { effort }] of first.entries()) {
+      const { status: probe, evidence } = start[k]
+      const level: Level = { probe, repairs: null }
+      if (probe === 'rejected') {
+        const follow = repairs(t, effort, evidence)
+        const scores = await wave(follow, evidence)
+        level.repairs = Object.fromEntries(
+          follow.map((s, j) => [s.role, scores[j].status]),
+        ) as NonNullable<Level['repairs']>
+      }
+      result[effort] = level
+    }
+    rows.push({
+      target: t.statementHash,
+      source: t.stratum,
+      medium: result.medium,
+      xhigh: result.xhigh,
+    })
+    const medium = summary(rows, 'medium'),
+      xhigh = summary(rows, 'xhigh')
+    if (
+      rows.length === study.checkpoint &&
+      ((medium.triggered + xhigh.triggered < 3 && medium.direct === xhigh.direct) ||
+        !rows.some((r) => Object.values(differences(r)).some(Boolean)))
+    )
+      stop = 'low_yield'
+    progress?.({ n: rows.length, medium, xhigh, physical, stop: stop === 'complete' ? null : stop })
+    if (stop === 'low_yield') break
+  }
+  const ratio = byLevel.medium.reasoning ? byLevel.xhigh.reasoning / byLevel.medium.reasoning : null
+  return {
+    stop,
+    physical,
+    byLevel,
+    costs,
+    rows,
+    reasoningRatio: ratio,
+    medium: summary(rows, 'medium'),
+    xhigh: summary(rows, 'xhigh'),
+    tests: stop === 'complete' ? contrasts(rows) : null,
+  }
+}
+export async function conductStudy(
+  tasks: Task[],
+  db: BudgetLedger,
+  scope: string,
+  panel: string,
+  io: Environment,
+) {
+  assert(!db.events(campaign).length, 'Single use')
+  io.before()
+  db.record(campaign, 'start', initial(tasks, scope, panel))
+  const workers = new Map<Effort, Writer>()
+  const clear = () => {
+    for (const w of workers.values()) w.close()
+    workers.clear()
+  }
+  try {
+    const report = await drive(
+      tasks,
+      scope,
+      panel,
+      (t) => {
+        clear()
+        return canStart(db.available(campaign, t.statementHash, caps, caps))
+      },
+      (t, slots, request) => dispatch(db, io, workers, t, slots, request, panel),
+      io.progress,
+    )
+    const tip = db.record(campaign, 'end', report)
+    return { ...report, tip }
+  } finally {
+    clear()
+  }
+}
+
+export async function auditStudy(tasks: Task[], events: Events, scope: string, panel: string) {
+  const first = events[0],
+    end = events.at(-1)
+  assert(
+    first?.kind === 'decision' &&
+      first.run === 'start' &&
+      end?.kind === 'decision' &&
+      end.run === 'end',
+    'Incomplete study',
+  )
+  assert.deepEqual(initial(tasks, scope, panel), first.detail)
+  let calls = 0,
+    tokens = 0,
+    i = 1
+  const left = (time: number) => ({
+    calls: caps.calls - calls,
+    tokens: caps.tokens - tokens,
+    seconds: caps.seconds - (time - first.time) / 1000,
+  })
+  let start = 0
+  const seen = new Set<string>()
+  const report = await drive(
+    tasks,
+    scope,
+    panel,
+    () => {
+      start = events[i].time
+      if (i === events.length - 1) return canStart(left(start))
+      assert(canStart(left(start)))
+      return true
+    },
+    async (_t, _slots, r) => {
+      const a = events[i++],
+        b = events[i++]
+      assert(a.kind === 'reserve' && b.kind === 'settle' && !b.halt)
+      assert.deepEqual(a.request, r)
+      assert.equal(b.ticket, a.digest)
+      assert.equal(b.run, r.run)
+      assert(
+        a.time >= events[i - 3].time && b.time >= a.time && b.time <= start + reserveSeconds * 1000,
+      )
+      const balance = left(a.time)
+      assert(
+        balance.seconds >= r.minSeconds &&
+          balance.calls >= r.width &&
+          balance.tokens >= r.width * r.perCallTokens,
+      )
+      assert((start + reserveSeconds * 1000 - a.time) / 1000 >= r.minSeconds)
+      const bills = b.charges as Charge[]
+      for (const bill of bills) {
+        const e = bill.evidence
+        assert(bill.tokens && e.generationMs + e.checkMs <= b.time - a.time)
+        if (e.memory) {
+          assert(!seen.has(e.memory.name))
+          seen.add(e.memory.name)
+          assert.deepEqual(memoryReceipt(e.memory.name, e.memory.events, a.time, b.time), e.memory)
+        }
+        calls++
+        tokens += bill.tokens
+      }
+      return bills
+    },
+  )
+  assert.equal(i, events.length - 1)
+  assert.deepEqual(report, end.detail)
+  assert.equal(report.physical.calls, calls)
+  assert.equal(report.physical.tokens, tokens)
+  const budget = left(end.time)
+  assert(
+    budget.calls >= 0 &&
+      budget.tokens >= 0 &&
+      budget.seconds >= 0 &&
+      end.time >= events[i - 1].time,
+  )
+  return { ...report, tip: end.digest, wallMs: end.time - first.time }
+}
