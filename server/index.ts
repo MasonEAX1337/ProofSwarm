@@ -1,3 +1,7 @@
+import { Guard, control, guardInput } from './forecast/guard.ts'
+import { forecastAt } from './forecast/profile.ts'
+import { assessTarget } from './forecast/targets.ts'
+import { BudgetLedger } from './forecast/ledger.ts'
 import { studyStatus } from './study-status.ts'
 import { reference } from './evidence.ts'
 import { mathlibReady } from './mathlib.ts'
@@ -16,6 +20,8 @@ import { catalog } from './catalog.ts'
 import type { Run, Config } from '../shared.ts'
 
 mkdirSync('.data', { recursive: true })
+mkdirSync('.data/forecast', { recursive: true, mode: 0o700 })
+const ledger = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const db = new DatabaseSync('.data/research.sqlite')
 db.exec(
   'PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, snapshot TEXT, saved INTEGER)',
@@ -51,7 +57,7 @@ async function runAll(selected: Run[]) {
       r.status = 'Running'
       delete r.reason
       save(r)
-      await drive(r, save)
+      await drive(r, save, undefined, undefined, r.control ? new Guard(r, ledger) : undefined)
       if (['Paused', 'Stopped'].includes(r.status)) break
     }
   } finally {
@@ -67,6 +73,7 @@ const config = z.object({
   minutes: z.number().int().min(1).max(120),
   budget: z.number().int().min(1).max(30),
   paired: z.boolean().optional(),
+  guard: guardInput.optional(),
 })
 const app = express()
 app.disable('x-powered-by')
@@ -150,6 +157,40 @@ function unavailable(c: Config) {
       : undefined
   return !lean ? 'Lean 4.19.0 is required.' : undefined
 }
+app.post('/api/forecast', (req, res) => {
+  const parsed = config.safeParse(req.body)
+  if (!parsed.success || !resolveTarget(parsed.data))
+    return res.status(400).json({ error: 'Invalid target or settings' })
+  const { guard, paired, ...c } = parsed.data
+  const r = createRun(c)
+  const obstacle = unavailable(c)
+  const assessment = assessTarget(r.target, {
+    worker: r.target.official ? mathlib : generates(c.engine) ? docker : !!lean,
+    calls: c.budget,
+  })
+  try {
+    const settings = control(r, guard)
+    res.json({
+      assessment,
+      obstacle,
+      forecast: forecastAt(r.target, settings, [], 0, 0),
+      slot: settings.slot,
+      caps: settings.runCaps,
+      paired: !!paired,
+    })
+  } catch {
+    return res.status(400).json({ error: 'Cannot enforce the requested limits' })
+  }
+})
+app.get('/api/forecast/:id', (req, res) => {
+  const run = runs.find((r) => r.id === req.params.id)
+  if (!run?.control) return res.status(404).json({ error: 'No forecast ledger for this run' })
+  try {
+    res.json(ledger.events(run.control.campaign))
+  } catch {
+    res.status(409).json({ error: 'Cannot reconcile campaign' })
+  }
+})
 app.post('/api/runs', (req, res) => {
   if (busy) return res.status(409).json({ error: 'Another run is active.' })
   const parsed = config.safeParse(req.body)
@@ -159,7 +200,7 @@ app.post('/api/runs', (req, res) => {
     (parsed.data.paired && parsed.data.engine === 'reference')
   )
     return res.status(400).json({ error: 'Invalid run configuration.' })
-  const { paired, ...c } = parsed.data
+  const { paired, guard, ...c } = parsed.data
   const reason = unavailable(c)
   if (reason) return res.status(409).json({ error: reason })
   const cohort = randomUUID()
@@ -169,6 +210,19 @@ app.post('/api/runs', (req, res) => {
         createRun({ ...c, policy: 'adaptive' }, cohort),
       ]
     : [createRun(c)]
+  if (c.engine !== 'reference') {
+    try {
+      const first = control(selected[0], guard)
+      const caps = {
+        calls: c.budget * selected.length,
+        seconds: c.minutes * 60 * selected.length,
+        tokens: first.runCaps.tokens * selected.length,
+      }
+      for (const r of selected) r.control = control(r, guard, cohort, caps)
+    } catch {
+      return res.status(400).json({ error: 'Cannot enforce the requested limits' })
+    }
+  }
   for (const r of selected) {
     r.status = 'Paused'
     r.reason = 'Waiting for paired run'
@@ -182,7 +236,26 @@ app.post('/api/runs/:id/:action', (req, res) => {
   const r = runs.find((r) => r.id === req.params.id)
   if (!r) return res.sendStatus(404)
   const action = req.params.action
-  if (action === 'resume' && !busy && r.status === 'Paused' && r.budget > r.attempts.length) {
+  if (action === 'baseline' && r.control && !busy && r.status === 'Paused') {
+    r.control.mode = 'baseline'
+    ledger.record(r.control.campaign, r.id, { override: 'baseline', at: r.attempts.length })
+    save(r)
+  } else if (
+    action === 'resume' &&
+    !busy &&
+    r.status === 'Paused' &&
+    r.budget > r.attempts.length
+  ) {
+    if (!r.control && usesCodex(r.engine))
+      return res
+        .status(409)
+        .json({
+          error: 'A legacy run has no metered reservation history. Start a new bounded run.',
+        })
+    if (r.forecast?.problem)
+      return res
+        .status(409)
+        .json({ error: 'Usage or time limit unresolved. No new calls permitted.' })
     const reason = unavailable(r)
     if (reason) return res.status(409).json({ error: reason })
     void runAll([r])

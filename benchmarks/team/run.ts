@@ -1,3 +1,5 @@
+import { control, Guard } from '../../server/forecast/guard.ts'
+import { BudgetLedger } from '../../server/forecast/ledger.ts'
 import { readFileSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -42,7 +44,8 @@ export function environment() {
   }
 }
 type Binding = { worker: ReturnType<typeof environment>; config: string }
-export async function runOne(idInput: string, binding?: Binding) {
+export async function runOne(idInput: string, binding?: Binding, guarded = false) {
+  if (guarded && binding) throw Error('Use a separate forecast assignment outside frozen panels')
   const name = id.parse(idInput)
   const approved = readFileSync(resolve(dir, name + '.json'), 'utf8')
   const config = schema.parse(JSON.parse(approved))
@@ -80,19 +83,34 @@ export async function runOne(idInput: string, binding?: Binding) {
     assert.equal(metadata.config, binding.config, 'Changed assignment')
   }
   mkdirSync(dir, { recursive: true })
-  const file = resolve(dir, name + '.jsonl')
+  const root = guarded ? resolve('.data/forecast/team') : dir
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  const file = resolve(root, name + '.jsonl')
+  if (guarded) {
+    if (config.snapshot || config.memory)
+      throw Error('Run memory preflight under its dedicated protocol')
+    run.model = model
+    run.control = control(run, { mode: 'guarded', tokenLimit }, name, undefined, {
+      arm,
+      effort,
+      worker,
+      definitions: sha(definitions),
+    })
+  }
   writeFileSync(file, JSON.stringify(metadata) + '\n', { flag: 'wx', mode: 0o600 })
   const memory = config.snapshot
     ? isolatedMemory(dir, name, config.snapshot, config.panel!)
     : config.memory
       ? new Knowledge(resolve(dir, config.memory + '.sqlite'))
       : undefined
+  const ledger = guarded ? new BudgetLedger(resolve(root, 'ledger.sqlite')) : undefined
   try {
     const result = await teamSearch(
       run,
       { arm, settings: { model, effort }, tokenLimit, definitions },
       {
         memory,
+        guard: ledger ? new Guard(run, ledger) : undefined,
         prove: proveHelper,
         finish: synthesize,
         append: (event) => appendFileSync(file, JSON.stringify(event) + '\n', { flush: true }),
@@ -112,11 +130,16 @@ export async function runOne(idInput: string, binding?: Binding) {
     )
     return { solved: result.solved, attempts: result.history.length, tokens: result.tokens }
   } finally {
+    ledger?.close()
     memory?.close()
   }
 }
 if (import.meta.main) {
-  if (process.argv[2] !== '--live' || !process.argv[3] || process.argv.length !== 4)
+  if (
+    !['--live', '--forecast-live'].includes(process.argv[2]) ||
+    !process.argv[3] ||
+    process.argv.length !== 4
+  )
     throw Error('Supply --live and the name of a reviewed local run')
-  console.log(await runOne(process.argv[3]))
+  console.log(await runOne(process.argv[3], undefined, process.argv[2] === '--forecast-live'))
 }

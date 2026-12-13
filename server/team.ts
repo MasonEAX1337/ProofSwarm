@@ -34,6 +34,7 @@ type Provider = (
   timeout: number,
 ) => Promise<{ response: string; metadata: { tokens?: number; cached?: number; output?: number } }>
 type IO = {
+  guard?: import('./forecast/guard.ts').Guard
   propose: Provider
   append: (entry: object) => void
   prove: typeof proveHelper
@@ -210,8 +211,9 @@ export async function teamSearch(run: Run, options: TeamConfig, io: IO) {
     throw Error('Invalid team or memory configuration')
   const deadline = Date.now() + run.minutes * 60000
   const time = (cap: number) => {
-    if (Date.now() >= deadline) throw Error('Team deadline reached')
-    return Math.min(cap, Math.max(1, deadline - Date.now()))
+    const stop = Math.min(deadline, io.guard?.until ?? Infinity)
+    if (Date.now() >= stop) throw Error('Team deadline reached')
+    return Math.min(cap, Math.max(1, Math.floor(stop - Date.now())))
   }
   const history: Trial[] = []
   const authors = new Map<string, number>()
@@ -237,9 +239,32 @@ export async function teamSearch(run: Run, options: TeamConfig, io: IO) {
     library.push(...(await io.memory.retrieve(run.target, query, deadline)))
     io.append({ type: 'restored', library: structuredClone(library), ended: Date.now() })
   }
+  let directOnly = false
   while (!solved && history.length < run.budget && tokens < tokenLimit) {
+    const direct = () =>
+      decision(run, { ...options, arm: 'diagnostics' }, history, undefined, library)
+    let next = directOnly ? direct() : decision(run, options, history, graph, library)
+    if (io.guard) {
+      const choice = io.guard.plan(
+        history.map((t) => ({
+          key: t.key,
+          script: t.proof ?? '',
+          diagnostic: t.log ?? '',
+          success: t.outcome === 'newLemma',
+        })),
+        1,
+        next.key !== 'goal',
+        { key: next.key, role: next.role, library: library.map((x) => x.id) },
+      )
+      if (choice.actual === 'switch') {
+        directOnly = true
+        next = direct()
+      }
+      io.append({ type: 'forecast', choice })
+      if (choice.actual === 'stop' || choice.actual === 'defer') break
+    }
     const { slot, remaining, planner, step, key, branch, role, deps, prompt, visible, maxSteps } =
-      decision(run, options, history, graph, library)
+      next
     const started = Date.now()
     const input = sha(prompt)
     io.append({
@@ -254,11 +279,13 @@ export async function teamSearch(run: Run, options: TeamConfig, io: IO) {
       deps,
     })
     try {
+      const proposalTime = time(180000) - (io.guard ? 15000 : 0)
+      if (proposalTime <= 0) throw Error('No time left for verification')
       const { response, metadata } = await io.propose(
         prompt,
         maxSteps === undefined ? teamProofSchema : plannerSchema(maxSteps),
         settings,
-        time(180000),
+        proposalTime,
       )
       if (!metadata.tokens || !Number.isSafeInteger(metadata.tokens) || metadata.tokens < 1)
         throw Error('Missing usage')
@@ -318,7 +345,14 @@ export async function teamSearch(run: Run, options: TeamConfig, io: IO) {
             io.memory?.save(run.target, library, [attempt.lemma.id])
           }
         } else {
-          const final = await io.finish(run, library, deps, trial.proof, time(300000), deadline)
+          const final = await io.finish(
+            run,
+            library,
+            deps,
+            trial.proof,
+            time(300000),
+            Math.min(deadline, io.guard?.until ?? Infinity),
+          )
           trial.final = final
           trial.log = final.log
           solved = final.ok
@@ -332,11 +366,47 @@ export async function teamSearch(run: Run, options: TeamConfig, io: IO) {
       trial.score = reward(trial.outcome)
       trial.ended = Date.now()
       io.append({ type: 'trial', trial: structuredClone(trial) })
+      if (io.guard) {
+        const receipt = io.guard.settle(
+          [
+            {
+              tokens: trial.tokens,
+              evidence: {
+                slot,
+                key,
+                role,
+                started,
+                ended: trial.ended,
+                input,
+                answer: trial.answer,
+                outcome: trial.outcome,
+                proof: trial.proof && sha(trial.proof),
+                final: trial.final && sha(trial.final.code),
+              },
+            },
+          ],
+          solved,
+        )
+        if (receipt.reason) {
+          io.append({ type: 'forecast-stop', reason: receipt.reason })
+          break
+        }
+      }
     } catch (e) {
       // A rejected provider response has no trial. Charge only a single valid
       // completion meter and distinguish incomplete accounting from zero cost.
       const discard = e instanceof InferenceFault && history.length < slot ? e : null
       if (discard?.meter) tokens += discard.meter.tokens
+      if (io.guard?.ticket)
+        io.guard.settle(
+          [
+            {
+              tokens: history[slot - 1]?.tokens ?? discard?.meter?.tokens ?? null,
+              evidence: { slot, key, outcome: 'fault' },
+            },
+          ],
+          false,
+        )
       io.append({
         type: 'fault',
         slot,

@@ -16,7 +16,9 @@ import {
 } from '../shared.ts'
 import { problems } from './problems.ts'
 import { allocate, localAction, plan, source } from './search.ts'
-import { verify, codex, model } from './adapters.ts'
+import type { Guard } from './forecast/guard.ts'
+import { sha } from '../verifier/official/pins.ts'
+import { verify, codex, model, InferenceFault } from './adapters.ts'
 
 export function resolveTarget(c: Config) {
   const target = problems.find((p) => p.id === c.problem) ?? byId(c.problem)
@@ -72,7 +74,7 @@ export function recover(r: Run, checkpoint: number) {
     )
 }
 type Save = (r: Run) => void
-export async function drive(r: Run, save: Save, worker = verify, propose = codex) {
+export async function drive(r: Run, save: Save, worker = verify, propose = codex, guard?: Guard) {
   const writing = generates(r.engine)
   const target = resolveTarget(r)
   if (!target || JSON.stringify(target.official) !== JSON.stringify(r.target.official)) {
@@ -81,7 +83,8 @@ export async function drive(r: Run, save: Save, worker = verify, propose = codex
     return
   }
   r.since = Date.now()
-  const remaining = () => r.minutes * 60000 - duration(r)
+  const remaining = () =>
+    Math.min(r.minutes * 60000 - duration(r), (guard?.until ?? Infinity) - Date.now())
   save(r)
   while (r.status === 'Running') {
     if (r.attempts.length >= r.budget || remaining() <= 0) {
@@ -117,6 +120,38 @@ export async function drive(r: Run, save: Save, worker = verify, propose = codex
       }
       return a
     })
+    if (guard) {
+      try {
+        const d = guard.plan(
+          r.attempts.map((a) => ({
+            key: a.stage,
+            script: a.tactic ?? '',
+            diagnostic: a.log ?? '',
+            success: a.state === 'verified',
+          })),
+          batch.length,
+          batch.every((a) => a.stage === 'lemma'),
+          { branches: slots },
+        )
+        if (d.actual === 'stop' || d.actual === 'defer') {
+          finish(r, 'Exhausted', d.reason)
+          break
+        }
+        if (d.actual === 'switch') {
+          for (const a of batch) {
+            a.stage = 'goal'
+            a.revisionOf = repairParent(r, a)?.index
+            if (r.engine === 'local') {
+              a.tactic = localAction(r, a, reserved)
+              reserved.add(a.stage + a.tactic)
+            }
+          }
+        }
+      } catch (e) {
+        finish(r, 'Paused', e instanceof Error ? e.message : 'Budget unavailable')
+        break
+      }
+    }
     // Reserve the entire batch before spending any allowance.
     r.attempts.push(...batch)
     save(r)
@@ -125,8 +160,14 @@ export async function drive(r: Run, save: Save, worker = verify, propose = codex
       batch.map(async (a) => {
         try {
           if (r.engine === 'repair') Object.assign(a, repair(snapshot, a, reserved))
-          if (usesCodex(r.engine))
-            Object.assign(a, await propose(snapshot, a, Math.max(1, Math.min(180000, remaining()))))
+          if (usesCodex(r.engine)) {
+            const time = remaining() - (guard ? (r.target.official ? 15000 : 2000) : 0)
+            if (time <= 0) throw Error('No time left for verification')
+            Object.assign(
+              a,
+              await propose(snapshot, a, Math.max(1, Math.floor(Math.min(180000, time)))),
+            )
+          }
           if (remaining() <= 0) throw Error('Run limit reached')
           a.code =
             r.engine === 'reference'
@@ -149,6 +190,7 @@ export async function drive(r: Run, save: Save, worker = verify, propose = codex
           a.state = result.ok ? 'verified' : 'pruned'
           a.log = result.log
         } catch (error) {
+          if (error instanceof InferenceFault && error.meter) Object.assign(a, error.meter)
           a.state = error instanceof InvalidProof ? 'pruned' : 'error'
           a.log = error instanceof Error ? error.message : 'Worker failed'
         }
@@ -156,6 +198,36 @@ export async function drive(r: Run, save: Save, worker = verify, propose = codex
         save(r)
       }),
     )
+    if (guard) {
+      try {
+        const receipt = guard.settle(
+          batch.map((a) => ({
+            tokens: usesCodex(r.engine) ? (a.tokens ?? null) : 0,
+            evidence: {
+              index: a.index,
+              role: a.stage,
+              state: a.state,
+              started: a.started,
+              ended: a.ended,
+              checking: a.checking,
+              code: a.code && sha(a.code),
+              diagnostic: a.log && sha(a.log),
+              receipt: a.receipt && sha(JSON.stringify(a.receipt)),
+              cached: a.cached,
+              output: a.output,
+            },
+          })),
+          batch.some((a) => a.stage === 'goal' && a.state === 'verified'),
+        )
+        if (receipt.reason && (r.status as string) !== 'Stopped') {
+          finish(r, 'Paused', receipt.reason)
+          break
+        }
+      } catch (error) {
+        finish(r, 'Paused', error instanceof Error ? error.message : 'Unreconciled wave')
+        break
+      }
+    }
     const failed = batch.find((a) => a.state === 'error')
     if ((r.status as string) === 'Stopped') break
     if (batch.some((a) => a.stage === 'goal' && a.state === 'verified')) finish(r, 'Verified')

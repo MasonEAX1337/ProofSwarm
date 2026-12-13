@@ -93,6 +93,8 @@ export type Attempt = {
   notes?: string
 }
 export type Run = Config & {
+  control?: import('./server/forecast/guard.ts').Control
+  forecast?: import('./server/forecast/guard.ts').Notice
   id: string
   target: Problem
   model: string
