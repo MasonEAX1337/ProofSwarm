@@ -15,6 +15,8 @@ The [Phase 2 comparison](docs/paired-comparison.md) tests whether sharing a fail
 
 The [Phase 3 study](docs/contest-confirmation.md) selects 78 new contest, algebra and number theory problems outside the original panel. It measures how often the two strategies produce different verified outcomes and stops when the evidence threshold is reached or becomes impossible to reach. Run `node benchmarks/minif2f/phase3.ts rehearse` for a synthetic comparison with no model calls or `node benchmarks/minif2f/planning.ts` to estimate sample sizes for a future study.
 
+The [Phase 4 effort comparison](docs/effort-comparison.md) tests whether to keep the same writer or hand a rejected proof to a new one. It compares both strategies with a blind retry at two reasoning settings across miniF2F and PutnamBench. The [offline rehearsal](docs/effort-comparison.md#running-the-checks) uses synthetic proposals.
+
 ## Predictive search · Research branch
 
 Run `node benchmarks/forecast/cli.ts demo` after installing dependencies, or open **Forecast** on the local dashboard to try a capped queue. The [operator guide](docs/predictive-search.md) explains target screening, budget receipts, historical replay and rollback. The [v1.1–v1.5 roadmap](docs/predictive-search-roadmap.md) tracks the implementation and evidence gates. Predictions default to unknown and the experimental scheduler stays in shadow.
