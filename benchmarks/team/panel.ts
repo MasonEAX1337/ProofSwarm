@@ -200,7 +200,7 @@ export function compare(plan: ReturnType<typeof design>, results: Result[]) {
 const dir = resolve('.data/team')
 const read = (name: string) => readFileSync(resolve(dir, name), 'utf8')
 const asJSON = (v: unknown) => JSON.stringify(v, null, 2) + '\n'
-export function audit(rows: Row[] | TrainingRow[], load = read) {
+export function audit(rows: Row[] | TrainingRow[], load = read, snapshotDir = dir) {
   let environment: string | undefined
   let previous = 0
   const ids = new Set<string>()
@@ -265,7 +265,7 @@ export function audit(rows: Row[] | TrainingRow[], load = read) {
     if (c.snapshot) {
       assert.ok(c.panel?.includes(c.problem))
       assert.equal(events[2].type, 'restored')
-      verifyRestored(dir, c.snapshot, c.panel!, events[2].library, {
+      verifyRestored(snapshotDir, c.snapshot, c.panel!, events[2].library, {
         target: run.target,
         definitions: c.definitions,
       })
