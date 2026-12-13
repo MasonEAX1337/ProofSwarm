@@ -1,5 +1,7 @@
 # Phase 2 · Does sharing a failed Lean proof help?
 
+The [Phase 3 follow-up](contest-confirmation.md) tests the same retry decision on fresh families under a separate stopping rule. The two studies keep their results separate.
+
 When a first proof fails, is the next call better spent starting over or giving a second writer the failed proof and its compiler diagnostics? A separate experiment asks whether two specialists can jointly prove a theorem under the same two-call limit. These questions test specific ways of coordinating writers. Neither identifies a general effect of agent count.
 
 ## Study population

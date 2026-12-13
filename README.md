@@ -13,6 +13,8 @@ The [Phase 1 guide](docs/contest-benchmark.md) explains how to reproduce the 80-
 
 The [Phase 2 comparison](docs/paired-comparison.md) tests whether sharing a failed proof and its Lean diagnostic helps more than starting fresh. Both strategies start from the same first attempt and have the same resource limits. A separate two-writer test splits induction proofs into base and step cases. Run `node benchmarks/minif2f/phase2.ts rehearse` after fetching the panel for an offline demonstration.
 
+The [Phase 3 study](docs/contest-confirmation.md) selects 78 new contest, algebra and number theory problems outside the original panel. It measures how often the two strategies produce different verified outcomes and stops when the evidence threshold is reached or becomes impossible to reach. Run `node benchmarks/minif2f/phase3.ts rehearse` for a synthetic comparison with no model calls or `node benchmarks/minif2f/planning.ts` to estimate sample sizes for a future study.
+
 ## Predictive search · Research branch
 
 Run `node benchmarks/forecast/cli.ts demo` after installing dependencies, or open **Forecast** on the local dashboard to try a capped queue. The [operator guide](docs/predictive-search.md) explains target screening, budget receipts, historical replay and rollback. The [v1.1–v1.5 roadmap](docs/predictive-search-roadmap.md) tracks the implementation and evidence gates. Predictions default to unknown and the experimental scheduler stays in shadow.
