@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - 'benchmarks/minif2f/contest.ts'
+      - 'benchmarks/minif2f/phase3.ts'
       - 'benchmarks/minif2f/panel*'
       - 'benchmarks/minif2f/cli.ts'
       - 'benchmarks/minif2f/worker.sh'
@@ -22,6 +24,8 @@ on:
       - '.github/workflows/mathlib.yml'
   pull_request:
     paths:
+      - 'benchmarks/minif2f/contest.ts'
+      - 'benchmarks/minif2f/phase3.ts'
       - 'benchmarks/minif2f/panel*'
       - 'benchmarks/minif2f/cli.ts'
       - 'benchmarks/minif2f/worker.sh'
@@ -67,6 +71,8 @@ jobs:
         run: |
           npm run panel -- fetch
           npm run panel -- check
+          node benchmarks/minif2f/phase3.ts preflight
+          node benchmarks/minif2f/phase3.ts rehearse
       - name: Verify a reference with two dependent helpers and deletion controls
         run: node verifier/official/helpers.ts
       - name: Check blinded batch replay on the known reference
