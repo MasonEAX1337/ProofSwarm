@@ -11,15 +11,17 @@ export type Feedback = { script: string; diagnostic: string; key: string; succes
 export type Mode = 'shadow' | 'guarded' | 'baseline'
 export type Action = 'probe' | 'continue' | 'switch' | 'stop' | 'defer' | 'complete'
 export type Decision = { actual: Action; recommended: Action; reason: string; mode: Mode }
+// The checker challenge changes on every invocation. Strip it only from
+// comparison features, never from a receipt submitted for validation.
+export const normalizedDiagnostic = (log: string) =>
+  log
+    .replace(/OMA_AUDIT_[a-f0-9]{32}/g, 'OMA_AUDIT')
+    .replace(/OMASubmission_\d+\.lean/g, 'OMASubmission.lean')
+    .replace(/\d+:\d+:/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
 const signature = (x: Feedback) =>
-  JSON.stringify([
-    x.key,
-    x.script.trim().replace(/\s+/g, ' '),
-    x.diagnostic
-      .trim()
-      .replace(/\d+:\d+:/g, '')
-      .replace(/\s+/g, ' '),
-  ])
+  JSON.stringify([x.key, x.script.trim().replace(/\s+/g, ' '), normalizedDiagnostic(x.diagnostic)])
 export function choose(input: {
   remaining: Limits
   slot: Limits

@@ -93,3 +93,20 @@ test('T11 unknown usage, strict metering, expired deadlines and sealed inputs fa
     a.close()
   }
 })
+
+test('T10 checker challenge nonces do not disguise an unchanged failure', () => {
+  const failure = (c: string) => ({
+    script: 'simp',
+    key: 'goal',
+    success: false,
+    diagnostic: 'unsolved goals\nOMA_AUDIT_' + c.repeat(32),
+  })
+  assert.equal(choose({ ...options, feedback: [failure('a'), failure('b')] }).actual, 'stop')
+  assert.equal(
+    choose({
+      ...options,
+      feedback: [failure('a'), { ...failure('a'), diagnostic: 'type mismatch' }],
+    }).actual,
+    'continue',
+  )
+})

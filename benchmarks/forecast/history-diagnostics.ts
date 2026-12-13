@@ -1,3 +1,4 @@
+import { normalizedDiagnostic } from '../../server/forecast/policy.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, existsSync } from 'node:fs'
@@ -106,7 +107,7 @@ export function diagnostics(root: string, stage: Stage) {
           cached: a.cached ?? null,
           output: a.output ?? null,
           script: a.sourceHash,
-          diagnostic: a.log ? sha(a.log) : undefined,
+          diagnostic: a.log ? sha(normalizedDiagnostic(a.log)) : undefined,
           proof,
           fault:
             a.result === 'fault' ? (a.checking ? 'checker_kill' : 'provider_fault') : undefined,

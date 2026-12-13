@@ -1,3 +1,4 @@
+import { normalizedDiagnostic } from '../../server/forecast/policy.ts'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -54,7 +55,7 @@ export function dashboard(root: string, tmp: string) {
                 ? 'fault'
                 : 'rejected',
         script: a.code ? sha(a.code) : undefined,
-        diagnostic: a.log ? sha(a.log) : undefined,
+        diagnostic: a.log ? sha(normalizedDiagnostic(a.log)) : undefined,
         tokens: a.tokens ?? (usesCodex(r.engine) ? null : 0),
         cached: a.cached ?? null,
         output: a.output ?? null,

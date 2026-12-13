@@ -1,3 +1,4 @@
+import { normalizedDiagnostic } from '../../server/forecast/policy.ts'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -92,7 +93,7 @@ function trialRun(
       modelMs: usage ? usage.ended - r.started : null,
       checkerMs: null,
       script: t?.proof ? hash([r.key, r.deps, t.proof]) : undefined,
-      diagnostic: t?.log ? sha(t.log) : undefined,
+      diagnostic: t?.log ? sha(normalizedDiagnostic(t.log)) : undefined,
       tokens: meter?.tokens ?? null,
       cached: meter?.cached ?? null,
       output: meter?.output ?? null,
