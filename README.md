@@ -7,7 +7,9 @@ ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check the
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
-The [v1.1–v1.5 roadmap](docs/predictive-search-roadmap.md) specifies how to forecast proof search costs, test solve probabilities and decide when to stop or change strategy.
+## Predictive search · Research branch
+
+Run `node benchmarks/forecast/cli.ts demo` after installing dependencies, or open **Forecast** on the local dashboard to try a capped queue. The [operator guide](docs/predictive-search.md) explains target screening, budget receipts, historical replay and rollback. The [v1.1–v1.5 roadmap](docs/predictive-search-roadmap.md) tracks the implementation and evidence gates. Predictions default to unknown and the experimental scheduler stays in shadow.
 
 ## v1.0 · Reproducible proof review
 

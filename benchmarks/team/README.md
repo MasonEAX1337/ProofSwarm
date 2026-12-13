@@ -24,7 +24,9 @@ After reviewing a direct pinned Mathlib declaration and preparing a solution-fre
 | minutes, budget, tokenLimit | Positive integers, with at least three proposals in graph arms |
 | memory | Optional local SQLite store name for a graph arm |
 
-Only `node benchmarks/team/run.ts --live <name>` starts a run. It requires ChatGPT, checks the worker image and CLI, and refuses to replace a journal. The ceiling is checked between calls and can overshoot on the final call. Keep the journal and SQLite database local. No command schedules another run.
+Use `node benchmarks/team/run.ts --live <name>` for this protocol. It requires ChatGPT, checks the worker image and CLI, and refuses to replace a journal. The ceiling is checked between calls and can overshoot on the final call. Keep the journal and SQLite database local. No command schedules another run.
+
+The separate [guarded specialist path](../../docs/predictive-search.md#opt-in-specialist-path) uses `--forecast-live` with a fresh standalone assignment. It also spends ChatGPT usage, writes a separate ledger and cannot participate in a frozen panel.
 
 The planner returns a bounded directed acyclic graph. The prompt and response schema both reserve a proposal for final synthesis and limit planned steps to the remaining helper capacity. A six-proposal run can ask for at most four new steps. Repairs can reduce the number of steps actually tried. A step can run only when each listed prerequisite has a receipt. A failed step gets at most one repair and a final slot stays available. Helpers are closed Lean propositions on a pinned direct import. The internal checker rebuilds dependencies, checks their use in the elaborated proof, and checks the named axiom report. Only verified facts reach the synthesizer. The complete certificate includes each helper as a local proof and must pass the unmodified upstream checker. The worker never installs a lemma as an axiom. The combined tactic body has the same limit of 100 lines and 6,000 characters as an ordinary proof. An oversized combination consumes one proposal and leaves a diagnostic for any remaining repair attempt.
 

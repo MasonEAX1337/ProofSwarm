@@ -1,6 +1,8 @@
 # ProofSwarm roadmap · Predicting when proof search is worth the cost
 
-**Proposed specification 1.0 · Starting point [ProofSwarm v1.0.0](https://github.com/MasonEAX1337/ProofSwarm/tree/v1.0.0) · v1.1–v1.5**
+**Implementation record 1.1 · Starting point [ProofSwarm v1.0.0](https://github.com/MasonEAX1337/ProofSwarm/tree/v1.0.0) · v1.1–v1.5**
+
+**Status** — Implemented on `research/controlled-search`. The milestone numbers identify capabilities. They confer neither a release tag nor a scientific result. Follow the [operator guide](predictive-search.md) for the demo, evidence pipeline, dashboard, controls and rollback.
 
 **Decision to support** — Given this theorem, solver, machine and remaining budget, what is the chance of a verified proof, what will the search consume, and is the next attempt worth making?
 
@@ -9,6 +11,28 @@
 **How to use this document** — Implement the smallest useful path through each milestone. Preserve verification, honest accounting and independent evaluation. Treat feature sets, models, algorithms, version boundaries and proposed thresholds as hypotheses. Replace a failing method as soon as the evidence warrants it. Record the decision and run the replacement through the same tests. No release or large experiment is required to finish the engineering work.
 
 [Decisions and pivots](#decisions-and-pivots) · [Contracts](#contracts) · [Milestones](#milestones) · [Evaluation](#evaluation) · [Acceptance tests](#acceptance-tests) · [Completion](#completion)
+
+## Implementation and decisions
+
+The checked requirements below indicate working mechanisms, including the documented fallbacks. The tests cover engineering behavior. Prospective performance gates remain independent.
+
+| Scope | Delivered and verified | Implementation revisions |
+| --- | --- | --- |
+| v1.1 · R11.1–R11.4 | T01–T03 in [target tests](../tests/forecast-targets.test.ts) and [offline workflow](../tests/forecast-cli.test.ts). [Pinned catalogue and panel inspection](../benchmarks/forecast/preflight.ts) separates access, scheduling and retrieval. | `92878c3`, `915921b`, `cb350b5` |
+| v1.2 · R12.1–R12.4 | T04–T06 in [latency checks](../tests/forecast-runners.test.ts), [historical accounting](../tests/forecast-history.test.ts), [profile replay](../tests/forecast-profile.test.ts) and [forecast metrics](../tests/forecast-models.test.ts). Missing setup or usage remains explicit. | `b001c79`, `2b6bcb1`, `a4b5bac`, `e333e1f` |
+| v1.3 · R13.1–R13.4 | T02, T07–T08 in target, profile and metric tests. [Scoped fits](../server/forecast/models.ts) compare grouped frequency, optional catalogue rating and regularized logistic regression. [Floor queries](../server/forecast/profile.ts) use completed waves only. | `2b6bcb1`, `6254cf1`, `1982262` |
+| v1.4 · R14.1–R14.5 | T09–T12 in [ledger tests](../tests/forecast-budget.test.ts), [both runner paths](../tests/forecast-runners.test.ts), workflow and metric tests. [Shadow replay](../benchmarks/forecast/shadow.ts) retains the cost of work already dispatched. | `c5bb2dc`, `abf53fa`, `915921b`, `67c527f`, `cb350b5` |
+| v1.5 · R15.1–R15.5 | T13–T15 in [portfolio tests](../tests/forecast-portfolio.test.ts), [queue tests](../tests/forecast-queue.test.ts), [persisted review](../tests/forecast-reviews.test.ts), profile and runner tests. Local desktop and mobile checks exercised [Forecast](../src/Forecast.tsx), blocking, pause, fallback, resume, stop, completion, export and refresh. | `91f68a0`, `c54515a`, `a4b5bac`, `1982262`, `0f47c93`, `cb350b5` |
+
+### Operating decisions
+
+- **G0 passed for reconciled inputs with exclusions.** Preserve original journals. Quarantine unresolved dimensions, unconfirmed finals and incomplete outcomes. A run and its replay receive at most one credit. Close any comparison that cannot expose a different action. No historical result is an untouched holdout.
+- **G1 and G2 untested for deployment.** All inspected evidence stays in development. No production probability fit or cost range was activated. The operator sees hard caps, observed measurements and explicit unknowns. Legacy timing cannot recover every setup or review cost. The prospective cost window spans attempt start to settlement, including checking. External provisioning and independent replay need separate measurements. The [operator guide](predictive-search.md#build-a-reviewed-profile) specifies the narrower supported collection path.
+- **G3 inconclusive.** Check repeated failed scripts and normalized diagnostics against the recorded continuation. A random audit marker obscured repeats. Strip it only from comparison features and preserve every original certificate. Missing continuations prevent a safety pass. Discretionary stopping is off by default. An operator can explicitly enable deterministic duplicate protection. Use the [budget ledger](../server/forecast/ledger.ts) for caps and mandatory final reserves in every mode.
+- **G4 untested.** The deployable queue uses a capped seeded writer with protected cohort slots. Opportunity comparisons use conservative cost bounds, include switch overhead and remain advisory. Cost-only and expected-yield rankings, bounded exploration and refitting are offline comparisons. No estimate of missed solves among unobserved deferrals is available. Failure-distribution drift is checked at adjudication using the recorded scope. No automatic model promotion is installed.
+- **Pilot skipped.** A small feasibility trial cannot settle the missing independent validation or portfolio comparison. Resume evidence collection only for a predeclared decision the available observations can change. Keep the original allowance unused. No live work is scheduled.
+
+The [method review](predictive-search.md#what-was-adapted) records the public methods used and why local trace replay replaced porting an external simulator. Preserve the private report, decision records and UI receipts under ignored `.data/forecast/`. Keep the original limits and acceptance thresholds below for the next independent evaluation.
 
 ## What the operator gets
 
@@ -137,16 +161,16 @@ Report all assigned, eligible, attempted, fully observed, verified, deferred, in
 
 ## Milestones
 
-Each milestone ships a usable capability, a deterministic test, a failure path, documentation and a small reviewable commit. The proposed interfaces below are implementation targets. They do not exist in v1.0.0. Follow current repository conventions if they have changed.
+Each milestone includes a usable capability, a deterministic test, a failure path, documentation and reviewable commits. The operating decisions above record narrower scopes and deliberate fallbacks.
 
 ### v1.1 · Evaluate a target before launch
 
 **Question** — Can this search run correctly, and can the proposed strategy actually affect it?
 
-- [ ] **R11.1** Add a pure assessment library, strict schemas and a read-only CLI. Resolve the pinned local snapshot through [official targets](../server/official.ts) and [pins](../verifier/official/pins.ts). Detect unsupported declarations, stale dependencies, missing definitions, reference targets and unready workers separately. Inspection must work without model credentials.
-- [ ] **R11.2** Extract solution-free features including statement and definition lengths, binder and quantifier counts, logical structure, domain, exposed operators, split eligibility and relevant library coverage. Mark unavailable features explicitly. Use the [existing splitter](../server/decomposition.ts) where valid. Keep source identifiers for provenance and grouping only. Treat raw catalogue difficulty as an optional external baseline.
-- [ ] **R11.3** Extend [selection controls](../benchmarks/team/selection.ts) and [retrieval preflight](../benchmarks/team/preflight.ts). Test whether the arm has enough calls to differ, whether helpers can reach synthesis and which training facts could enter a prompt. Distinguish potential matches from successfully rechecked facts and actual use.
-- [ ] **R11.4** Return `eligible`, `defer` or `blocked`, reason codes, cheapest feasible route, and the next meaningful check. A missing optional library disables that strategy alone. A missing checker blocks execution. Never label a hard target mathematically impossible.
+- [x] **R11.1** Add a pure assessment library, strict schemas and a read-only CLI. Resolve the pinned local snapshot through [official targets](../server/official.ts) and [pins](../verifier/official/pins.ts). Detect unsupported declarations, stale dependencies, missing definitions, reference targets and unready workers separately. Inspection must work without model credentials.
+- [x] **R11.2** Extract solution-free features including statement and definition lengths, binder and quantifier counts, logical structure, domain, exposed operators, split eligibility and relevant library coverage. Mark unavailable features explicitly. Use the [existing splitter](../server/decomposition.ts) where valid. Keep source identifiers for provenance and grouping only. Treat raw catalogue difficulty as an optional external baseline.
+- [x] **R11.3** Extend [selection controls](../benchmarks/team/selection.ts) and [retrieval preflight](../benchmarks/team/preflight.ts). Test whether the arm has enough calls to differ, whether helpers can reach synthesis and which training facts could enter a prompt. Distinguish potential matches from successfully rechecked facts and actual use.
+- [x] **R11.4** Return `eligible`, `defer` or `blocked`, reason codes, cheapest feasible route, and the next meaningful check. A missing optional library disables that strategy alone. A missing checker blocks execution. Never label a hard target mathematically impossible.
 
 **Exit** — Inventory and assess a synthetic catalogue from a clean checkout and the local pinned catalogue when available. Repeated input produces the same content digest. No model, network, new proof generation or writes to source stores. Pass T01–T03. If static features add little, keep the eligibility and exposure checks.
 
@@ -154,10 +178,10 @@ Each milestone ships a usable capability, a deterministic test, a failure path, 
 
 **Question** — How long and how many resources will the proposed search consume, including failures?
 
-- [ ] **R12.1** Create separate read-only adapters for [diagnostics](../benchmarks/study/README.md), [team audits](../benchmarks/team/panel.ts) and dashboard records. Preserve protocol and worker versions. Reuse the [budget breakdown](../benchmarks/team/breakdown.ts). Report which data sources can reconstruct a decision boundary. Never silently pool incompatible arms or reinterpret old journals.
-- [ ] **R12.2** Build an event ledger and deterministic as-of snapshots. Reconcile initial reservations, completed batches, costs, outcomes and receipts. Store derived records with parent hashes. Missing source data yields an empty report with reasons and a working fixture demo.
-- [ ] **R12.3** Start with empirical medians and p90 by compatible policy, original budget and environment. Compare finer strata with a pooled compatible lookup. Back off to the simpler estimate when it wins. Mark unsupported environments unknown. For remaining cost, condition on reaching the current boundary.
-- [ ] **R12.4** Evaluate held-out median absolute error, p50/p90 pinball loss, p90 coverage, excess underestimation and support per dimension. Report wall and token errors separately. Include startup and checking in the estimate shown to the operator. Time each forecasting step itself.
+- [x] **R12.1** Create separate read-only adapters for [diagnostics](../benchmarks/study/README.md), [team audits](../benchmarks/team/panel.ts) and dashboard records. Preserve protocol and worker versions. Reuse the [budget breakdown](../benchmarks/team/breakdown.ts). Report which data sources can reconstruct a decision boundary. Never silently pool incompatible arms or reinterpret old journals.
+- [x] **R12.2** Build an event ledger and deterministic as-of snapshots. Reconcile initial reservations, completed batches, costs, outcomes and receipts. Store derived records with parent hashes. Missing source data yields an empty report with reasons and a working fixture demo.
+- [x] **R12.3** Start with empirical medians and p90 by compatible policy, original budget and environment. Compare finer strata with a pooled compatible lookup. Back off to the simpler estimate when it wins. Mark unsupported environments unknown. For remaining cost, condition on reaching the current boundary.
+- [x] **R12.4** Evaluate held-out median absolute error, p50/p90 pinball loss, p90 coverage, excess underestimation and support per dimension. Report wall and token errors separately. Include startup and checking in the estimate shown to the operator. Time each forecasting step itself.
 
 **Exit** — A report reproduces the source denominators and explains unsupported estimates. Pass T04–T06 and gate G1 before labeling a forecast validated. If a simple lookup wins, ship the lookup. If no estimate is supported, show remaining caps, measured costs and unknown quantiles.
 
@@ -165,10 +189,10 @@ Each milestone ships a usable capability, a deterministic test, a failure path, 
 
 **Question** — Can observable evidence distinguish promising cases on unseen families?
 
-- [ ] **R13.1** Freeze family splits and feature cutoffs before fitting. Implement smoothed success frequency per comparable configuration as the first baseline. Compare against catalogue difficulty calibrated on training data where available. Include a missing-rating path.
-- [ ] **R13.2** Only if support allows, try a regularized logistic model with a small predeclared feature set. Fit preprocessing inside training folds. Compare cold-start scores separately from post-probe scores using diagnostic class, repeated failure signatures, verified progress, elapsed cost and remaining budget. Fit on the relevant at-risk cases only.
-- [ ] **R13.3** Produce a reliability table, Brier score, calibration gaps, abstention rate, interval width and performance by cohort. Report which families are outside support. Fit calibration only with development data. Test a more complex method only when a documented residual error could change a decision.
-- [ ] **R13.4** Supply `unknown`, `experimental` and `validated` states. Unvalidated scores remain offline. A ranker that improves ordering without good calibration may enter shadow comparison as a ranker. It cannot supply user-facing odds or trigger rejection.
+- [x] **R13.1** Freeze family splits and feature cutoffs before fitting. Implement smoothed success frequency per comparable configuration as the first baseline. Compare against catalogue difficulty calibrated on training data where available. Include a missing-rating path.
+- [x] **R13.2** Only if support allows, try a regularized logistic model with a small predeclared feature set. Fit preprocessing inside training folds. Compare cold-start scores separately from post-probe scores using diagnostic class, repeated failure signatures, verified progress, elapsed cost and remaining budget. Fit on the relevant at-risk cases only.
+- [x] **R13.3** Produce a reliability table, Brier score, calibration gaps, abstention rate, interval width and performance by cohort. Report which families are outside support. Fit calibration only with development data. Test a more complex method only when a documented residual error could change a decision.
+- [x] **R13.4** Supply `unknown`, `experimental` and `validated` states. Unvalidated scores remain offline. A ranker that improves ordering without good calibration may enter shadow comparison as a ranker. It cannot supply user-facing odds or trigger rejection.
 
 **Exit** — Run a leakage challenge, grouped evaluation and abstention demo. Pass T07–T08. G2 controls numerical probability use. If the real data are sparse, demonstrate the full scoring path on synthetic fixtures and report the real limitation. Continue to budget protection independently.
 
@@ -176,11 +200,11 @@ Each milestone ships a usable capability, a deterministic test, a failure path, 
 
 **Question** — Is one more proposal, a strategy switch or a different target the best use of the remaining allowance?
 
-- [ ] **R14.1** Implement one deterministic decision function with `probe`, `continue`, `switch`, `stop`, `defer` and `complete` actions. Call it before launch, before each serial reservation or entire parallel wave, after settled results and on resume. Make budget exhaustion and verifier integrity independent of forecast quality.
-- [ ] **R14.2** Default to shadow mode. Persist the recommendation and actual action separately. Compare against one capped writer. A probe is one budgeted direct attempt with a checker result. Skip it when the result cannot change the next decision. Reuse the result, including any accepted proof.
-- [ ] **R14.3** Protect enough calls, time and tokens for at least one full final attempt, checking and cleanup before allocating a plan or helper. If that cannot fit, take the viable direct route or defer. Normalize duplicate scripts and diagnostic signatures. After two unchanged failures with no new evidence, require a materially different action or stop that route.
-- [ ] **R14.4** Where validated, compare the estimated incremental chance of a verified final per additional scarce resource with the best feasible alternative. Include switch overhead and lost state. Require evidence for the proposed continuation. If the comparison is unsupported, use deterministic limits and the capped writer. Never treat uncertainty alone as grounds for a permanent rejection.
-- [ ] **R14.5** Replay proposed early stops on matched historical prefixes. Count every lost later success, calls and time avoided, unchanged decisions, and work already dispatched. Show a timeline and a one-command disable path. Rollback preserves consumed budget and receipts.
+- [x] **R14.1** Implement one deterministic decision function with `probe`, `continue`, `switch`, `stop`, `defer` and `complete` actions. Call it before launch, before each serial reservation or entire parallel wave, after settled results and on resume. Make budget exhaustion and verifier integrity independent of forecast quality.
+- [x] **R14.2** Default to shadow mode. Persist the recommendation and actual action separately. Compare against one capped writer. A probe is one budgeted direct attempt with a checker result. Skip it when the result cannot change the next decision. Reuse the result, including any accepted proof.
+- [x] **R14.3** Protect enough calls, time and tokens for at least one full final attempt, checking and cleanup before allocating a plan or helper. If that cannot fit, take the viable direct route or defer. Normalize duplicate scripts and diagnostic signatures. After two unchanged failures with no new evidence, require a materially different action or stop that route.
+- [x] **R14.4** Where validated, compare the estimated incremental chance of a verified final per additional scarce resource with the best feasible alternative. Include switch overhead and lost state. Require evidence for the proposed continuation. If the comparison is unsupported, use deterministic limits and the capped writer. Never treat uncertainty alone as grounds for a permanent rejection.
+- [x] **R14.5** Replay proposed early stops on matched historical prefixes. Count every lost later success, calls and time avoided, unchanged decisions, and work already dispatched. Show a timeline and a one-command disable path. Rollback preserves consumed budget and receipts.
 
 **Exit** — Pass T09–T12 with simulated workers. G3 controls a bounded policy comparison. Without support, deploy only deterministic preflight and cap enforcement for the new mode. Keep predictive stops in shadow.
 
@@ -188,11 +212,11 @@ Each milestone ships a usable capability, a deterministic test, a failure path, 
 
 **Question** — Does selecting and revisiting targets improve verified output across a whole queue?
 
-- [ ] **R15.1** Score an eligible queue under one persistent campaign budget. Begin with equal target value. Support declared research priorities and quotas by cohort. Keep an unweighted distinct-solve count visible. Do not substitute known warmups for an open-problem objective.
-- [ ] **R15.2** Compare a seeded single-writer queue, a cost-only queue and the proposed policy offline. Replay only observed, compatible prefixes. Mark changed orders, switches and unseen continuations with unavailable outcomes as unknown. Use simulation to test mechanics and G4 to measure real benefits. For a first scoring rule, divide priority times estimated incremental success by the largest fraction of remaining calls, seconds or tokens consumed. Use measured or predicted median incremental costs for ranking and conservative reserves for feasibility. When predictions are missing, apply the seeded baseline. Reject zero denominators. Recompute after each boundary and break ties reproducibly.
-- [ ] **R15.3** Hold out a small, predeclared exploration allowance for a seeded random sample of uncertain or deferred eligible targets. Default maximum is 10% of each campaign resource, rounded down. Log the selection probability and rejected pool. Never explore invalid targets or spend beyond the campaign. With no audit sample, report the blind spot.
-- [ ] **R15.4** Display a sortable queue, cost ranges, evidence counts, uncertainty, next action, defer reason, progress, spend versus caps and last decision change. Show final checks separately from helpers. Expose pause, stop and safe fallback. Display unavailable forecasts as unavailable.
-- [ ] **R15.5** Append outcomes after adjudication. Freeze the model within a campaign. Refit a challenger offline between campaigns, compare on fresh time-ordered families, and retain the previous artifact. Changed pins, model, effort, hardware or failure distribution trigger scope checks. Disable affected predictions on drift or integrity failure and log the rollback.
+- [x] **R15.1** Score an eligible queue under one persistent campaign budget. Begin with equal target value. Support declared research priorities and quotas by cohort. Keep an unweighted distinct-solve count visible. Do not substitute known warmups for an open-problem objective.
+- [x] **R15.2** Compare a seeded single-writer queue, a cost-only queue and the proposed policy offline. Replay only observed, compatible prefixes. Mark changed orders, switches and unseen continuations with unavailable outcomes as unknown. Use simulation to test mechanics and G4 to measure real benefits. For a first scoring rule, divide priority times estimated incremental success by the largest fraction of remaining calls, seconds or tokens consumed. Use measured or predicted median incremental costs for ranking and conservative reserves for feasibility. When predictions are missing, apply the seeded baseline. Reject zero denominators. Recompute after each boundary and break ties reproducibly.
+- [x] **R15.3** Hold out a small, predeclared exploration allowance for a seeded random sample of uncertain or deferred eligible targets. Default maximum is 10% of each campaign resource, rounded down. Log the selection probability and rejected pool. Never explore invalid targets or spend beyond the campaign. With no audit sample, report the blind spot.
+- [x] **R15.4** Display a sortable queue, cost ranges, evidence counts, uncertainty, next action, defer reason, progress, spend versus caps and last decision change. Show final checks separately from helpers. Expose pause, stop and safe fallback. Display unavailable forecasts as unavailable.
+- [x] **R15.5** Append outcomes after adjudication. Freeze the model within a campaign. Refit a challenger offline between campaigns, compare on fresh time-ordered families, and retain the previous artifact. Changed pins, model, effort, hardware or failure distribution trigger scope checks. Disable affected predictions on drift or integrity failure and log the rollback.
 
 **Exit** — Pass T13–T15 and demonstrate the whole system on a clean checkout. G4 controls automatic promotion for a named scope. If it fails, finish with a usable capped queue, shadow forecasts and an exact account of what remains unproven.
 
