@@ -49,6 +49,7 @@ type Role = Strategy | 'probe'
 export type Slot = { effort: Effort; role: Role; text: string; format?: Format }
 export type Receipt = Bill['evidence'] & {
   turn?: Omit<Turn, 'response'>
+  verifierSlot?: { queued: number; start: number; end: number }
   issue?: SubmissionIssue
   route?: Route
   integrity?: SessionFault['issue']
@@ -60,6 +61,7 @@ export type Environment = {
   before: () => void
   writer: (effort: Effort, format?: Format) => Promise<Writer>
   check: (t: Task, proof: string, ms: number) => Promise<Verdict>
+  acquireVerifier?: () => Promise<() => void>
   progress?: (event: object) => void
 }
 type Events = ReturnType<BudgetLedger['events']>
@@ -214,6 +216,10 @@ export async function dispatch(
       assert(ticket.deadline - db.now() > checkerMs)
       return io.check(t, proof, checkerMs)
     }
+    // A parallel study can serialize isolated checkers without billing
+    // another family's verifier time to this one.
+    const queued = db.now()
+    const release = io.acquireVerifier ? await io.acquireVerifier() : undefined
     const start = db.now()
     try {
       e.checks.push(await check())
@@ -239,8 +245,14 @@ export async function dispatch(
       )
         e.expired = true
       else e.fault = 'checker'
+    } finally {
+      const end = db.now()
+      e.checkMs = end - start
+      if (release) {
+        e.verifierSlot = { queued, start, end }
+        release()
+      }
     }
-    e.checkMs = db.now() - start
     try {
       evaluate(t, b, panel, levels[slots[k].effort].tokens, !!slots[k].format)
     } catch {

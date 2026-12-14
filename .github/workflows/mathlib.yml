@@ -113,6 +113,7 @@ jobs:
           node benchmarks/minif2f/phase6.ts rehearse
           node benchmarks/minif2f/difficulty-panel.ts preflight
           node benchmarks/minif2f/phase7.ts rehearse
+          node benchmarks/minif2f/phase7.ts rehearse-parallel
       - name: Verify a reference with two dependent helpers and deletion controls
         run: node verifier/official/helpers.ts
       - name: Check blinded batch replay on the known reference

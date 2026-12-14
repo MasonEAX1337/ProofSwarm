@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { BudgetLedger } from '../../server/forecast/ledger.ts'
 import { signedIn } from '../../server/adapters.ts'
@@ -16,6 +16,8 @@ import { openSession, schemaHash } from './submissions.ts'
 import { prompt } from './comparison.ts'
 import { candidate } from './verify.ts'
 import { hash } from './panel.ts'
+import type { Environment } from './budget-study.ts'
+import { auditParallel, runParallel, schedule, checkpoint } from './difficulty-parallel.ts'
 
 const dir = resolve('.data/phase7/comparison')
 const read = (name: string) => JSON.parse(readFileSync(resolve(dir, name + '.json'), 'utf8'))
@@ -65,12 +67,12 @@ function history() {
     registration: sha(readFileSync(resolve(dir, '../preregistration.md'))),
   }
 }
-async function rehearsal() {
+async function rehearsal(parallel = false) {
   const db = new BudgetLedger(':memory:')
   let workers = 0,
     turns = 0
   try {
-    const tip = await runScreen(tasks, db, assignment, digest, {
+    const io: Environment = {
       before: () => {},
       writer: async (effort, format) => {
         assert(format)
@@ -108,7 +110,50 @@ async function rehearsal() {
         panel: digest,
         target: t.statementHash,
       }),
-    })
+    }
+    if (parallel) {
+      let offers = 0
+      await assert.rejects(
+        runScreen(tasks, db, assignment, digest, {
+          ...io,
+          progress: () => {
+            offers++
+          },
+          before: () => {
+            if (offers === schedule.after) throw Error('checkpoint')
+          },
+        }),
+        /checkpoint/,
+      )
+      const next = new BudgetLedger(':memory:')
+      try {
+        const transition = {
+          prefix: db.events(protocol.campaign),
+          scope: assignment,
+          panel: digest,
+          seal: hash(schedule),
+        }
+        const tip = await runParallel(tasks, next, transition, io)
+        const r = await auditParallel(tasks, next, transition)
+        assert.equal(r.tip, tip)
+        assert.equal(r.peak, schedule.lanes)
+        assert.equal(r.physical.calls, 200)
+        assert.equal(r.stop, 'no_retained_win')
+        return {
+          assignment,
+          digest,
+          synthetic: true,
+          providerCalls: 0,
+          stop: r.stop,
+          workers,
+          turns,
+          peak: r.peak,
+        }
+      } finally {
+        next.close()
+      }
+    }
+    const tip = await runScreen(tasks, db, assignment, digest, io)
     const r = await auditScreen(tasks, db.events(protocol.campaign), assignment, digest)
     assert.equal(tip, r.tip)
     assert.equal(r.stop, 'no_retained_win')
@@ -122,6 +167,7 @@ async function main() {
   const [cmd, arg, ...extra] = process.argv.slice(2)
   assert(!extra.length)
   if (cmd === 'rehearse' && !arg) return rehearsal()
+  if (cmd === 'rehearse-parallel' && !arg) return rehearsal(true)
   if (cmd === 'seal' && !arg) {
     const environment = machine(),
       exposure = history()
@@ -141,8 +187,9 @@ async function main() {
     return { digest: hash(plan), assignment, checked: checked.checked, tested, algebra, protocol }
   }
   assert(
-    ((cmd === 'inspect' || cmd === 'audit') && !arg) || (cmd === '--live' && arg),
-    'Use rehearse, seal, --live <digest>, audit or inspect',
+    (['inspect', 'audit', 'seal-parallel'].includes(cmd) && !arg) ||
+      (['--live', '--parallel'].includes(cmd) && arg),
+    'Use rehearse, seal, --live <digest>, rehearse-parallel, seal-parallel, --parallel <digest>, audit or inspect',
   )
   const plan = read('plan'),
     scope = hash(plan)
@@ -153,6 +200,75 @@ async function main() {
   assert.deepEqual(plan.tested, { accepted: 2, rejected: 2 })
   assert.deepEqual(plan.algebra, { accepted: 1, rejected: 1 })
   const file = resolve(dir, 'ledger.sqlite')
+  if (
+    cmd === 'seal-parallel' ||
+    cmd === '--parallel' ||
+    (cmd === 'audit' && existsSync(resolve(dir, 'parallel.json')))
+  ) {
+    assert.equal(read('started').digest, scope)
+    const initial = new BudgetLedger(file)
+    const prefix = initial.events(protocol.campaign)
+    initial.close()
+    const verified = await checkpoint(tasks, prefix, scope, digest)
+    const freeze = {
+      scope,
+      tip: verified.tip,
+      entries: prefix.length,
+      schedule,
+      registration: sha(readFileSync(resolve(dir, '../parallel.md'))),
+    }
+    if (cmd === 'seal-parallel') {
+      const environment = machine()
+      assert.deepEqual({ ...environment, git: plan.environment.git }, plan.environment)
+      assert(await signedIn())
+      const change = { freeze, environment, at: Date.now() }
+      assert(change.at >= prefix.at(-1)!.time)
+      save('parallel', change)
+      return { seal: hash(change), freeze, physical: verified.physical, offers: verified.offers }
+    }
+    const amendment = read('parallel'),
+      seal = hash(amendment)
+    assert.deepEqual(freeze, amendment.freeze)
+    assert.deepEqual({ ...amendment.environment, git: plan.environment.git }, plan.environment)
+    const transition = { prefix, scope, panel: digest, seal }
+    const path = resolve(dir, 'parallel.sqlite')
+    if (cmd === 'audit') {
+      assert.equal(read('parallel-started').seal, seal)
+      const db = new BudgetLedger(path)
+      try {
+        const result = await auditParallel(tasks, db, transition)
+        assert.deepEqual(result, read('report'))
+        return result
+      } finally {
+        db.close()
+      }
+    }
+    assert.equal(arg, seal)
+    const before = () => {
+      assert.equal(hash(read('plan')), scope)
+      assert.equal(hash(read('parallel')), seal)
+      assert.deepEqual(machine(), amendment.environment)
+    }
+    before()
+    assert(await signedIn())
+    const check = difficultyChecker()
+    save('parallel-started', { seal, at: Date.now() })
+    const db = new BudgetLedger(path)
+    try {
+      const tip = await runParallel(tasks, db, transition, {
+        before,
+        writer: openSession,
+        check,
+        progress: (event) => console.error(JSON.stringify({ ...event, at: Date.now() })),
+      })
+      const result = await auditParallel(tasks, db, transition)
+      assert.equal(result.tip, tip)
+      save('report', result)
+      return result
+    } finally {
+      db.close()
+    }
+  }
   if (cmd === 'audit' || cmd === 'inspect') {
     assert.equal(read('started').digest, scope)
     const db = new BudgetLedger(file)

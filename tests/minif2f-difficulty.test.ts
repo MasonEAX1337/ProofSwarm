@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { setImmediate as defer } from 'node:timers/promises'
+import {
+  runParallel,
+  auditParallel,
+  checkpoint,
+} from '../benchmarks/minif2f/difficulty-parallel.ts'
 import { difficulty, reviewStops, type Route } from '../server/forecast/difficulty.ts'
 import { BudgetLedger } from '../server/forecast/ledger.ts'
 import { sha } from '../verifier/official/pins.ts'
@@ -303,4 +309,127 @@ test('metered interruption costs count and an incomplete family never substitute
   assert.equal(partial.stop, 'integrity')
   assert.equal(partial.ranking.p, null)
   assert.equal(partial.physical.calls, 5)
+})
+
+async function pause(io: Environment) {
+  const db = new BudgetLedger(':memory:')
+  let n = 0
+  try {
+    await assert.rejects(
+      runScreen(tasks, db, 'seal', 'panel', {
+        ...io,
+        progress: () => {
+          n++
+        },
+        before: () => {
+          if (n === 16) throw Error('pause')
+        },
+      }),
+      /pause/,
+    )
+    return {
+      prefix: db.events(protocol.campaign),
+      scope: 'seal',
+      panel: 'panel',
+      seal: 'amendment',
+    }
+  } finally {
+    db.close()
+  }
+}
+test('three problem lanes release in completion order while inference and scoring use fixed assignment order', async (t) => {
+  const db = new BudgetLedger(':memory:')
+  t.after(() => db.close())
+  const fake = synthetic()
+  const plan = await pause(fake.io)
+  const prior = structuredClone(plan.prefix)
+  const completed: number[] = []
+  let unlock!: () => void
+  const hold = new Promise<void>((resolve) => {
+    unlock = resolve
+  })
+  let first = true,
+    checking = 0,
+    peak = 0
+  const tip = await runParallel(tasks, db, plan, {
+    ...fake.io,
+    writer: async (level, format) => {
+      if (first) {
+        first = false
+        await hold
+      }
+      return fake.io.writer(level, format)
+    },
+    check: async (...args) => {
+      peak = Math.max(peak, ++checking)
+      await defer()
+      checking--
+      return fake.io.check(...args)
+    },
+    progress: (event) => {
+      completed.push((event as { finished: number }).finished)
+      unlock()
+    },
+  })
+  fake.check()
+  assert.equal(peak, 1)
+  assert(completed[0] !== 17 && completed.length === 24 && new Set(completed).size === 24)
+  assert.deepEqual(plan.prefix, prior)
+  const r = await auditParallel(tasks, db, plan)
+  assert.equal(r.tip, tip)
+  assert.equal(r.peak, 3)
+  assert.equal(r.physical.calls, 200)
+  assert.equal(r.physical.tokens, 2800)
+  assert.equal(r.stop, 'no_retained_win')
+  assert.deepEqual(
+    r.rows.map((x) => x.target),
+    tasks.slice(0, 40).map((t) => t.statementHash),
+  )
+  await assert.rejects(runParallel(tasks, db, plan, fake.io), /Single use/)
+  await assert.rejects(auditParallel(tasks, db, { ...plan, seal: 'wrong' }))
+  await assert.rejects(checkpoint(tasks, plan.prefix.slice(0, -2), 'seal', 'panel'))
+  const original = db.events.bind(db)
+  db.events = (name) => {
+    const ev = original(name)
+    if (name.endsWith('-16')) {
+      const settlement = ev[1]
+      assert(settlement.kind === 'settle')
+      delete settlement.charges[0].evidence!.verifierSlot
+    }
+    return ev
+  }
+  await assert.rejects(auditParallel(tasks, db, plan))
+})
+test('a pause never resets the original clock or admits work past the full-family reserve', async (t) => {
+  const fake = synthetic()
+  const plan = await pause(fake.io)
+  const db = new BudgetLedger(':memory:', () => plan.prefix[0].time + 39001000)
+  t.after(() => db.close())
+  await runParallel(tasks, db, plan, fake.io)
+  const r = await auditParallel(tasks, db, plan)
+  assert.equal(r.stop, 'reserve')
+  assert.equal(r.offers, 16)
+  assert.equal(r.wallMs, 39001000)
+  assert.equal(r.peak, 0)
+  assert.equal(r.physical.calls, 80)
+  fake.check()
+})
+test('a failed concurrent worker drains outstanding work without replacement or an efficacy report', async (t) => {
+  const fake = synthetic(81)
+  const plan = await pause(fake.io)
+  const db = new BudgetLedger(':memory:')
+  t.after(() => db.close())
+  await assert.rejects(runParallel(tasks, db, plan, fake.io))
+  fake.check()
+  const events = db.events(protocol.campaign + '-coordinator')
+  assert.equal(events.filter((e) => e.kind === 'decision' && e.run === 'admit').length, 3)
+  assert(!events.some((e) => e.kind === 'decision' && e.run === 'end'))
+  for (const index of [16, 17, 18]) {
+    const entries = db.events(protocol.campaign + '-coordinator-' + index)
+    assert.equal(
+      entries.filter((e) => e.kind === 'reserve').length,
+      entries.filter((e) => e.kind === 'settle').length,
+    )
+  }
+  await assert.rejects(auditParallel(tasks, db, plan))
 })

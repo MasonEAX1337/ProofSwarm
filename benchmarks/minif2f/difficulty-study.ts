@@ -62,6 +62,7 @@ type Step = keyof typeof protocol.minSeconds
 type Events = ReturnType<BudgetLedger['events']>
 type Offer = Slot & { format: Format }
 type Hooks = {
+  observe?: ReturnType<typeof observations>
   admit: (t: Task, index: number) => boolean
   mark: (detail: Record<string, unknown>) => void
   execute: (t: Task, slots: Offer[], r: Reservation) => Promise<Charge[]>
@@ -90,8 +91,9 @@ function slots(t: Task, step: Step, first?: Receipt): Offer[] {
   if (parseInt(sha(campaign + '|' + t.statementHash)[0], 16) % 2) pair.reverse()
   return pair
 }
-const budget = (i: number) => (i < design.initial ? protocol.family : protocol.withoutControl)
-function canStart(i: number, left: { calls: number; seconds: number; tokens: number }) {
+export const budget = (i: number) =>
+  i < design.initial ? protocol.family : protocol.withoutControl
+export function canStart(i: number, left: { calls: number; seconds: number; tokens: number }) {
   const b = budget(i)
   return left.calls >= b.calls && left.tokens >= b.tokens && left.seconds >= b.seconds
 }
@@ -113,84 +115,97 @@ function initial(tasks: Task[], scope: string, panel: string) {
   return { scope, panel, protocol, targets }
 }
 
+export async function screenFamily(
+  t: Task,
+  index: number,
+  scope: string,
+  io: Pick<Hooks, 'mark' | 'execute'>,
+  observe: ReturnType<typeof observations>,
+  physical: ReturnType<typeof cost>,
+  journal: string = campaign,
+) {
+  const target = t.statementHash
+  let at = 0
+  const wave = async (step: Step, first?: Receipt) => {
+    const group = slots(t, step, first)
+    const bills = await io.execute(t, group, {
+      campaign: journal,
+      caps,
+      scope,
+      run: target,
+      runCaps: budget(index),
+      at,
+      width: group.length,
+      perCallTokens: Math.max(...group.map((s) => protocol.levels[s.effort].tokens)),
+      minSeconds: protocol.minSeconds[step],
+      context: {
+        index,
+        step,
+        slots: group.map(({ text, ...s }) => ({
+          ...s,
+          prompt: sha(text),
+          schema: protocol.schemas[s.format],
+        })),
+      },
+    })
+    assert.equal(bills.length, group.length)
+    at += bills.length
+    return group.map((slot, j) => {
+      const { e, item } = observe(slot, t, bills[j], first)
+      const result: Attempt = {
+        status: item.status,
+        issue: checkSubmission(e),
+        route: e.route ?? null,
+        lines: e.proof ? e.proof.split('\n').length : null,
+        cost: cost(),
+      }
+      assert.equal(result.status === 'invalid', !!result.issue)
+      add(result.cost, e)
+      add(physical, e)
+      return { result, e, effort: slot.effort }
+    })
+  }
+  const [first] = await wave('probe')
+  const row: Family = {
+    target,
+    family: sha(t.family),
+    band: examBand(t),
+    first: first.result,
+    second: null,
+    pair: null,
+  }
+  if (row.first.status === 'rejected') {
+    const [second] = await wave('repair', first.e)
+    row.second = second.result
+    if (row.second.status === 'rejected') {
+      const decision = predict(row.first, row.second)
+      // These are durable pre-outcome decisions. The assay never supplies
+      // text to a reviewer, earns a win or changes the live schedule.
+      io.mark({ scope, index, target, decision })
+      let control: Attempt | null = null
+      if (index < design.initial) {
+        control = (await wave('control'))[0].result
+        io.mark({ scope, index, target, blank: control.issue === 'empty' })
+      }
+      const pair = await wave('review', first.e)
+      row.pair = {
+        decision,
+        control,
+        medium: pair.find((v) => v.effort === 'medium')!.result,
+        xhigh: pair.find((v) => v.effort === 'xhigh')!.result,
+      }
+    }
+  }
+  return row
+}
+
 async function drive(tasks: Task[], scope: string, panel: string, io: Hooks, rows: Family[] = []) {
-  const observe = observations(panel)
+  const observe = io.observe ?? observations(panel)
   const physical = cost()
   let stop: Stop = 'reserve'
   for (const [index, t] of tasks.entries()) {
     if (!io.admit(t, index)) break
-    const target = t.statementHash
-    let at = 0
-    const wave = async (step: Step, first?: Receipt) => {
-      const group = slots(t, step, first)
-      const bills = await io.execute(t, group, {
-        campaign,
-        caps,
-        scope,
-        run: target,
-        runCaps: budget(index),
-        at,
-        width: group.length,
-        perCallTokens: Math.max(...group.map((s) => protocol.levels[s.effort].tokens)),
-        minSeconds: protocol.minSeconds[step],
-        context: {
-          index,
-          step,
-          slots: group.map(({ text, ...s }) => ({
-            ...s,
-            prompt: sha(text),
-            schema: protocol.schemas[s.format],
-          })),
-        },
-      })
-      assert.equal(bills.length, group.length)
-      at += bills.length
-      return group.map((slot, j) => {
-        const { e, item } = observe(slot, t, bills[j], first)
-        const result: Attempt = {
-          status: item.status,
-          issue: checkSubmission(e),
-          route: e.route ?? null,
-          lines: e.proof ? e.proof.split('\n').length : null,
-          cost: cost(),
-        }
-        assert.equal(result.status === 'invalid', !!result.issue)
-        add(result.cost, e)
-        add(physical, e)
-        return { result, e, effort: slot.effort }
-      })
-    }
-    const [first] = await wave('probe')
-    const row: Family = {
-      target,
-      family: sha(t.family),
-      band: examBand(t),
-      first: first.result,
-      second: null,
-      pair: null,
-    }
-    if (row.first.status === 'rejected') {
-      const [second] = await wave('repair', first.e)
-      row.second = second.result
-      if (row.second.status === 'rejected') {
-        const decision = predict(row.first, row.second)
-        // These are durable pre-outcome decisions. The assay never supplies
-        // text to a reviewer, earns a win or changes the live schedule.
-        io.mark({ scope, index, target, decision })
-        let control: Attempt | null = null
-        if (index < design.initial) {
-          control = (await wave('control'))[0].result
-          io.mark({ scope, index, target, blank: control.issue === 'empty' })
-        }
-        const pair = await wave('review', first.e)
-        row.pair = {
-          decision,
-          control,
-          medium: pair.find((v) => v.effort === 'medium')!.result,
-          xhigh: pair.find((v) => v.effort === 'xhigh')!.result,
-        }
-      }
-    }
+    const row = await screenFamily(t, index, scope, io, observe, physical)
     rows.push(row)
     const d = decide(rows)
     io.progress?.({
@@ -247,12 +262,13 @@ export async function auditScreen(
   scope: string,
   panel: string,
   inspect = false,
+  checkpoint?: { observe: ReturnType<typeof observations> },
 ) {
   const first = events[0],
     end = events.at(-1)
   assert(first?.kind === 'decision' && first.run === 'start' && end)
   assert.deepEqual(first.detail, initial(tasks, scope, panel))
-  if (inspect) assert(end.kind === 'settle' && !end.halt)
+  if (inspect || checkpoint) assert(end.kind === 'settle' && !end.halt && !(inspect && checkpoint))
   else assert(end.kind === 'decision' && end.run === 'end', 'Incomplete experiment')
   assert(
     events.every((x, i) => Number.isSafeInteger(x.time) && (!i || x.time >= events[i - 1].time)),
@@ -278,7 +294,9 @@ export async function auditScreen(
     scope,
     panel,
     {
+      observe: checkpoint?.observe,
       admit(_t, index) {
+        if (checkpoint && index === design.viability) return false
         assert(events[i])
         start = events[i].time
         return canStart(index, left(start))
@@ -389,6 +407,16 @@ export async function auditScreen(
       interruption: { target: terminal, ...partial, reasoning: null },
       charged: { calls, tokens },
     }
+  }
+  if (checkpoint) {
+    assert(
+      i === events.length &&
+        result.offers === design.viability &&
+        result.stop === 'reserve' &&
+        decide(result.rows) === null,
+    )
+    assert(result.physical.calls === calls && result.physical.tokens === tokens)
+    return { ...result, ...times }
   }
   assert.equal(i, events.length - 1)
   assert(end.kind === 'decision' && !inspect)
