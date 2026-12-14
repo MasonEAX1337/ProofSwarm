@@ -21,7 +21,7 @@ The [Phase 5 adaptive escalation study](docs/adaptive-escalation.md) starts each
 
 The [Phase 6 protocol](docs/three-stage-escalation.md) tests whether a stricter submission format gets more attempts to Lean. It then compares medium and extra-high reviewers on the same problems after two rejected medium proofs.
 
-The [Phase 7 difficulty screen](docs/difficulty-screening.md) records whether a writer has a complete mathematical route. It tests whether that rating predicts a later verified proof and measures how many proofs each proposed skip would lose. The rule stays in shadow.
+The [Phase 7 difficulty screen](docs/difficulty-screening.md) records whether a writer has a complete mathematical route. It tests whether that rating predicts a later verified proof and measures how many proofs each proposed skip would lose. The rule stays in shadow. Run `node benchmarks/minif2f/difficulty-priority.ts demo` to preview a repair queue without model calls.
 
 ## Predictive search · Research branch
 

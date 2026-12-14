@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { repairCurve } from '../benchmarks/minif2f/difficulty-priority.ts'
+import { repairPriority } from '../server/forecast/difficulty.ts'
 import { setImmediate as defer } from 'node:timers/promises'
 import {
   runParallel,
@@ -569,4 +571,54 @@ test('a lost retained conversation disables the fixed test and the extension, wi
   assert.equal(result.physical.calls, 192)
   assert.equal(result.paired, 38)
   assert.equal(result.enabled, false)
+})
+
+test('shadow priority keeps every family, sorts ties stably, and refuses access to future evidence', () => {
+  const offers = ['partial', 'complete', 'none', 'complete'].map((route, i) => ({
+    family: String(i),
+    status: 'rejected',
+    route,
+  }))
+  const saved = structuredClone(offers)
+  const plan = repairPriority(offers)
+  assert.deepEqual(offers, saved)
+  assert.deepEqual(plan.original, ['0', '1', '2', '3'])
+  assert.deepEqual(plan.proposed, ['1', '3', '0', '2'])
+  assert.equal(plan.enabled, false)
+  assert.equal(plan.probability, null)
+  for (const extra of [
+    { outcome: 'verified' },
+    { tokens: 4 },
+    { route: 'maybe' },
+    { status: 'invalid' },
+    { status: 'verified' },
+    { route: null },
+  ]) {
+    assert.throws(() => repairPriority([{ ...offers[0], ...extra }]))
+  }
+  assert.throws(() => repairPriority([...offers, offers[0]]))
+})
+test('charge all probes before ordered repair replay and stop at a missing cost in either queue', () => {
+  const rows = sample(4, 2)
+  rows[0].second = null
+  rows[0].pair = null
+  rows[0].interruption = 'repair_unavailable'
+  rows[2].second = make('complete', 'verified')
+  rows[2].pair = null
+  rows[3].first = make('partial', 'verified')
+  rows[3].second = null
+  rows[3].pair = null
+  const r = repairCurve(rows)
+  assert(r.original.blocked && r.proposed.blocked && r.exploratory && !r.enabled)
+  assert.deepEqual(
+    r.original.curve.map((x) => [x.repairs, x.solved, x.spent.calls]),
+    [[0, 1, 4]],
+  )
+  assert.deepEqual(
+    r.proposed.curve.map((x) => [x.repairs, x.solved, x.spent.calls]),
+    [
+      [0, 1, 4],
+      [1, 2, 5],
+    ],
+  )
 })
