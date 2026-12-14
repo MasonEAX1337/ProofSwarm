@@ -30,7 +30,7 @@ export const adaptive = {
   minimum: 0.05,
 } as const
 const { width, slots, portfolios, groupSize } = adaptive
-const policies = ['flex', 'fixed', 'fifo', 'cheap', 'fresh', 'screen'] as const
+export const policies = ['flex', 'fixed', 'fifo', 'cheap', 'fresh', 'screen'] as const
 type Policy = (typeof policies)[number]
 const baselines = ['fixed', 'fifo', 'cheap', 'fresh', 'screen'] as const
 type Baseline = (typeof baselines)[number]
@@ -94,25 +94,34 @@ export function allocate(offers: Input[], previous: Picks[]): Picks {
     dispatch: ids([...eligible].sort((a, b) => (order(a) < order(b) ? -1 : 1))),
   }
 }
-type Step = { id: string; attempt: Attempt }
-function trace(group: Batch[], a: Policy) {
+export type Step = { id: string; attempt: Attempt }
+export function trace(group: Batch[], a: Policy) {
   const [one, two, extra] = group
   assert.deepEqual(two.picks.extra, extra.picks.extra)
+  return portfolioSteps(group, [one.picks.repairs[a], two.picks.repairs[a]], two.picks.extra![a])
+}
+export function portfolioSteps(group: Batch[], repairs: number[][], more: number[]) {
+  assert(group.length === 3 && repairs.length === 2)
+  const extra = group[2]
+  assert.deepEqual(
+    more,
+    extra.rows.slice(0, more.length).map((r) => r.index),
+  )
   const path: Step[] = []
-  for (const b of [one, two]) {
+  for (const [k, b] of group.slice(0, 2).entries()) {
     for (const r of b.rows) path.push({ id: 'p' + r.index, attempt: r.first })
-    for (const i of b.picks.repairs[a]) {
+    for (const i of repairs[k]) {
       const r = b.rows.find((v) => v.index === i)!
       assert(r.first.status === 'rejected' && r.second)
       path.push({ id: 'r' + i, attempt: r.second })
     }
   }
-  for (const i of two.picks.extra![a])
+  for (const i of more)
     path.push({ id: 'p' + i, attempt: extra.rows.find((r) => r.index === i)!.first })
   assert(path.length === 18 && new Set(path.map((x) => x.id)).size === 18)
   return path
 }
-function bill(steps: Step[], tokens = Infinity, ms = Infinity) {
+export function bill(steps: Step[], tokens = Infinity, ms = Infinity) {
   const usage = cost()
   let solved = 0,
     repairs = 0,
