@@ -50,6 +50,7 @@ type Evidence = {
   checkMs: number
   checks: Verdict[]
   expired?: boolean
+  outputLimit?: { stream: 'stdout'; bytes: number; source: string }
   memory?: WorkerMemoryLimit['receipt']
   fault?: string
 }
@@ -93,13 +94,28 @@ function canPay(balance: { calls: number; tokens: number; seconds: number }) {
     balance.seconds >= settings.reserveSeconds
   )
 }
-export function evaluate(t: Task, b: Bill, panel: string, limit: number = perCall): Item {
+export function evaluate(
+  t: Task,
+  b: Bill,
+  panel: string,
+  limit: number = perCall,
+  allowOutputLimit = false,
+): Item {
   const e = b.evidence
   assert(!e.fault)
   const tokens = z.int().positive().parse(b.tokens)
   assert.equal(tokens, e.usage?.tokens)
   assert(tokens <= limit && e.generationMs >= 0 && e.checkMs >= 0)
   const item = { proof: e.proof, tokens, ms: e.generationMs + e.checkMs, log: '' }
+  if (e.outputLimit) {
+    assert(allowOutputLimit && e.proof && !e.expired && !e.memory && !e.checks.length)
+    assert.deepEqual(e.outputLimit, {
+      stream: 'stdout',
+      bytes: 2 ** 20,
+      source: sha(candidate(t, { kind: 'direct', proof: e.proof })),
+    })
+    return { ...item, status: 'output_limit' }
+  }
   if (e.memory) {
     assert(e.proof && !e.expired && !e.checks.length)
     assert.deepEqual(

@@ -5,6 +5,7 @@ import { sha } from '../../verifier/official/pins.ts'
 import { type Task } from './panel.ts'
 import { prompt } from './comparison.ts'
 import { type Effort } from './threads.ts'
+import { resolveLimit, type Amendment } from './third-recovery.ts'
 import { examBand } from './escalation-panel.ts'
 import { submissionText, checkSubmission, schemaHash } from './submissions.ts'
 import {
@@ -289,11 +290,18 @@ export async function runThird(
   scope: string,
   panel: string,
   io: Environment,
+  amendment?: Amendment,
 ) {
   const detail = initial(tasks, scope, panel)
-  assert.equal(db.events(campaign).length, 0, 'Single use')
+  const history = db.events(campaign)
+  assert.equal(history.length, amendment?.entries ?? 0, 'Single use')
   io.before()
-  db.record(campaign, 'start', detail)
+  const opening = amendment && (await reviewOpening(tasks, history, scope, panel, amendment))
+  let cursor = 1
+  if (opening) {
+    assert(db.now() >= opening.detail.lastCheck)
+    db.record(campaign, 'output_limit', opening.detail)
+  } else db.record(campaign, 'start', detail)
   const writers = new Map<Effort, Writer>()
   function clear() {
     for (const w of writers.values()) w.close()
@@ -306,10 +314,23 @@ export async function runThird(
       panel,
       (t, paired) => {
         clear()
+        if (opening && cursor < history.length) return true
         return canStart(paired, db.available(campaign, t.statementHash, caps, caps))
       },
-      (t, slots, r) => dispatch(db, io, writers, t, slots, r, panel),
-      io.progress,
+      async (t, slots, r) => {
+        if (opening && cursor < history.length) {
+          const a = history[cursor++],
+            b = history[cursor++]
+          assert(a.kind === 'reserve' && b.kind === 'settle')
+          assert.deepEqual(a.request, r)
+          return cursor === history.length ? opening.charges : (b.charges as Charge[])
+        }
+        return dispatch(db, io, writers, t, slots, r, panel)
+      },
+      (event) => {
+        if (!opening || Number((event as { n: number }).n) > opening.detail.used)
+          io.progress?.(event)
+      },
     )
     clear()
     return db.record(campaign, 'end', report)
@@ -317,16 +338,59 @@ export async function runThird(
     clear()
   }
 }
-export async function auditThird(tasks: Task[], events: Events, scope: string, panel: string) {
+export async function reviewOpening(
+  tasks: Task[],
+  events: Events,
+  scope: string,
+  panel: string,
+  amendment: Amendment,
+) {
+  assert.equal(events.length, amendment.entries)
+  const opening = resolveLimit(tasks, events, panel, amendment)
+  const prefix = await replayThird(tasks, events, scope, panel, opening, true)
+  assert.equal(prefix.rows.length, opening.detail.used)
+  assert.equal(prefix.stop, 'reserve')
+  return opening
+}
+
+export async function auditThird(
+  tasks: Task[],
+  events: Events,
+  scope: string,
+  panel: string,
+  amendment?: Amendment,
+) {
+  if (!amendment) return replayThird(tasks, events, scope, panel)
+  const opening = await reviewOpening(
+    tasks,
+    events.slice(0, amendment.entries),
+    scope,
+    panel,
+    amendment,
+  )
+  const resolution = events[amendment.entries]
+  assert(
+    resolution?.kind === 'decision' &&
+      resolution.run === 'output_limit' &&
+      resolution.time >= opening.detail.lastCheck,
+  )
+  assert.deepEqual(resolution.detail, opening.detail)
+  assert(events[amendment.entries + 1].time >= resolution.time)
+  const journal = events.filter((e) => e !== resolution)
+  return replayThird(tasks, journal, scope, panel, opening)
+}
+async function replayThird(
+  tasks: Task[],
+  events: Events,
+  scope: string,
+  panel: string,
+  opening?: ReturnType<typeof resolveLimit>,
+  prefix = false,
+) {
   const first = events[0],
     end = events.at(-1)
-  assert(
-    first?.kind === 'decision' &&
-      first.run === 'start' &&
-      end?.kind === 'decision' &&
-      end.run === 'end',
-    'Incomplete experiment',
-  )
+  assert(first?.kind === 'decision' && first.run === 'start' && end, 'Incomplete experiment')
+  if (!prefix) assert(end.kind === 'decision' && end.run === 'end', 'Incomplete experiment')
   assert.deepEqual(first.detail, initial(tasks, scope, panel))
   let i = 1,
     calls = 0,
@@ -343,6 +407,7 @@ export async function auditThird(tasks: Task[], events: Events, scope: string, p
     scope,
     panel,
     (_t, paired) => {
+      if (prefix && i === events.length) return false
       start = events[i].time
       return canStart(paired, left(start))
     },
@@ -380,11 +445,14 @@ export async function auditThird(tasks: Task[], events: Events, scope: string, p
         tokens += c.tokens
         calls++
       }
-      return b.charges as Charge[]
+      return opening && i === opening.detail.entries ? opening.charges : (b.charges as Charge[])
     },
   )
-  assert.equal(i, events.length - 1)
-  assert.deepEqual(report, end.detail)
+  assert.equal(i, events.length - (prefix ? 0 : 1))
+  if (!prefix) {
+    assert(end.kind === 'decision')
+    assert.deepEqual(report, end.detail)
+  }
   assert(report.physical.calls === calls && report.physical.tokens === tokens)
   const budget = left(end.time)
   assert(

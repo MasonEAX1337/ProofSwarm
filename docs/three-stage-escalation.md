@@ -65,3 +65,11 @@ node --test tests/minif2f-submissions.test.ts tests/minif2f-third.test.ts
 ```
 
 Live runs require a completed Phase 5 archive, private protocol files, a matching qualification and a clean pinned environment. Run `qualification.ts` with `seal`, then `--live <digest>` once, saving its report as `.data/phase6/qualified.json`. Verify against `audit`. Use `phase6.ts` with the same three modes for the fresh comparison. The seal binds the panel, prompts, controls, preceding exposure and preregistration. Both experiments use single-use local ledgers under `.data/phase6`. Keep all results, attempts and receipts private.
+
+### Recovering from a diagnostic output limit
+
+The host enforces a 1 MiB per-stream output limit. A typed stdout overflow on a first check is a measured resource miss. It earns no proof or Lean verdict and cannot trigger a repair. A truncated stream never enters the diagnostic parser. An overflow on replay, a stderr overflow, an unknown error or a missing meter still halts the run.
+
+The [interruption review](../benchmarks/minif2f/third-recovery.ts) handles one narrowly defined case where a previously untyped checker error interrupted the first slot of a dual-format screen. Require a complete settlement, an intact prefix and two separate isolated reproductions of the exact revised source hitting that stdout bound. The queued control must have two identical, complete Lean rejections of its exact original source. This credits the control with a verdict and assigns zero verification to both. The private amendment binds all four receipts, source hashes, the original ledger tip, environment and protocol. Report diagnostic check time separately. Include a sensitivity analysis for the interrupted pair.
+
+Use `phase6.ts amend` and the exclusive `--resume <digest>` only with this evidence. Replaying the prefix issues no proposals. The new ledger entry documents the interpretation without altering any earlier entry. The original clock includes the pause. Every earlier call and token remains charged. The runner admits only the next unseen problem, and keeps the original stopping rules. Report amended runs separately from uninterrupted replications.

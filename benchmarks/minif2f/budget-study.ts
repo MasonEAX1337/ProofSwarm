@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { BudgetLedger, type Reservation } from '../../server/forecast/ledger.ts'
+import { WorkerOutputLimit } from '../../server/adapters.ts'
 import { memoryReceipt, WorkerMemoryLimit } from '../../server/mathlib.ts'
 import { classifySubmission, type SubmissionIssue } from '../../server/proofs.ts'
 import { sha } from '../../verifier/official/pins.ts'
@@ -196,6 +197,17 @@ export async function dispatch(
       if (e.checks[0].ok) e.checks.push(await check())
     } catch (err) {
       if (e.checks.length) e.fault = 'replay'
+      else if (
+        slots[k].format &&
+        err instanceof WorkerOutputLimit &&
+        err.stream === 'stdout' &&
+        err.bytes === 2 ** 20
+      )
+        e.outputLimit = {
+          stream: err.stream,
+          bytes: err.bytes,
+          source: sha(candidate(t, { kind: 'direct', proof })),
+        }
       else if (err instanceof WorkerMemoryLimit) e.memory = err.receipt
       else if (
         err instanceof Error &&
@@ -207,7 +219,7 @@ export async function dispatch(
     }
     e.checkMs = db.now() - start
     try {
-      evaluate(t, b, panel, levels[slots[k].effort].tokens)
+      evaluate(t, b, panel, levels[slots[k].effort].tokens, !!slots[k].format)
     } catch {
       e.fault ??= 'audit'
     }
@@ -260,7 +272,7 @@ export function observations(panel: string) {
       cached: u.usage.cachedInputTokens,
     })
     if (e.proof) assert(typeof e.note === 'string' && e.note.length <= 1000)
-    const item = evaluate(t, b, panel, levels[effort].tokens)
+    const item = evaluate(t, b, panel, levels[effort].tokens, !!slot.format)
     return { item, e, role, effort }
   }
 }

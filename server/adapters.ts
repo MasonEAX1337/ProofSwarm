@@ -40,6 +40,17 @@ for (const k of [
 ])
   delete env[k]
 export const model = process.env.PROOFSWARM_MODEL || 'Codex default'
+const maxBuffer = 2 ** 20
+// A cut-off stream cannot be parsed as a proof verdict. Preserve only the
+// typed limit and affected stream, never a prefix of the worker's output.
+export class WorkerOutputLimit extends Error {
+  stream: 'stdout' | 'stderr'
+  bytes = maxBuffer
+  constructor(stream: 'stdout' | 'stderr') {
+    super('Worker output limit')
+    this.stream = stream
+  }
+}
 export function execute(
   bin: string,
   args: string[],
@@ -51,8 +62,13 @@ export function execute(
     const child = execFile(
       bin,
       args,
-      { timeout, cwd, env, killSignal: 'SIGKILL', maxBuffer: 2 ** 20 },
+      { timeout, cwd, env, killSignal: 'SIGKILL', maxBuffer },
       (error, stdout, stderr) => {
+        if (String(error?.code) === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+          const stream = error!.message.match(/^(stdout|stderr) maxBuffer length exceeded$/)?.[1]
+          if (stream === 'stdout' || stream === 'stderr')
+            return reject(new WorkerOutputLimit(stream))
+        }
         if (error && (error.killed || typeof error.code !== 'number'))
           return reject(
             new Error(error.killed ? 'Worker timed out' : bin + ' unavailable or interrupted'),

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { execute, WorkerOutputLimit } from '../server/adapters.ts'
 import { BudgetLedger } from '../server/forecast/ledger.ts'
 import { contestWorkerHash } from '../server/mathlib.ts'
 import { proofBody } from '../server/proofs.ts'
@@ -11,6 +12,7 @@ import { standalone } from '../benchmarks/minif2f/escalation-panel.ts'
 import {
   auditThird,
   runThird,
+  reviewOpening,
   protocol,
   comparePrefixes,
   thirdPrompt,
@@ -368,4 +370,118 @@ test('a depleted clock prevents the next reservation and never authorizes infere
   assert.equal(r.physical.calls, 5)
   assert.equal(r.p, null)
   assert.equal(r.format.p, null)
+})
+test('recognize the worker stream bound without returning truncated output or allowing it to trigger repair', async (t) => {
+  for (const stream of ['stdout', 'stderr'] as const) {
+    await assert.rejects(
+      execute(process.execPath, ['-e', 'process.' + stream + ".write('x'.repeat(1200000))"], 5000),
+      (e: unknown) =>
+        e instanceof WorkerOutputLimit &&
+        e.stream === stream &&
+        e.bytes === 1048576 &&
+        e.message.length < 50,
+    )
+    const db = new BudgetLedger(':memory:')
+    t.after(() => db.close())
+    const { io } = fake()
+    io.check = async () => {
+      throw new WorkerOutputLimit(stream)
+    }
+    if (stream === 'stderr') {
+      await assert.rejects(runThird(tasks, db, 'seal', 'panel', io), /checker/)
+    } else {
+      await runThird(tasks, db, 'seal', 'panel', io)
+      const events = db.events(protocol.campaign)
+      const r = await auditThird(tasks, events, 'seal', 'panel')
+      assert.equal(r.all.firstVerdicts, 0)
+      assert.equal(r.all.second, 0)
+      assert.equal(r.physical.calls, 80)
+      assert.equal(r.rows[0].first.status, 'output_limit')
+      const e = events[2]
+      assert(e.kind === 'settle' && e.charges[0].evidence)
+      e.charges[0].evidence.outputLimit = { stream, source: 'other', bytes: 1048576 }
+      await assert.rejects(auditThird(tasks, events, 'seal', 'panel'))
+    }
+  }
+})
+
+test('a doubly reproduced output limit permits only a charged suffix with a negative control', async (t) => {
+  let ms = 100
+  const db = new BudgetLedger(':memory:', () => ms++)
+  t.after(() => db.close())
+  const pool = [...tasks]
+  const n = pool.findIndex(
+    (t, i) =>
+      i % 5 < 2 && parseInt(sha(protocol.campaign + '|' + t.statementHash + '|0')[0], 16) % 2 === 0,
+  )
+  ;[pool[0], pool[n]] = [pool[n], pool[0]]
+  const { io, log, done } = fake()
+  const check = io.check
+  io.check = async () => {
+    throw Error('checker')
+  }
+  await assert.rejects(runThird(pool, db, 'seal', 'panel', io), /checker/)
+  io.check = check
+  const prefix = db.events(protocol.campaign)
+  assert.equal(prefix.length, 3)
+  const tail = prefix[2]
+  assert(tail.kind === 'settle')
+  const records = [0, 0, 1, 1].map((slot, i) => ({
+    slot,
+    tip: tail.digest,
+    run: 1 + (i % 2),
+    started: ms++,
+    ended: ms++,
+    source: sha(
+      candidate(pool[0], { kind: 'direct', proof: String(tail.charges[slot].evidence?.proof) }),
+    ),
+    ...(slot === 0
+      ? { limit: { stream: 'stdout', bytes: 1048576 } }
+      : {
+          result: {
+            code: 1,
+            out: JSON.stringify({
+              fileName: 'Helper.lean',
+              pos: { line: 8, column: 0 },
+              severity: 'error',
+              data: 'unsolved goals',
+            }),
+          },
+        }),
+  }))
+  const amendment = { entries: prefix.length, records, seal: sha('extension') }
+  const inspect = (records: unknown[]) =>
+    reviewOpening(pool, prefix, 'seal', 'panel', { ...amendment, records })
+  await assert.rejects(inspect(records.slice(1)))
+  await assert.rejects(inspect([{ ...records[0], source: sha('different') }, ...records.slice(1)]))
+  await assert.rejects(
+    inspect([{ ...records[0], limit: { stream: 'stderr', bytes: 1048576 } }, ...records.slice(1)]),
+  )
+  await assert.rejects(
+    inspect([...records.slice(0, 3), { ...records[3], result: { code: 0, out: 'accepted' } }]),
+  )
+  const opening = await inspect(records)
+  assert.equal(opening.detail.used, 1)
+  assert.equal(opening.detail.diagnosticMs, 4)
+  assert.deepEqual(db.events(protocol.campaign), prefix)
+  const tip = await runThird(pool, db, 'seal', 'panel', io, amendment)
+  done()
+  const history = db.events(protocol.campaign)
+  assert.deepEqual(history.slice(0, 3), prefix)
+  assert(history[3].kind === 'decision' && history[3].run === 'output_limit')
+  const report = await auditThird(pool, history, 'seal', 'panel', amendment)
+  assert.equal(report.tip, tip)
+  assert.equal(report.all.offered, 61)
+  assert.equal(report.rows[0].first.status, 'output_limit')
+  assert.equal(report.rows[0].original?.status, 'rejected')
+  assert.equal(report.rows[0].second, null)
+  assert.equal(report.physical.calls, 281)
+  assert.equal(report.physical.calls, log.length)
+  assert.equal(report.all.xhigh, 60)
+  assert.equal(report.wallMs, history.at(-1)!.time - prefix[0].time)
+  await assert.rejects(auditThird(pool, history, 'seal', 'panel'))
+  await assert.rejects(
+    auditThird(pool, history, 'seal', 'panel', { ...amendment, seal: sha('changed') }),
+  )
+  await assert.rejects(runThird(pool, db, 'seal', 'panel', io, amendment), /Single use/)
 })

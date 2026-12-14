@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { qualification } from './qualification.ts'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { BudgetLedger } from '../../server/forecast/ledger.ts'
 import { signedIn } from '../../server/adapters.ts'
@@ -10,7 +10,8 @@ import { controls } from './cli.ts'
 import { machine } from './phase2.ts'
 import { preflight, examBand } from './escalation-panel.ts'
 import { thirdChecker, thirdPanel, mathControls } from './third-panel.ts'
-import { auditThird, runThird, protocol, thirdPrompt } from './third-study.ts'
+import type { Amendment } from './third-recovery.ts'
+import { reviewOpening, auditThird, runThird, protocol, thirdPrompt } from './third-study.ts'
 import { openSession, schemaHash } from './submissions.ts'
 import { prompt } from './comparison.ts'
 import { candidate } from './verify.ts'
@@ -123,8 +124,9 @@ async function main() {
     return { digest: hash(plan), assignment, checked: checked.checked, tested, algebra, protocol }
   }
   assert(
-    (cmd === 'audit' && !arg) || (cmd === '--live' && arg),
-    'Use rehearse, seal, audit or --live <digest>',
+    ((cmd === 'audit' || cmd === 'amend') && !arg) ||
+      ((cmd === '--live' || cmd === '--resume') && arg),
+    'Use rehearse, seal, audit, amend, --live <digest> or --resume <digest>',
   )
   const plan = read('plan'),
     scope = hash(plan)
@@ -135,36 +137,98 @@ async function main() {
   assert.deepEqual(plan.tested, { accepted: 2, rejected: 2 })
   assert.deepEqual(plan.algebra, { accepted: 1, rejected: 1 })
   const file = resolve(dir, 'ledger.sqlite')
+  const amended = existsSync(resolve(dir, 'amendment.json'))
+  if (cmd !== '--live') assert.equal(read('started').digest, scope)
+  function evidence() {
+    const records = ['0-1', '0-2', '1-1', '1-2'].map((name) => read('../interruption/' + name))
+    const registration = sha(readFileSync(resolve(dir, '../amendment.md')))
+    return { records, registration }
+  }
+  if (cmd === 'amend') {
+    assert(!amended)
+    const db = new BudgetLedger(file)
+    try {
+      const archive = db.events(protocol.campaign),
+        environment = machine()
+      assert.deepEqual({ ...environment, git: plan.environment.git }, plan.environment)
+      const { records, registration } = evidence()
+      const extension = {
+        scope,
+        environment,
+        entries: archive.length,
+        tip: archive.at(-1)?.digest,
+        records: hash(records),
+        registration,
+        created: Date.now(),
+      }
+      const seal = hash(extension)
+      const opening = await reviewOpening(tasks, archive, scope, digest, {
+        entries: archive.length,
+        records,
+        seal,
+      })
+      assert(extension.created >= opening.detail.lastCheck)
+      assert.deepEqual(await controls(), plan.tested)
+      assert.deepEqual(await mathControls(), plan.algebra)
+      assert.deepEqual(machine(), environment)
+      save('amendment', extension)
+      return opening.detail
+    } finally {
+      db.close()
+    }
+  }
+  let amendment: Amendment | undefined
+  let environment = plan.environment
+  if (amended) {
+    const ext = read('amendment')
+    const { records, registration } = evidence()
+    assert.equal(ext.scope, scope)
+    assert.deepEqual({ ...ext.environment, git: plan.environment.git }, plan.environment)
+    assert.equal(ext.records, hash(records))
+    assert.equal(ext.registration, registration)
+    assert.equal(ext.tip, records[0].tip)
+    amendment = { entries: ext.entries, records, seal: hash(ext) }
+    environment = ext.environment
+  }
   if (cmd === 'audit') {
-    assert.equal(read('started').digest, scope)
+    if (amendment) assert.equal(read('resumed').digest, amendment.seal)
     const db = new BudgetLedger(file)
     try {
       const events = db.events(protocol.campaign)
-      const report = await auditThird(tasks, events, scope, digest)
+      const report = await auditThird(tasks, events, scope, digest, amendment)
       assert.deepEqual(report, read('report'))
       return report
     } finally {
       db.close()
     }
   }
-  assert.equal(arg, scope)
+  assert.equal(cmd, amendment ? '--resume' : '--live')
+  assert.equal(arg, amendment?.seal ?? scope)
   const before = () => {
     assert.equal(hash(read('plan')), scope)
-    assert.deepEqual(machine(), plan.environment)
+    if (amendment) assert.equal(hash(read('amendment')), amendment.seal)
+    assert.deepEqual(machine(), environment)
   }
   before()
   assert(await signedIn())
   const check = thirdChecker()
-  save('started', { digest: scope, at: Date.now() })
+  save(amendment ? 'resumed' : 'started', { digest: arg, at: Date.now() })
   const db = new BudgetLedger(file)
   try {
-    const tip = await runThird(tasks, db, scope, digest, {
-      before,
-      writer: openSession,
-      check,
-      progress: (event) => console.error(JSON.stringify({ ...event, at: Date.now() })),
-    })
-    const report = await auditThird(tasks, db.events(protocol.campaign), scope, digest)
+    const tip = await runThird(
+      tasks,
+      db,
+      scope,
+      digest,
+      {
+        before,
+        writer: openSession,
+        check,
+        progress: (event) => console.error(JSON.stringify({ ...event, at: Date.now() })),
+      },
+      amendment,
+    )
+    const report = await auditThird(tasks, db.events(protocol.campaign), scope, digest, amendment)
     assert.equal(report.tip, tip)
     save('report', report)
     return report

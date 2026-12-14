@@ -37,7 +37,7 @@ export async function openSession(effort: Effort, format?: Format) {
 export function checkSubmission(e: Receipt) {
   if (e.proof === null) {
     assert.equal(e.note, undefined)
-    assert(!e.checks.length && !e.expired && !e.memory)
+    assert(!e.checks.length && !e.expired && !e.memory && !e.outputLimit)
     return submissionIssue.parse(e.issue)
   }
   assert.equal(e.issue, undefined)
