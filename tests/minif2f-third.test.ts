@@ -6,6 +6,7 @@ import { contestWorkerHash } from '../server/mathlib.ts'
 import { proofBody } from '../server/proofs.ts'
 import { sha, versions } from '../verifier/official/pins.ts'
 import { candidate } from '../benchmarks/minif2f/verify.ts'
+import { itemIssue, SessionFault } from '../benchmarks/minif2f/threads.ts'
 import { schemaHash } from '../benchmarks/minif2f/submissions.ts'
 import { type Environment, cost } from '../benchmarks/minif2f/budget-study.ts'
 import { standalone } from '../benchmarks/minif2f/escalation-panel.ts'
@@ -13,6 +14,7 @@ import {
   auditThird,
   runThird,
   reviewOpening,
+  inspectThird,
   protocol,
   comparePrefixes,
   thirdPrompt,
@@ -167,7 +169,7 @@ test('cost replays stop on the first whole problem outside the allowance', () =>
   assert.equal(v.fixed.tokens.xhigh.verified, 1)
 })
 
-function fake(failures = false, extend = false) {
+function fake(failures = false, extend = false, interrupt = false) {
   let worker = 0,
     turn = 0,
     closed = 0,
@@ -195,6 +197,8 @@ function fake(failures = false, extend = false) {
           log.push({ thread, text, effort, format })
           const revisit = text.includes('Previous technique note')
           if (!revisit && format === 'attempt') idx++
+          if (interrupt && idx === 82)
+            throw new SessionFault('turn-integrity', u(1), 'provider_event')
           let proof = effort === 'xhigh' || format === 'original' ? 'omega' : calls ? 'rfl' : 'simp'
           if (extend) {
             if (format === 'original' && ++originals <= 8) proof = ''
@@ -484,4 +488,54 @@ test('a doubly reproduced output limit permits only a charged suffix with a nega
     auditThird(pool, history, 'seal', 'panel', { ...amendment, seal: sha('changed') }),
   )
   await assert.rejects(runThird(pool, db, 'seal', 'panel', io, amendment), /Single use/)
+})
+
+test('retain only a fixed item fault for unexpected messages', () => {
+  const msg = { type: 'agentMessage', phase: 'final_answer', text: 'private' }
+  assert.equal(itemIssue(msg, '', false), undefined)
+  assert.equal(itemIssue(msg, '', true), 'multiple_answers')
+  assert.equal(itemIssue({ ...msg, phase: 'commentary' }, '', false), 'unexpected_phase')
+  assert.equal(itemIssue({ ...msg, memoryCitation: {} }, '', false), 'memory_citation')
+  assert.equal(itemIssue({ type: 'reasoning' }, '', false), undefined)
+  assert.equal(
+    itemIssue({ type: 'userMessage', content: [{ text: 'changed' }] }, 'expected', false),
+    'changed_input',
+  )
+  assert.equal(
+    itemIssue({ type: 'userMessage', content: [{ text: 'ok' }] }, 'ok', false),
+    undefined,
+  )
+  assert.equal(itemIssue({ type: 'unexpected' }, '', false), 'unexpected_item')
+})
+test('inspect a charged terminal turn without granting another call or a final test', async (t) => {
+  const db = new BudgetLedger(':memory:')
+  t.after(() => db.close())
+  const { io, log, done } = fake(false, true, true)
+  await assert.rejects(runThird(tasks, db, 'seal', 'panel', io), /turn-integrity/)
+  done()
+  const entries = db.events(protocol.campaign)
+  await assert.rejects(auditThird(tasks, entries, 'seal', 'panel'), /Incomplete/)
+  const r = await inspectThird(tasks, entries, 'seal', 'panel')
+  assert.equal(r.all.offered, 82)
+  assert.equal(r.interruption.offered, 83)
+  assert.equal(r.interruption.reason, 'provider_event')
+  assert.equal(r.charged.calls, r.physical.calls + 1)
+  assert.equal(r.charged.calls, log.length)
+  assert.equal(r.charged.tokens, r.physical.tokens + 14)
+  assert.equal(r.charged.reasoning, null)
+  assert.equal(r.format.n, 80)
+  assert.equal(r.p, null)
+  assert(!r.signal)
+  assert.deepEqual(entries, db.events(protocol.campaign))
+  await assert.rejects(runThird(tasks, db, 'seal', 'panel', io), /Single use/)
+  const b = entries.at(-1)
+  assert(b?.kind === 'settle' && b.charges[0].evidence)
+  const e = b.charges[0].evidence
+  delete e.integrity
+  assert.equal((await inspectThird(tasks, entries, 'seal', 'panel')).interruption.reason, null)
+  e.proof = 'unverified'
+  await assert.rejects(inspectThird(tasks, entries, 'seal', 'panel'))
+  e.proof = null
+  b.charges[0].tokens = null
+  await assert.rejects(inspectThird(tasks, entries, 'seal', 'panel'))
 })

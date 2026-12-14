@@ -11,6 +11,7 @@ import { type Bill, type Verdict, evaluate } from './prospective.ts'
 import {
   model,
   SessionFault,
+  integrityIssue,
   validateTurn,
   type Effort,
   type Turn,
@@ -47,6 +48,7 @@ export type Slot = { effort: Effort; role: Role; text: string; format?: Format }
 export type Receipt = Bill['evidence'] & {
   turn?: Omit<Turn, 'response'>
   issue?: SubmissionIssue
+  integrity?: SessionFault['issue']
   note?: string
 }
 export type Charge = { tokens: number | null; evidence: Receipt }
@@ -172,6 +174,7 @@ export async function dispatch(
         }
       } catch (err) {
         e.fault = err instanceof SessionFault ? err.message : 'writer'
+        if (err instanceof SessionFault && err.issue) e.integrity = integrityIssue.parse(err.issue)
         if (err instanceof SessionFault && err.usage)
           e.usage = {
             tokens: err.usage.totalTokens,
@@ -258,7 +261,7 @@ export function observations(panel: string) {
     const { role, effort } = slot,
       e = b.evidence,
       u = e.turn
-    assert(u && u.effort === effort && u.model === model)
+    assert(!e.integrity && u && u.effort === effort && u.model === model)
     assert(/^[0-9a-f]{64}$/.test(u.turn) && /^[0-9a-f]{64}$/.test(u.thread) && !turns.has(u.turn))
     turns.add(u.turn)
     if (slot.format) assert.equal(u.schema, sha(JSON.stringify(formatSchema(slot.format))))

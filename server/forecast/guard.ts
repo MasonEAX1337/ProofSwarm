@@ -1,3 +1,4 @@
+import { guideAttempt } from '../attempt.ts'
 import { execFileSync } from 'node:child_process'
 import { cpus, totalmem } from 'node:os'
 import { readFileSync } from 'node:fs'
@@ -93,6 +94,13 @@ export function control(
     seconds: opts.reserveSeconds ?? (metered ? 45 : 2),
     tokens: metered ? opts.reserveTokens : 0,
   }
+  const basePrompt = readFileSync(
+    new URL(
+      r.engine === 'codex' ? '../../skills/proof-search.md' : '../../skills/proof-generation.md',
+      import.meta.url,
+    ),
+    'utf8',
+  )
   const staticContext = {
     version: 1,
     protocol: 'forecast-1',
@@ -110,14 +118,7 @@ export function control(
         : 'isolated-std',
     scoring: sha(readFileSync(new URL('./models.ts', import.meta.url))),
     prompt: sha(
-      readFileSync(
-        new URL(
-          r.engine === 'codex'
-            ? '../../skills/proof-search.md'
-            : '../../skills/proof-generation.md',
-          import.meta.url,
-        ),
-      ),
+      r.engine === 'proof' && !extra.arm ? guideAttempt(basePrompt, r.target.goal) : basePrompt,
     ),
     target: sha(JSON.stringify(r.target)),
     extra,

@@ -153,7 +153,10 @@ test(
         `#!/usr/bin/env node
 const fs=require('node:fs')
 if(process.argv[2]==='login'){console.log('Logged in using ChatGPT');process.exit(0)}
-const req=JSON.parse(fs.readFileSync(0,'utf8').trim().split('\\n').at(-1))
+const prompt=fs.readFileSync(0,'utf8')
+const schema=JSON.parse(fs.readFileSync('schema.json','utf8'))
+if(!prompt.startsWith('Submit a concrete Lean tactic proof')||!prompt.includes('Never leave proof empty')||new RegExp(schema.properties.proof.pattern).test('   '))process.exit(10)
+const req=JSON.parse(prompt.trim().split('\\n').at(-1))
 if(!req.theorem.includes('candidate')||req.menu)process.exit(11)
 if(req.attempt===2&&(!req.previous?.diagnostic.includes('unsolved goals')||req.previous.proof!=='simp [Nat.mul_add, Nat.add_mul]'))process.exit(12)
 const proof=req.attempt===1?'simp [Nat.mul_add, Nat.add_mul]':'simp [Nat.add_mul, Nat.mul_add]\\nomega'

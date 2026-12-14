@@ -31,6 +31,7 @@ on:
       - 'server/proofs.ts'
       - 'server/witness.ts'
       - 'server/adapters.ts'
+      - 'server/attempt.ts'
       - 'shared.ts'
       - '.github/workflows/mathlib.yml'
   pull_request:
@@ -63,6 +64,7 @@ on:
       - 'server/proofs.ts'
       - 'server/witness.ts'
       - 'server/adapters.ts'
+      - 'server/attempt.ts'
       - 'shared.ts'
       - '.github/workflows/mathlib.yml'
 permissions:

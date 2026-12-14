@@ -1,3 +1,4 @@
+import { guideAttempt } from '../../server/attempt.ts'
 import assert from 'node:assert/strict'
 import { classifySubmission, submissionIssue } from '../../server/proofs.ts'
 import { sha } from '../../verifier/official/pins.ts'
@@ -8,15 +9,9 @@ import { writerProcess, formatSchema, type Format, type Effort } from './threads
 
 // Keep the original request byte-identical in the paired format comparison.
 // No local tactic is inserted, truncated, or rewritten on the writer's behalf.
-const directions = [
-  'Submit a concrete Lean tactic proof for this exact goal, even when uncertain. The checker will test your best attempt.',
-  'Never leave proof empty or fill it with prose, skip, done, sorry, admit or a placeholder. Put only a short technique description in note.',
-  'Prefer a short, targeted proof. Aim for under 80 lines. Keep within 100 lines, 6000 characters, and 1000 characters for note.',
-  'Do not use backslashes, backticks, comments, quoted strings, @, # or commands. Use explicit library names and spaces for indentation.',
-].join('\n')
-export function submissionText(t: Task, parent?: Receipt) {
+export function submissionText(t: Task, parent?: Receipt, qualified = false) {
   const packet = parent ? feedbackPacket(t, parent) : prompt({ task: t, role: 'probe' })
-  return directions + '\n' + packet
+  return guideAttempt(packet, qualified ? t.statement : '')
 }
 
 export const schemaHash = (mode: Format) => sha(JSON.stringify(formatSchema(mode)))

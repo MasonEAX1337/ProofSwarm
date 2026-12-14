@@ -1,4 +1,5 @@
-import { proofPacket, decodeProof, attemptSchema, InvalidProof } from './proofs.ts'
+import { guideAttempt } from './attempt.ts'
+import { proofPacket, classifySubmission, attemptSchema, InvalidProof } from './proofs.ts'
 import { replay, witnessMenu } from './witness.ts'
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -329,18 +330,26 @@ export async function codex(run: Run, a: Attempt, timeout: number) {
         menu: menu.map((s, i) => [i, s]),
       }
   const { response, metadata } = await requestJSON(
-    (writing ? writer : skill) + '\n' + JSON.stringify(packet),
+    (writing ? guideAttempt(writer, run.target.goal) : skill) + '\n' + JSON.stringify(packet),
     writing ? attemptSchema : schema,
     run.model,
     timeout,
     run.control?.context.collection?.effort,
   )
   Object.assign(a, metadata)
+  if (writing) {
+    const value = classifySubmission(response, true)
+    if (!value.ok)
+      throw new InvalidProof(
+        'Proof submission rejected (' +
+          value.reason +
+          '). Return a concrete tactic body within the format limits.',
+      )
+    return { tactic: value.tactic, notes: value.notes }
+  }
   try {
-    return writing ? decodeProof(response) : decodeActions(response, menu)
-  } catch (err) {
-    if (err instanceof InvalidProof) throw err
-    if (writing) throw new InvalidProof('Return a JSON object with proof and note fields.')
+    return decodeActions(response, menu)
+  } catch {
     throw Error('Codex returned an invalid action sequence.')
   }
 }

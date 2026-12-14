@@ -11,7 +11,14 @@ import { machine } from './phase2.ts'
 import { preflight, examBand } from './escalation-panel.ts'
 import { thirdChecker, thirdPanel, mathControls } from './third-panel.ts'
 import type { Amendment } from './third-recovery.ts'
-import { reviewOpening, auditThird, runThird, protocol, thirdPrompt } from './third-study.ts'
+import {
+  inspectThird,
+  reviewOpening,
+  auditThird,
+  runThird,
+  protocol,
+  thirdPrompt,
+} from './third-study.ts'
 import { openSession, schemaHash } from './submissions.ts'
 import { prompt } from './comparison.ts'
 import { candidate } from './verify.ts'
@@ -124,9 +131,9 @@ async function main() {
     return { digest: hash(plan), assignment, checked: checked.checked, tested, algebra, protocol }
   }
   assert(
-    ((cmd === 'audit' || cmd === 'amend') && !arg) ||
+    ((cmd === 'audit' || cmd === 'inspect' || cmd === 'amend') && !arg) ||
       ((cmd === '--live' || cmd === '--resume') && arg),
-    'Use rehearse, seal, audit, amend, --live <digest> or --resume <digest>',
+    'Use rehearse, seal, audit, inspect, amend, --live <digest> or --resume <digest>',
   )
   const plan = read('plan'),
     scope = hash(plan)
@@ -190,11 +197,12 @@ async function main() {
     amendment = { entries: ext.entries, records, seal: hash(ext) }
     environment = ext.environment
   }
-  if (cmd === 'audit') {
+  if (cmd === 'audit' || cmd === 'inspect') {
     if (amendment) assert.equal(read('resumed').digest, amendment.seal)
     const db = new BudgetLedger(file)
     try {
       const events = db.events(protocol.campaign)
+      if (cmd === 'inspect') return await inspectThird(tasks, events, scope, digest, amendment)
       const report = await auditThird(tasks, events, scope, digest, amendment)
       assert.deepEqual(report, read('report'))
       return report

@@ -4,7 +4,7 @@ import { memoryReceipt } from '../../server/mathlib.ts'
 import { sha } from '../../verifier/official/pins.ts'
 import { type Task } from './panel.ts'
 import { prompt } from './comparison.ts'
-import { type Effort } from './threads.ts'
+import { integrityIssue, type Effort } from './threads.ts'
 import { resolveLimit, type Amendment } from './third-recovery.ts'
 import { examBand } from './escalation-panel.ts'
 import { submissionText, checkSubmission, schemaHash } from './submissions.ts'
@@ -53,12 +53,7 @@ type Events = ReturnType<BudgetLedger['events']>
 type ExactSlot = Slot & { format: 'original' | 'attempt' }
 type Execute = (t: Task, slots: ExactSlot[], request: Reservation) => Promise<Charge[]>
 export function thirdPrompt(t: Task, first?: Receipt) {
-  const packet = submissionText(t, first)
-  if (!/\.(?:trace|eval)\b/.test(t.statement)) return packet
-  return (
-    'For polynomial evaluation or matrix trace use fully qualified Polynomial.eval x f (avoid f.eval x), MvPolynomial.eval or Matrix.trace. Other eval and trace names may be blocked.\n' +
-    packet
-  )
+  return submissionText(t, first, true)
 }
 function offers(t: Task, control: boolean, step: Step, first?: Receipt) {
   const text = thirdPrompt(t, first)
@@ -360,7 +355,17 @@ export async function auditThird(
   panel: string,
   amendment?: Amendment,
 ) {
-  if (!amendment) return replayThird(tasks, events, scope, panel)
+  const { journal, opening } = await reviewedJournal(tasks, events, scope, panel, amendment)
+  return replayThird(tasks, journal, scope, panel, opening)
+}
+async function reviewedJournal(
+  tasks: Task[],
+  events: Events,
+  scope: string,
+  panel: string,
+  amendment?: Amendment,
+) {
+  if (!amendment) return { journal: events, opening: undefined }
   const opening = await reviewOpening(
     tasks,
     events.slice(0, amendment.entries),
@@ -377,7 +382,7 @@ export async function auditThird(
   assert.deepEqual(resolution.detail, opening.detail)
   assert(events[amendment.entries + 1].time >= resolution.time)
   const journal = events.filter((e) => e !== resolution)
-  return replayThird(tasks, journal, scope, panel, opening)
+  return { journal, opening }
 }
 async function replayThird(
   tasks: Task[],
@@ -462,4 +467,96 @@ async function replayThird(
       end.time >= events[i - 1].time,
   )
   return { ...report, tip: end.digest, wallMs: end.time - first.time }
+}
+
+// A metered integrity stop on a single first call is terminal. Distinguish
+// exposure and actual spending from the completed comparisons. This function
+// never writes a decision, grants a replacement or runs an efficacy test.
+export async function inspectThird(
+  tasks: Task[],
+  events: Events,
+  scope: string,
+  panel: string,
+  amendment?: Amendment,
+) {
+  const { journal, opening } = await reviewedJournal(tasks, events, scope, panel, amendment)
+  const a = journal.at(-2),
+    b = journal.at(-1)
+  assert(a?.kind === 'reserve' && b?.kind === 'settle' && b.ticket === a.digest && !b.halt)
+  const report = await replayThird(tasks, journal.slice(0, -2), scope, panel, opening, true)
+  assert(report.stop === 'reserve' && report.p === null && !report.signal)
+  const i = report.rows.length
+  assert(i >= rules.control && i < tasks.length && !needControl(report.rows))
+  const task = tasks[i]
+  assert.deepEqual(a.request, reserve(task, i, false, 0, scope, offers(task, false, 0)))
+  assert(b.run === task.statementHash && b.charges.length === 1)
+  const c = b.charges[0] as Charge,
+    e = c.evidence,
+    u = e.usage
+  assert(
+    e.fault === 'turn-integrity' &&
+      u &&
+      e.generationMs >= 0 &&
+      Number.isSafeInteger(e.generationMs),
+  )
+  assert(
+    c.tokens === u.tokens && c.tokens && c.tokens > 0 && c.tokens <= study.levels.medium.tokens,
+  )
+  assert(
+    typeof u.output === 'number' && u.output > 0 && typeof u.cached === 'number' && u.cached >= 0,
+  )
+  assert(
+    [c.tokens, u.cached, u.output].every(Number.isSafeInteger) && u.cached + u.output <= c.tokens,
+  )
+  const reason = e.integrity ? integrityIssue.parse(e.integrity) : null
+  assert.deepEqual(e, {
+    proof: null,
+    checks: [],
+    checkMs: 0,
+    generationMs: e.generationMs,
+    usage: { tokens: c.tokens, output: u.output, cached: u.cached },
+    fault: 'turn-integrity',
+    ...(reason ? { integrity: reason } : {}),
+  })
+  const wallMs = b.time - journal[0].time
+  const p = report.physical
+  assert(
+    a.time >= journal[journal.length - 3].time &&
+      b.time - a.time >= e.generationMs &&
+      b.time - a.time <= family.seconds * 1000,
+  )
+  assert(
+    canStart(false, {
+      calls: caps.calls - p.calls,
+      tokens: caps.tokens - p.tokens,
+      seconds: caps.seconds - (a.time - journal[0].time) / 1000,
+    }),
+  )
+  assert(wallMs <= caps.seconds * 1000)
+  const charged = {
+    calls: p.calls + 1,
+    tokens: p.tokens + c.tokens,
+    cached: p.cached + u.cached,
+    output: p.output + u.output,
+    activeMs: p.activeMs + e.generationMs,
+    checkerMs: p.checkerMs,
+    reasoning: null,
+    knownReasoning: p.reasoning,
+  }
+  return {
+    ...report,
+    stop: 'integrity' as const,
+    tip: b.digest,
+    completedTip: report.tip,
+    wallMs,
+    charged,
+    interruption: {
+      offered: i + 1,
+      target: b.run,
+      fault: e.fault,
+      reason,
+      usage: u,
+      generationMs: e.generationMs,
+    },
+  }
 }

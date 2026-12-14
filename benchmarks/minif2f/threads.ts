@@ -44,11 +44,46 @@ export function validateTurn(last: Meter, total: Meter, previous?: Meter) {
   for (const key of Object.keys(totals.shape) as (keyof Meter)[])
     assert.equal(last[key] + (previous?.[key] ?? 0), total[key], 'Meter mismatch')
 }
+// Retain a bounded reason for future failed turns. Never store raw events,
+// provider error bodies, corrupt identities, or an untrusted partial response.
+export const integrityIssue = z.enum([
+  'changed_turn',
+  'multiple_answers',
+  'unexpected_phase',
+  'memory_citation',
+  'changed_input',
+  'unexpected_item',
+  'reroute',
+  'provider_event',
+  'compaction',
+  'missing_cumulative',
+  'missing_identity',
+  'start_identity',
+  'completion',
+  'user_count',
+  'missing_answer',
+])
+type IntegrityIssue = z.infer<typeof integrityIssue>
+export function itemIssue(
+  item: Record<string, any>,
+  input: string,
+  answered: boolean,
+): IntegrityIssue | undefined {
+  if (item.type === 'agentMessage') {
+    if (answered) return 'multiple_answers'
+    if (item.phase !== 'final_answer') return 'unexpected_phase'
+    if (item.memoryCitation) return 'memory_citation'
+  } else if (item.type === 'userMessage') {
+    if (item.content?.length !== 1 || item.content[0]?.text !== input) return 'changed_input'
+  } else if (item.type !== 'reasoning') return 'unexpected_item'
+}
 export class SessionFault extends Error {
   usage: Meter | null
-  constructor(tag: string, usage?: Meter) {
+  issue?: IntegrityIssue
+  constructor(tag: string, usage?: Meter, issue?: IntegrityIssue) {
     super(tag)
     this.usage = usage ?? null
+    this.issue = issue
   }
 }
 const disabled = [
@@ -179,7 +214,7 @@ export function writerProcess(effort: Effort, format?: Format) {
       answer: string | undefined,
       turnId = '',
       users = 0
-    let fault = false
+    let fault: IntegrityIssue | undefined
     let finish!: (value: string) => void
     const done = new Promise<string>((resolve) => {
       finish = resolve
@@ -190,7 +225,7 @@ export function writerProcess(effort: Effort, format?: Format) {
     onEvent = ({ method, params: p }) => {
       if (p?.threadId !== threadId) return
       if (p.turnId) {
-        if (turnId && p.turnId !== turnId) fault = true
+        if (turnId && p.turnId !== turnId) fault ??= 'changed_turn'
         turnId = p.turnId
       }
       if (method === 'thread/tokenUsage/updated') {
@@ -203,16 +238,13 @@ export function writerProcess(effort: Effort, format?: Format) {
       }
       if (method === 'item/completed') {
         const a = p.item
-        if (a.type === 'agentMessage') {
-          if (answer !== undefined || a.phase !== 'final_answer' || a.memoryCitation) fault = true
-          answer = a.text
-        } else if (a.type === 'userMessage') {
-          users++
-          if (a.content?.length !== 1 || a.content[0].text !== text) fault = true
-        } else if (a.type !== 'reasoning') fault = true
+        fault ??= itemIssue(a, text, answer !== undefined)
+        if (a.type === 'agentMessage') answer = a.text
+        if (a.type === 'userMessage') users++
       }
-      if (method === 'model/rerouted' || method === 'error' || method === 'thread/compacted')
-        fault = true
+      if (method === 'model/rerouted') fault ??= 'reroute'
+      if (method === 'error') fault ??= 'provider_event'
+      if (method === 'thread/compacted') fault ??= 'compaction'
       if (method === 'turn/completed')
         finish(p.turn.status === 'completed' && !p.turn.error ? p.turn.id : 'failed')
     }
@@ -226,20 +258,16 @@ export function writerProcess(effort: Effort, format?: Format) {
         environments: [],
       })
       const ended = await done
-      if (
-        !usage ||
-        !cumulative ||
-        !turnId ||
-        turnId !== reply.turn.id ||
-        ended !== turnId ||
-        fault ||
-        users !== 1 ||
-        typeof answer !== 'string'
-      )
-        throw new SessionFault(
-          ended === 'deadline' ? 'deadline' : !usage ? 'meter' : 'turn-integrity',
-          usage,
-        )
+      if (ended === 'deadline') throw new SessionFault('deadline', usage)
+      if (!usage) throw new SessionFault('meter')
+      if (!cumulative)
+        throw new SessionFault('turn-integrity', usage, fault ?? 'missing_cumulative')
+      if (!turnId) fault ??= 'missing_identity'
+      if (turnId !== reply.turn.id) fault ??= 'start_identity'
+      if (ended !== turnId) fault ??= 'completion'
+      if (users !== 1) fault ??= 'user_count'
+      if (fault || typeof answer !== 'string')
+        throw new SessionFault('turn-integrity', usage, fault ?? 'missing_answer')
       validateTurn(usage, cumulative, previous)
       previous = cumulative
       return {
