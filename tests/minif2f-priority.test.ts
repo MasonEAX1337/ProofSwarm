@@ -6,7 +6,8 @@ import { retainedBlock, three } from '../benchmarks/minif2f/priority-workers.ts'
 import { observations, study, type Environment } from '../benchmarks/minif2f/budget-study.ts'
 import { candidate } from '../benchmarks/minif2f/verify.ts'
 import { standalone } from '../benchmarks/minif2f/escalation-panel.ts'
-import { priorityStudy } from '../benchmarks/minif2f/priority-study.ts'
+import { allocate, rules, stopAdaptive } from '../benchmarks/minif2f/adaptive.ts'
+import { priorityStudy, queueStudy } from '../benchmarks/minif2f/priority-study.ts'
 import { priority, comparison, stopping, choices } from '../benchmarks/minif2f/priority-evidence.ts'
 import { contestWorkerHash } from '../server/mathlib.ts'
 import { sha, versions } from '../verifier/official/pins.ts'
@@ -19,7 +20,7 @@ const tasks = Array.from({ length: 57 }, (_, i) => {
     'import Mathlib\n\n/-- fixture -/\ntheorem ' + id + ' (n : ℕ) : n ≤ n + ' + i + ' :=\nsorry\n',
   )!
 })
-function fixture(varied = false, unit = 1) {
+function fixture(varied: boolean | ((i: number) => boolean) = false, unit = 1) {
   let opened = 0,
     closed = 0,
     busy = 0,
@@ -60,7 +61,9 @@ function fixture(varied = false, unit = 1) {
             response: JSON.stringify({
               proof: n === 1 ? 'simp' : 'rfl',
               note: '',
-              route: varied && i % 6 >= 3 ? 'complete' : 'partial',
+              route: (typeof varied === 'function' ? varied(i) : varied && i % 6 >= 3)
+                ? 'complete'
+                : 'partial',
             }),
           }
         },
@@ -300,4 +303,96 @@ test('charge the common probes and reserve the whole next block or stop before i
   assert.equal(r.comparison.paired.gate, 'inconclusive')
   assert.equal(r.comparison.uniformAtLeastPriority, null)
   assert(r.physical.tokens < priority.caps.tokens)
+})
+
+const independent = Array.from({ length: 270 }, (_, i) => ({
+  ...tasks[i % 54],
+  stratum: 'proofnet' as const,
+  family: 'proofnet_Book_' + i,
+  statementHash: sha('t' + i),
+}))
+function portfolioFixture(unit = 1) {
+  const { io, stats } = fixture((i) => i % 18 >= 6 && i % 18 < 10, unit)
+  const check: Environment['check'] = async (t, p, m) => {
+    const v = await io.check(t, p, m)
+    const i = independent.findIndex((x) => x === t),
+      k = i % 18
+    const win = ((k === 6 || k === 9) && p === 'rfl') || (k === 12 && i < 18 * 12)
+    if (!win) return v
+    const log = "'candidate' does not depend on any axioms"
+    return {
+      ...v,
+      ok: true,
+      log,
+      receipt: {
+        kind: 'miniF2F',
+        source: v.source,
+        worker: contestWorkerHash,
+        pins: versions,
+        audit: log,
+      },
+    }
+  }
+  return { io: { ...io, check }, stats }
+}
+test('transfer spare slots to a later repair queue and precommit all fresh offers at equal budgets', async (t) => {
+  const db = new BudgetLedger(':memory:')
+  t.after(() => db.close())
+  const { io, stats } = portfolioFixture()
+  const run = (env?: Environment) => queueStudy(independent, db, 'scope', 'panel', rules, env)
+  const result = await run(io)
+  assert.deepEqual(await run(), result)
+  assert.equal(result.stop, 'complete')
+  const { blocks, comparison: c } = result
+  assert.equal(blocks.length, 45)
+  assert.equal(result.physical.calls, 450)
+  assert.deepEqual(stats(), { opened: 270, closed: 270, peak: 3, maxLean: 1 })
+  assert.deepEqual(blocks[0].picks.repairs.flex, [])
+  assert.deepEqual(blocks[1].picks.repairs.flex, [6, 7, 8, 9])
+  assert.deepEqual(blocks[1].picks.extra?.flex, [12, 13])
+  assert.deepEqual(blocks[1].picks.extra?.fixed, [])
+  assert.deepEqual(blocks[1].picks.extra?.screen, [12, 13, 14])
+  assert.deepEqual(blocks[2].picks.dispatch, [])
+  for (const v of Object.values(c.totals)) assert.equal(v.cost.calls, 270)
+  assert.equal(c.totals.flex.solved, 42)
+  assert.equal(c.totals.fixed.solved, 15)
+  assert.equal(c.totals.screen.solved, 27)
+  assert.equal(c.totals.fresh.solved, 12)
+  assert.equal(c.signTail, 1 / 32768)
+  assert.equal(c.enabled, false)
+  const changed = structuredClone(blocks[2].rows)
+  for (const r of changed) r.first.status = 'rejected'
+  assert.deepEqual(
+    allocate(
+      changed,
+      blocks.slice(0, 2).map((b) => b.picks),
+    ),
+    blocks[2].picks,
+  )
+  const reversed = blocks.map((b) => structuredClone(b))
+  for (const b of reversed) {
+    const p = b.picks
+    ;[p.repairs.flex, p.repairs.fixed] = [p.repairs.fixed, p.repairs.flex]
+    if (p.extra) [p.extra.flex, p.extra.fixed] = [p.extra.fixed, p.extra.flex]
+  }
+  assert.equal(stopAdaptive(reversed.slice(0, 15)), 'direction_unreachable')
+  assert.equal(stopAdaptive(blocks.slice(0, 15)), null)
+})
+test('flex cannot borrow against future portfolios or spin up a replacement after reserve exhaustion', async (t) => {
+  const db = new BudgetLedger(':memory:')
+  t.after(() => db.close())
+  const run = (env?: Environment) => queueStudy(independent, db, 'scope', 'panel', rules, env)
+  const result = await run(portfolioFixture(3000).io)
+  assert.equal(result.stop, 'reserve')
+  assert.equal(result.physical.tokens, 6300000)
+  assert.equal(result.comparison.portfolios, 7)
+  assert.equal(result.comparison.signTail, null)
+  assert.deepEqual(await run(), result)
+  const a = structuredClone(result.blocks[0].rows)
+  for (const r of a) r.first.route = 'complete'
+  const first = allocate(a, [])
+  assert.equal(first.repairs.flex.length, 6)
+  const second = allocate(result.blocks[1].rows, [first])
+  assert.deepEqual(second.repairs.flex, [])
+  assert.deepEqual(second.extra?.flex, [])
 })

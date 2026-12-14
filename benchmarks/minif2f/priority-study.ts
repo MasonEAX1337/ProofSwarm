@@ -25,12 +25,16 @@ import {
   type Offer,
 } from './priority-evidence.ts'
 
-const { campaign, width, level, blockSeconds, caps } = priority
+const { width, level, blockSeconds } = priority
 const family = { calls: 2, tokens: 2 * level.tokens, seconds: blockSeconds }
-const journal = (index: number) => campaign + '-' + index
 const reserve = { calls: 2 * width, tokens: 2 * width * level.tokens, seconds: blockSeconds }
 type Window = NonNullable<Receipt['verifierSlot']>
-function timeline(db: BudgetLedger, expected: Map<string, string>, windows: Window[]) {
+function timeline(
+  campaign: string,
+  db: BudgetLedger,
+  expected: Map<string, string>,
+  windows: Window[],
+) {
   let peak = 0,
     last = 0
   let pending: number[] = [],
@@ -73,7 +77,14 @@ function timeline(db: BudgetLedger, expected: Map<string, string>, windows: Wind
   return { peak, queueMs }
 }
 export function targets(tasks: Task[]) {
-  const n = priority.blocks * width
+  return assignmentFor(tasks, priority.blocks, examBand)
+}
+export function assignmentFor<B extends string>(
+  tasks: Task[],
+  size: number,
+  classify: (task: Task) => B,
+) {
+  const n = size * width
   assert(
     tasks.length === n &&
       new Set(tasks.map((t) => t.family)).size === n &&
@@ -85,7 +96,7 @@ export function targets(tasks: Task[]) {
       index,
       target: t.statementHash,
       family: sha(t.family),
-      band: examBand(t),
+      band: classify(t),
       prompt: sha(ratedPrompt(t)),
     } as const
   })
@@ -100,10 +111,59 @@ export async function priorityStudy(
   panel: string,
   io?: Environment,
 ) {
-  const assignment = targets(tasks)
+  return queueStudy(
+    tasks,
+    db,
+    scope,
+    panel,
+    {
+      protocol: priority,
+      classify: examBand,
+      choices,
+      stopping,
+      comparison,
+      reserve,
+      groupSize: 1,
+    },
+    io,
+  )
+}
+
+type Queue<B extends string, P> = {
+  rows: (Omit<Offer, 'band'> & { band: B; second: Block['rows'][number]['second'] })[]
+  picks: P
+}
+type Rules<B extends string, P extends { dispatch: number[] }, R> = {
+  protocol: {
+    campaign: string
+    blocks: number
+    level: typeof level
+    blockSeconds: typeof blockSeconds
+    width: typeof width
+    caps: { tokens: number; calls: number; seconds: number }
+  }
+  classify: (t: Task) => B
+  choices: (offers: (Omit<Offer, 'band'> & { band: B })[], previous: P[]) => P
+  stopping: (b: Queue<B, P>[]) => string | null
+  comparison: (b: Queue<B, P>[]) => R
+  reserve: { calls: number; tokens: number; seconds: number }
+  groupSize: number
+}
+export async function queueStudy<B extends string, P extends { dispatch: number[] }, R>(
+  tasks: Task[],
+  db: BudgetLedger,
+  scope: string,
+  panel: string,
+  rules: Rules<B, P, R>,
+  io?: Environment,
+) {
+  const { protocol, classify, choices, stopping, comparison, reserve, groupSize } = rules
+  const { campaign, caps } = protocol
+  const journal = (index: number) => campaign + '-' + index
+  const assignment = assignmentFor(tasks, protocol.blocks, classify)
   const observe = observations(panel, true),
     physical = cost()
-  const blocks: Block[] = [],
+  const blocks: Queue<B, P>[] = [],
     windows: Window[] = []
   const expected = new Map<string, string>(),
     memory = new Set<string>()
@@ -120,7 +180,7 @@ export async function priorityStudy(
     expected.set(e.digest, campaign)
     return e
   }
-  const start = mark('start', { scope, panel, priority, assignment, reserve })
+  const start = mark('start', { scope, panel, priority: protocol, assignment, reserve })
   const tips = new Map<number, string>()
   let stop: string | null = null
   while (!stop) {
@@ -128,15 +188,16 @@ export async function priorityStudy(
     const opening = mark('boundary', { block, spent: { ...physical } })
     const elapsed = opening.time - start.time
     if (
-      elapsed + 1000 * reserve.seconds > 1000 * caps.seconds ||
-      physical.tokens + reserve.tokens > caps.tokens ||
-      physical.calls + reserve.calls > caps.calls
+      block % groupSize === 0 &&
+      (elapsed + 1000 * reserve.seconds > 1000 * caps.seconds ||
+        physical.tokens + reserve.tokens > caps.tokens ||
+        physical.calls + reserve.calls > caps.calls)
     ) {
       stop = 'reserve'
       break
     }
     const group = assignment.slice(block * width, (block + 1) * width)
-    const deadline = opening.time + 1000 * blockSeconds
+    const deadline = Math.min(opening.time + 1000 * blockSeconds, start.time + 1000 * caps.seconds)
     let barrier = opening.time
     let latest = barrier
     async function play(execute?: Execute) {
@@ -229,14 +290,17 @@ export async function priorityStudy(
         return { result, e }
       }
       const first = await three(group, ({ index }) => turn(index))
-      const offers: Offer[] = group.map(({ index, target, family, band }, i) => ({
+      const offers = group.map(({ index, target, family, band }, i) => ({
         index,
         target,
         family,
         band,
         first: first[i].result,
       }))
-      const picks = choices(offers)
+      const picks = choices(
+        offers,
+        blocks.map((b) => b.picks),
+      )
       const decision = mark('choices', { block, picks, tips: group.map((g) => tips.get(g.index)) })
       assert(decision.time >= latest)
       barrier = decision.time
@@ -273,7 +337,7 @@ export async function priorityStudy(
   const end = mark('end', { stop, physical, blocks: blocks.length })
   const wallMs = end.time - start.time
   assert(wallMs <= 1000 * caps.seconds)
-  const timing = timeline(db, expected, windows)
+  const timing = timeline(campaign, db, expected, windows)
   return {
     tip: end.digest,
     scope,
