@@ -109,7 +109,7 @@ function quantify(binders: string, body: string) {
 export function extract(
   source: string,
   split: Partition,
-  corpus: 'miniF2F' | 'PutnamBench' = 'miniF2F',
+  corpus: 'miniF2F' | 'PutnamBench' | 'ProofNetVerified' = 'miniF2F',
 ) {
   const rows: Task[] = []
   const excluded: Record<string, number> = {}
@@ -135,7 +135,11 @@ export function extract(
         ? /^putnam_\d{4}_[ab][1-6]$/.test(id)
           ? 'putnam'
           : undefined
-        : strata.find((key) => id.startsWith(key))
+        : corpus === 'ProofNetVerified'
+          ? /^proofnet_\d+$/.test(id)
+            ? 'proofnet'
+            : undefined
+          : strata.find((key) => id.startsWith(key))
     if (!stratum) {
       reject('unclassified')
       continue
@@ -193,7 +197,12 @@ export function extract(
       id,
       split,
       stratum,
-      tier: stratum === 'putnam' ? 'advanced' : tiers[stratum],
+      tier:
+        stratum === 'proofnet'
+          ? 'undergraduate'
+          : stratum === 'putnam'
+            ? 'advanced'
+            : tiers[stratum],
       family: family(id),
       line: i + 1,
       sourceHash: sha(header),
@@ -211,7 +220,7 @@ export type Task = {
   // When present, preserve the exact sequence of upstream namespace opens.
   opens?: string[]
   split: Partition
-  stratum: Stratum | 'putnam'
+  stratum: Stratum | 'putnam' | 'proofnet'
   tier: string
   family: string
   line: number

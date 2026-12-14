@@ -12,7 +12,7 @@ const prelude = [
 ]
 const scope = (t: Task) => {
   if (t.opens) {
-    assert(t.split === 'Valid' && t.stratum === 'putnam')
+    assert(t.split === 'Valid' && (t.stratum === 'putnam' || t.stratum === 'proofnet'))
     assert(t.opens.every((s) => /^open(?: [A-Za-z][\w.]*)+$/.test(s)))
     return t.opens.join('\n')
   }
