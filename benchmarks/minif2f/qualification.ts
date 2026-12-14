@@ -70,7 +70,8 @@ function design() {
       first === 'expired' ||
       first === 'memory' ||
       first === 'output_limit' ||
-      first === 'declaration_limit'
+      first === 'declaration_limit' ||
+      first === 'checker_unknown'
     )
       continue
     const j = events.findIndex(

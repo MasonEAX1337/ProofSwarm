@@ -11,7 +11,14 @@ export const boundary: Readonly<Record<number, number>> = Object.freeze({
 })
 const looks = Object.keys(boundary).map(Number)
 export type Outcome =
-  'verified' | 'rejected' | 'invalid' | 'expired' | 'memory' | 'output_limit' | 'declaration_limit'
+  | 'verified'
+  | 'rejected'
+  | 'invalid'
+  | 'expired'
+  | 'memory'
+  | 'output_limit'
+  | 'declaration_limit'
+  | 'checker_unknown'
 export type Row = {
   target: string
   stratum: string

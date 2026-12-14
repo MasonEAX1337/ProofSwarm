@@ -62,6 +62,7 @@ export type Environment = {
   writer: (effort: Effort, format?: Format) => Promise<Writer>
   check: (t: Task, proof: string, ms: number) => Promise<Verdict>
   acquireVerifier?: () => Promise<() => void>
+  isolateFirstCheck?: boolean
   progress?: (event: object) => void
 }
 type Events = ReturnType<BudgetLedger['events']>
@@ -212,8 +213,10 @@ export async function dispatch(
     const e = b.evidence
     if (bills.some((x) => x.evidence.fault) || !e.proof) continue
     const proof = e.proof
+    let started = false
     const check = () => {
       assert(ticket.deadline - db.now() > checkerMs)
+      started = true
       return io.check(t, proof, checkerMs)
     }
     // A parallel study can serialize isolated checkers without billing
@@ -246,7 +249,17 @@ export async function dispatch(
         db.now() - start >= checkerMs
       )
         e.expired = true
-      else e.fault = 'checker'
+      // A metered, intact proposal can lack a verdict. Never turn a
+      // failed replay, reserve violation or corrupted receipt into a miss.
+      else if (
+        io.isolateFirstCheck &&
+        started &&
+        release &&
+        slots[k].format === 'rated' &&
+        !(err instanceof assert.AssertionError)
+      ) {
+        e.checkerUnknown = { source: sha(candidate(t, { kind: 'direct', proof })) }
+      } else e.fault = 'checker'
     } finally {
       const end = db.now()
       e.checkMs = end - start
@@ -256,7 +269,7 @@ export async function dispatch(
       }
     }
     try {
-      evaluate(t, b, panel, levels[slots[k].effort].tokens, !!slots[k].format)
+      evaluate(t, b, panel, levels[slots[k].effort].tokens, !!slots[k].format, io.isolateFirstCheck)
     } catch {
       e.fault ??= 'audit'
     }
@@ -288,7 +301,7 @@ export function add(c: Cost, e: Receipt) {
   c.checkerMs += e.checkMs
 }
 // The same writer identity, meter and Lean checks apply during live execution and replay.
-export function observations(panel: string) {
+export function observations(panel: string, isolateFirstCheck = false) {
   const seen = new Set<string>(),
     turns = new Set<string>()
   return (slot: Slot, t: Task, b: Charge, prior?: Receipt) => {
@@ -311,7 +324,7 @@ export function observations(panel: string) {
       cached: u.usage.cachedInputTokens,
     })
     if (e.proof) assert(typeof e.note === 'string' && e.note.length <= 1000)
-    const item = evaluate(t, b, panel, levels[effort].tokens, !!slot.format)
+    const item = evaluate(t, b, panel, levels[effort].tokens, !!slot.format, isolateFirstCheck)
     return { item, e, role, effort }
   }
 }

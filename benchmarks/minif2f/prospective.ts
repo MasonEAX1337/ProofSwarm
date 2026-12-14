@@ -50,6 +50,7 @@ type Evidence = {
   checkMs: number
   checks: Verdict[]
   expired?: boolean
+  checkerUnknown?: { source: string }
   declarationLimit?: LimitRecord
   outputLimit?: { stream: 'stdout'; bytes: number; source: string }
   memory?: WorkerMemoryLimit['receipt']
@@ -101,6 +102,7 @@ export function evaluate(
   panel: string,
   limit: number = perCall,
   allowOutputLimit = false,
+  isolateFirstCheck = false,
 ): Item {
   const e = b.evidence
   assert(!e.fault)
@@ -108,6 +110,21 @@ export function evaluate(
   assert.equal(tokens, e.usage?.tokens)
   assert(tokens <= limit && e.generationMs >= 0 && e.checkMs >= 0)
   const item = { proof: e.proof, tokens, ms: e.generationMs + e.checkMs, log: '' }
+  if (e.checkerUnknown !== undefined) {
+    assert(
+      isolateFirstCheck &&
+        e.proof &&
+        !e.checks.length &&
+        !e.expired &&
+        !e.memory &&
+        !e.declarationLimit &&
+        !e.outputLimit,
+    )
+    assert.deepEqual(e.checkerUnknown, {
+      source: sha(candidate(t, { kind: 'direct', proof: e.proof })),
+    })
+    return { ...item, status: 'checker_unknown' }
+  }
   if (e.declarationLimit) {
     assert(
       allowOutputLimit && e.proof && !e.expired && !e.memory && !e.outputLimit && !e.checks.length,
