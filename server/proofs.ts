@@ -6,11 +6,43 @@ import { visible } from './search.ts'
 
 export class InvalidProof extends Error {}
 
+// Fixed codes are safe to count. Do not retain rejected text or parser errors.
+export const submissionIssue = z.enum([
+  'json',
+  'schema',
+  'note_limit',
+  'empty',
+  'character_limit',
+  'line_limit',
+  'placeholder',
+  'command',
+  'comment',
+  'control',
+  'symbol',
+  'leading_by',
+  'no_op',
+])
+export type SubmissionIssue = z.infer<typeof submissionIssue>
+class SubmissionError extends InvalidProof {
+  reason: SubmissionIssue
+  constructor(reason: SubmissionIssue, message: string) {
+    super(message)
+    this.reason = reason
+  }
+}
+
 export const proofSchema = {
   type: 'object',
   additionalProperties: false,
   required: ['proof', 'note'],
   properties: { proof: { type: 'string' }, note: { type: 'string' } },
+}
+
+// Keep the original envelope for replay and the historical control.
+// The team writer already required a non-whitespace character at generation.
+export const attemptSchema = {
+  ...proofSchema,
+  properties: { ...proofSchema.properties, proof: { type: 'string', pattern: '\\S' } },
 }
 
 // The only editable region is a tactic block. This filter keeps common command,
@@ -19,27 +51,44 @@ const prohibited =
   /\b(?:sorry\w*|admit|axioms?|constant|opaque|theorem|lemma|import|prelude|def|example|structure|class|instance|inductive|namespace|section|end|variable|universe|set_option|unsafe|partial|macro\w*|elab\w*|syntax|notation|attribute|initialize|builtin_initialize|native_decide|reduceBool|reduceNat|ofReduceBool|ofReduceNat|trustCompiler|run_\w+|IO|Lean|Meta|System|implemented_by|extern|eval\w*|export|include|omit|local|open|register_\w*|debug|trace\w*|dbg\w*|logInfo|exact\?|apply\?|do)\b/i
 export function proofBody(raw: string) {
   const body = raw.replaceAll('\r\n', '\n').trim()
-  if (!body || body.length > 6000 || body.split('\n').length > 100)
-    throw new InvalidProof(
-      'Return a nonempty tactic body of at most 100 lines and 6000 characters.',
-    )
-  if (
-    prohibited.test(body) ||
-    /[#@"`\\«»]|--|\/-|-\/|[\p{Cf}\p{Zl}\p{Zp}]|[\x00-\x09\x0b-\x1f\x7f-\x9f]/u.test(body)
-  )
-    throw new InvalidProof(
-      'Only plain Lean tactics are accepted. Remove commands, placeholders, meta code, comments, strings and tabs.',
-    )
-  if (/^by\b/.test(body)) throw new InvalidProof('Omit the leading by and return just its tactics.')
+  const size = 'Return a nonempty tactic body of at most 100 lines and 6000 characters.'
+  if (!body) throw new SubmissionError('empty', size)
+  if (body.length > 6000) throw new SubmissionError('character_limit', size)
+  if (body.split('\n').length > 100) throw new SubmissionError('line_limit', size)
+  const plain =
+    'Only plain Lean tactics are accepted. Remove commands, placeholders, meta code, comments, strings and tabs.'
+  if (/\b(?:sorry\w*|admit)\b/i.test(body)) throw new SubmissionError('placeholder', plain)
+  if (prohibited.test(body) || /\b(?:exact|apply)\?/i.test(body))
+    throw new SubmissionError('command', plain)
+  if (/--|\/-|-\//.test(body)) throw new SubmissionError('comment', plain)
+  if (/[\p{Cf}\p{Zl}\p{Zp}]|[\x00-\x09\x0b-\x1f\x7f-\x9f]/u.test(body))
+    throw new SubmissionError('control', plain)
+  if (/[#@"`\\«»]/.test(body)) throw new SubmissionError('symbol', plain)
+  if (/^by\b/.test(body))
+    throw new SubmissionError('leading_by', 'Omit the leading by and return just its tactics.')
   return body
 }
+const envelope = z.object({ proof: z.string(), note: z.string() }).strict()
 export function decodeProof(text: string) {
-  const parsed = z
-    .object({ proof: z.string(), note: z.string().max(1000) })
-    .strict()
-    .safeParse(JSON.parse(text))
-  if (!parsed.success) throw new InvalidProof('Expected proof and note strings.')
+  const parsed = envelope.safeParse(JSON.parse(text))
+  if (!parsed.success) throw new SubmissionError('schema', 'Expected proof and note strings.')
+  if (parsed.data.note.length > 1000)
+    throw new SubmissionError('note_limit', 'Return a note of at most 1000 characters.')
   return { tactic: proofBody(parsed.data.proof), notes: parsed.data.note }
+}
+export function classifySubmission(text: string, excludeNoOp = false) {
+  try {
+    const value = decodeProof(text)
+    // Keep skip available for explicit deletion controls. Never turn a blank
+    // or a do-nothing submission into a repair opportunity in a new study.
+    if (excludeNoOp && /^(?:(?:all_goals\s+)?(?:skip|done)(?:[\s;]+|$))+$/.test(value.tactic))
+      return { ok: false as const, reason: 'no_op' as const }
+    return { ok: true as const, ...value }
+  } catch (error) {
+    if (error instanceof SubmissionError) return { ok: false as const, reason: error.reason }
+    if (error instanceof SyntaxError) return { ok: false as const, reason: 'json' as const }
+    throw error
+  }
 }
 export function repairParent(r: Run, a: Attempt) {
   const failed = visible(r, a.branch).filter((m) => m.stage === a.stage && m.state === 'pruned')

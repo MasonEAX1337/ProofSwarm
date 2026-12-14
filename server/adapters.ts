@@ -1,4 +1,4 @@
-import { proofPacket, decodeProof, proofSchema, InvalidProof } from './proofs.ts'
+import { proofPacket, decodeProof, attemptSchema, InvalidProof } from './proofs.ts'
 import { replay, witnessMenu } from './witness.ts'
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -314,7 +314,7 @@ export async function codex(run: Run, a: Attempt, timeout: number) {
       }
   const { response, metadata } = await requestJSON(
     (writing ? writer : skill) + '\n' + JSON.stringify(packet),
-    writing ? proofSchema : schema,
+    writing ? attemptSchema : schema,
     run.model,
     timeout,
     run.control?.context.collection?.effort,

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { z } from 'zod'
 import { sha } from '../../verifier/official/pins.ts'
-import { proofSchema } from '../../server/proofs.ts'
+import { proofSchema, attemptSchema } from '../../server/proofs.ts'
 
 export const model = 'gpt-6-astra'
 export type Effort = 'medium' | 'xhigh'
@@ -29,6 +29,7 @@ export const meter = totals.refine(
 )
 export type Meter = z.infer<typeof totals>
 export type Turn = {
+  schema?: string
   response: string
   thread: string
   turn: string
@@ -70,7 +71,12 @@ const config = [
     (name) => 'mcp_servers.' + name + '.enabled=false',
   ),
 ]
-export function writerProcess(effort: Effort) {
+export type Format = 'original' | 'attempt'
+export function formatSchema(format: Format) {
+  return format === 'attempt' ? attemptSchema : proofSchema
+}
+export function writerProcess(effort: Effort, format?: Format) {
+  const outputSchema = formatSchema(format ?? 'original')
   const cwd = mkdtempSync(join(tmpdir(), 'proofswarm-ephemeral-'))
   const env = { ...process.env }
   for (const k of Object.keys(env))
@@ -216,7 +222,7 @@ export function writerProcess(effort: Effort) {
         input: [{ type: 'text', text }],
         model,
         effort,
-        outputSchema: proofSchema,
+        outputSchema,
         environments: [],
       })
       const ended = await done
@@ -243,6 +249,7 @@ export function writerProcess(effort: Effort) {
         effort,
         usage,
         cumulative,
+        ...(format ? { schema: sha(JSON.stringify(outputSchema)) } : {}),
         response: answer,
       }
     } catch (e) {

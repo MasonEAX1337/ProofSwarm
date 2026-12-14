@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict'
 import { BudgetLedger, type Reservation } from '../../server/forecast/ledger.ts'
 import { memoryReceipt, WorkerMemoryLimit } from '../../server/mathlib.ts'
-import { decodeProof } from '../../server/proofs.ts'
+import { classifySubmission, type SubmissionIssue } from '../../server/proofs.ts'
 import { sha } from '../../verifier/official/pins.ts'
 import { prompt } from './comparison.ts'
 import { boundedInspection, candidate } from './verify.ts'
 import { type Task } from './panel.ts'
 import { type Bill, type Verdict, evaluate } from './prospective.ts'
-import { model, SessionFault, validateTurn, type Effort, type Turn } from './threads.ts'
+import {
+  model,
+  SessionFault,
+  validateTurn,
+  type Effort,
+  type Turn,
+  type Format,
+  formatSchema,
+} from './threads.ts'
 import {
   strategies,
   contrasts,
@@ -34,16 +42,17 @@ export const study = {
 } as const
 const { campaign, caps, levels, checkerMs, reserveSeconds } = study
 type Role = Strategy | 'probe'
-export type Slot = { effort: Effort; role: Role; text: string }
+export type Slot = { effort: Effort; role: Role; text: string; format?: Format }
 export type Receipt = Bill['evidence'] & {
   turn?: Omit<Turn, 'response'>
+  issue?: SubmissionIssue
   note?: string
 }
 export type Charge = { tokens: number | null; evidence: Receipt }
 export type Writer = { ask: (text: string, ms: number) => Promise<Turn>; close: () => void }
 export type Environment = {
   before: () => void
-  writer: (effort: Effort) => Promise<Writer>
+  writer: (effort: Effort, format?: Format) => Promise<Writer>
   check: (t: Task, proof: string, ms: number) => Promise<Verdict>
   progress?: (event: object) => void
 }
@@ -138,7 +147,7 @@ export async function dispatch(
       const e: Receipt = { proof: null, checks: [], checkMs: 0, generationMs: 0, usage: null }
       const begin = db.now()
       try {
-        const w = s.role === 'stay' ? workers.get(s.effort) : await io.writer(s.effort)
+        const w = s.role === 'stay' ? workers.get(s.effort) : await io.writer(s.effort, s.format)
         assert(w)
         if (s.role === 'probe') workers.set(s.effort, w)
         try {
@@ -151,13 +160,11 @@ export async function dispatch(
           }
           if (e.usage.tokens! > levels[s.effort].tokens) e.fault = 'overrun'
           else {
-            try {
-              const value = decodeProof(response)
+            const value = classifySubmission(response, !!s.format)
+            if (value.ok) {
               e.proof = value.tactic
               e.note = value.notes
-            } catch {
-              /* No invalid script is stored or retried. */
-            }
+            } else e.issue = value.reason
           }
         } finally {
           if (s.role === 'blind' || s.role === 'relay') w.close()
@@ -242,6 +249,7 @@ export function observations(panel: string) {
     assert(u && u.effort === effort && u.model === model)
     assert(/^[0-9a-f]{64}$/.test(u.turn) && /^[0-9a-f]{64}$/.test(u.thread) && !turns.has(u.turn))
     turns.add(u.turn)
+    if (slot.format) assert.equal(u.schema, sha(JSON.stringify(formatSchema(slot.format))))
     if (role === 'stay') assert.equal(prior?.turn?.thread, u.thread)
     else assert(!seen.has(u.thread), 'Cross-branch thread reuse')
     seen.add(u.thread)

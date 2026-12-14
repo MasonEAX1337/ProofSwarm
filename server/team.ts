@@ -1,5 +1,5 @@
 import { strategy, type Run } from '../shared.ts'
-import { proofSchema, decodeProof, InvalidProof } from './proofs.ts'
+import { attemptSchema, decodeProof, InvalidProof } from './proofs.ts'
 import { InferenceFault, writer, type Settings } from './adapters.ts'
 import { sha } from '../verifier/official/pins.ts'
 import { combinedTactic, directModule, proveHelper, synthesize, type Lemma } from './lemmas.ts'
@@ -87,10 +87,6 @@ const focusedWriter = [
   'The facts array lists the available local lemmas. Refer to each by its exact symbol. The keys in history identify tasks, never Lean names. Prefer diagnostics for the current key and avoid repeating failed proofs.',
   'Use fully qualified names outside the original namespace. Choose tactics independently of the strategy hint when needed. Make a concrete attempt even if unsure.',
 ].join('\n')
-const teamProofSchema = {
-  ...proofSchema,
-  properties: { ...proofSchema.properties, proof: { type: 'string', pattern: '\\S' } },
-}
 export function matchedSteps(graph: Graph | undefined, library: Lemma[]) {
   const checked = new Map<string, Lemma>()
   for (const n of graph?.steps ?? []) {
@@ -283,7 +279,7 @@ export async function teamSearch(run: Run, options: TeamConfig, io: IO) {
       if (proposalTime <= 0) throw Error('No time left for verification')
       const { response, metadata } = await io.propose(
         prompt,
-        maxSteps === undefined ? teamProofSchema : plannerSchema(maxSteps),
+        maxSteps === undefined ? attemptSchema : plannerSchema(maxSteps),
         settings,
         proposalTime,
       )
