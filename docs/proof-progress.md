@@ -1,0 +1,21 @@
+# Phase 11 · Is a failed proof close enough to repair?
+
+Test whether a Lean proof state helps buy more distinct verified theorems than spending every discretionary turn on a new problem. [LeanDojo](https://arxiv.org/abs/2306.15626) provides an example of extracting Lean proof data. [DeepSeek-Prover-V1.5](https://arxiv.org/abs/2408.08152) uses intermediate tactic states to resume search. Here the proposed intervention is selecting a repair across problems. Neither paper establishes that this selection works.
+
+## Freeze before extraction
+
+Reuse the [Phase 9](adaptive-repairs.md) recorded interventions. Audit [Phase 10](diagnostic-choice.md) and match journal hashes, the statement-only projection and the exact initial candidate source before replay. All 27 checked first rejections in the two mandatory batches per portfolio are eligible, irrespective of writer rating. No fitting, held-out validation, new prompts, API fallback or new target exposure. These are previously studied outcomes. Choices receive only the initial state summaries in their own batch, in order, with the balance left by the preceding batch.
+
+Run a separate measurement in the same pinned, isolated Lean worker. Parse top-level tactics with Lean. Stop before the first failing tactic, with error recovery disabled. Count these signals.
+
+- **Local fact** — a successful top-level `have` introduced a proposition with a proof term checked by the kernel in its local context. Exclude unresolved terms, placeholders, True and direct copies of existing hypotheses. A checked fact can still be irrelevant.
+- **Reduced branches** — a successful step lowered the number of open goals from at least two. Splitting a goal, rewriting, introducing binders or simply running many tactics is insufficient.
+- **One missing lemma** — when a named `have h : P := ...` fails on a single open goal, try the untouched suffix in a temporary context extended by `h : P`. Require a kernel-checked proof of the remaining target conditional on P, with an actual reference to h. Reject False, True and restatements of the target. Record P locally. This checks sufficiency only. It does not show P is true.
+
+Count a positive when exactly one goal remains and any of the three signals is present. Prefer a single missing lemma, then reduced branches, then local facts. Break ties by original order. A malformed script or unsupported measurement abstains and stays in the denominator. Never infer success from a probe, even if a prefix closed all goals. Keep probes out of the proof checker acceptance path. Test positive and negative controls before exposure. Stop on integrity or infrastructure faults. Bound each probe to 60 seconds, one isolated worker at a time, and stop at ten minutes of cumulative measurement time. No repeat measurements to improve a result.
+
+## Equal budget comparison
+
+Replay the same four groups of 18 turns each. Buy six probes, selected repairs, six probes, selected repairs, and the original fresh prefix with the unspent balance of six. Compare with all original policies, the previous diagnostic strategy and a control that buys any repair after at least two successful top-level tactics in assigned order. The control isolates simple activity. Charge the entire measured incremental worker time for every inspected rejection in both instrumented arms, including abstentions. Compare at equal calls, then at the minimum total tokens and minimum total active time across arms jointly. Stop chronologically at the first unaffordable action. Report a free-instrumentation sensitivity, and the expected net gain over fresh-only averaged over permutations of each group's six fresh targets. Active time is additive, not wall time.
+
+A live follow-up needs at least 80% measurement coverage, at least four changes from both fresh-only and the prior flexible policy, two more solves than fresh-only at equal calls, wins in at least two groups, a strict lead over the other policies including the activity control, and positive gains over fresh-only at joint limits and averaged fresh order. This is a screening threshold only. A pass requires a separate prospective plan. Otherwise stop, retain the baseline, and do not retune on these data. Preserve all original verification, privacy, spending and deployment gates. No action or probability is enabled by this screen.
