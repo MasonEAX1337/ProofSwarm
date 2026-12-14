@@ -7,6 +7,11 @@ on:
       - 'benchmarks/minif2f/phase3.ts'
       - 'benchmarks/minif2f/phase4.ts'
       - 'benchmarks/minif2f/phase5.ts'
+      - 'benchmarks/minif2f/phase6.ts'
+      - 'benchmarks/minif2f/qualification.ts'
+      - 'benchmarks/minif2f/third*.ts'
+      - 'benchmarks/minif2f/submissions.ts'
+      - 'benchmarks/minif2f/threads.ts'
       - 'benchmarks/minif2f/escalation*.ts'
       - 'benchmarks/minif2f/scaling-panel.ts'
       - 'benchmarks/minif2f/putnam.lock.json'
@@ -34,6 +39,11 @@ on:
       - 'benchmarks/minif2f/phase3.ts'
       - 'benchmarks/minif2f/phase4.ts'
       - 'benchmarks/minif2f/phase5.ts'
+      - 'benchmarks/minif2f/phase6.ts'
+      - 'benchmarks/minif2f/qualification.ts'
+      - 'benchmarks/minif2f/third*.ts'
+      - 'benchmarks/minif2f/submissions.ts'
+      - 'benchmarks/minif2f/threads.ts'
       - 'benchmarks/minif2f/escalation*.ts'
       - 'benchmarks/minif2f/scaling-panel.ts'
       - 'benchmarks/minif2f/putnam.lock.json'
@@ -91,6 +101,8 @@ jobs:
           node benchmarks/minif2f/escalation-panel.ts fetch
           node benchmarks/minif2f/escalation-panel.ts preflight
           node benchmarks/minif2f/phase5.ts rehearse
+          node benchmarks/minif2f/third-panel.ts preflight
+          node benchmarks/minif2f/phase6.ts rehearse
       - name: Verify a reference with two dependent helpers and deletion controls
         run: node verifier/official/helpers.ts
       - name: Check blinded batch replay on the known reference

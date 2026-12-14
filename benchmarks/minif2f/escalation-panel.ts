@@ -47,7 +47,7 @@ export function standalone(id: string, text: string): Task | undefined {
   if (t?.statement === header && t.id === id)
     return { ...t, opens, line: text.split('theorem ' + id)[0].split('\n').length }
 }
-function pool(fetch: boolean) {
+export function putnamPool(fetch = false) {
   if (fetch && !existsSync(archive)) {
     mkdirSync(folder, { recursive: true, mode: 0o700 })
     const url = 'https://codeload.github.com/trishullab/PutnamBench/tar.gz/' + revision
@@ -102,7 +102,7 @@ export function select(pool: Task[], excluded: Task[], n = perBand) {
 }
 export function escalationPanel(fetch = false) {
   const prior = scalingPanel()
-  const candidates = pool(fetch)
+  const candidates = putnamPool(fetch)
   const tasks = select(candidates, [...lockedPanel().chosen, ...contest().tasks, ...prior.tasks])
   const digest = hash({ seed, archiveHash, prior: prior.digest, tasks })
   return { tasks, digest, candidates: candidates.length }
@@ -116,7 +116,9 @@ export async function preflight(panel = escalationPanel()) {
 }
 
 export function checker() {
-  const panel = escalationPanel()
+  return boundChecker(escalationPanel())
+}
+export function boundChecker(panel: { digest: string; tasks: Task[] }) {
   return async (t: Task, proof: string, ms: number) => {
     assert(t.split === 'Valid' && t.opens)
     assert.deepEqual(

@@ -49,6 +49,11 @@ export const attemptSchema = {
 // placeholder and metaprogramming constructs out. Docker is the isolation boundary.
 const prohibited =
   /\b(?:sorry\w*|admit|axioms?|constant|opaque|theorem|lemma|import|prelude|def|example|structure|class|instance|inductive|namespace|section|end|variable|universe|set_option|unsafe|partial|macro\w*|elab\w*|syntax|notation|attribute|initialize|builtin_initialize|native_decide|reduceBool|reduceNat|ofReduceBool|ofReduceNat|trustCompiler|run_\w+|IO|Lean|Meta|System|implemented_by|extern|eval\w*|export|include|omit|local|open|register_\w*|debug|trace\w*|dbg\w*|logInfo|exact\?|apply\?|do)\b/i
+// These fully qualified Mathlib names collide with the eval/trace prefix
+// filter. Ignore only whole, case-sensitive references during that one check.
+// Never rewrite submitted source or allow bare eval, trace or tactic names.
+const mathNames =
+  /(?<![\p{L}\p{N}\p{M}\p{Pc}'.!?])(?:Polynomial\.eval(?:_add|_mul|_pow|_C|_X)?|MvPolynomial\.eval|Matrix\.trace)(?![\p{L}\p{N}\p{M}\p{Pc}'.!?])/gu
 export function proofBody(raw: string) {
   const body = raw.replaceAll('\r\n', '\n').trim()
   const size = 'Return a nonempty tactic body of at most 100 lines and 6000 characters.'
@@ -58,7 +63,7 @@ export function proofBody(raw: string) {
   const plain =
     'Only plain Lean tactics are accepted. Remove commands, placeholders, meta code, comments, strings and tabs.'
   if (/\b(?:sorry\w*|admit)\b/i.test(body)) throw new SubmissionError('placeholder', plain)
-  if (prohibited.test(body) || /\b(?:exact|apply)\?/i.test(body))
+  if (prohibited.test(body.replace(mathNames, 'psMath')) || /\b(?:exact|apply)\?/i.test(body))
     throw new SubmissionError('command', plain)
   if (/--|\/-|-\//.test(body)) throw new SubmissionError('comment', plain)
   if (/[\p{Cf}\p{Zl}\p{Zp}]|[\x00-\x09\x0b-\x1f\x7f-\x9f]/u.test(body))
