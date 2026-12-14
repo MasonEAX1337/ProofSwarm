@@ -6,7 +6,10 @@ import { retainedBlock, three } from '../benchmarks/minif2f/priority-workers.ts'
 import { observations, study, type Environment } from '../benchmarks/minif2f/budget-study.ts'
 import { candidate } from '../benchmarks/minif2f/verify.ts'
 import { standalone } from '../benchmarks/minif2f/escalation-panel.ts'
-import { sha } from '../verifier/official/pins.ts'
+import { priorityStudy } from '../benchmarks/minif2f/priority-study.ts'
+import { priority, comparison, stopping, choices } from '../benchmarks/minif2f/priority-evidence.ts'
+import { contestWorkerHash } from '../server/mathlib.ts'
+import { sha, versions } from '../verifier/official/pins.ts'
 import { schemaHash } from '../benchmarks/minif2f/submissions.ts'
 import { ratedPrompt } from '../benchmarks/minif2f/difficulty-study.ts'
 const tasks = Array.from({ length: 57 }, (_, i) => {
@@ -16,7 +19,7 @@ const tasks = Array.from({ length: 57 }, (_, i) => {
     'import Mathlib\n\n/-- fixture -/\ntheorem ' + id + ' (n : ℕ) : n ≤ n + ' + i + ' :=\nsorry\n',
   )!
 })
-function fixture() {
+function fixture(varied = false, unit = 1) {
   let opened = 0,
     closed = 0,
     busy = 0,
@@ -27,6 +30,7 @@ function fixture() {
     before() {},
     writer: async (effort, format) => {
       assert(format === 'rated' && effort === 'medium')
+      const i = opened
       const thread = sha('id' + ++opened)
       let n = 0
       const meter = (k: number) => ({
@@ -51,12 +55,12 @@ function fixture() {
             turn: sha(thread + n),
             effort,
             schema: schemaHash(format),
-            usage: meter(1),
-            cumulative: meter(n),
+            usage: meter(unit),
+            cumulative: meter(unit * n),
             response: JSON.stringify({
               proof: n === 1 ? 'simp' : 'rfl',
               note: '',
-              route: 'partial',
+              route: varied && i % 6 >= 3 ? 'complete' : 'partial',
             }),
           }
         },
@@ -192,4 +196,108 @@ test('stop pulling work and drain already admitted lanes after a hard failure', 
   )
   assert.deepEqual(started, [1, 2, 3])
   assert.deepEqual(done, [2, 3])
+})
+const sample = tasks.slice(0, 54)
+function successful(unit = 1) {
+  const { io, stats } = fixture(true, unit)
+  const check: Environment['check'] = async (t, p, m) => {
+    const v = await io.check(t, p, m)
+    const i = sample.indexOf(t)
+    if (p !== 'rfl' || i % 6 !== 3 || i >= 48) return v
+    const log = "'candidate' does not depend on any axioms"
+    return {
+      ...v,
+      ok: true,
+      log,
+      receipt: {
+        kind: 'miniF2F',
+        source: v.source,
+        worker: contestWorkerHash,
+        pins: versions,
+        audit: log,
+      },
+    }
+  }
+  return { io: { ...io, check }, stats }
+}
+test('one real charge per shared turn, frozen choices before repairs and equal caps across nine blocks', async (t) => {
+  const db = new BudgetLedger(':memory:')
+  t.after(() => db.close())
+  const { io, stats } = successful()
+  const run = (env?: Environment) => priorityStudy(sample, db, 'study', 'panel', env)
+  const r = await run(io)
+  assert.deepEqual(r, await run())
+  assert.deepEqual(stats(), { opened: 54, closed: 54, peak: 3, maxLean: 1 })
+  const c = r.comparison
+  assert.equal(r.stop, 'complete')
+  assert.equal(r.physical.calls, 108)
+  for (const path of Object.values(c.policies)) assert.equal(path.cost.calls, 81)
+  assert.equal(c.policies.priority.solved, 8)
+  assert.equal(c.policies.fifo.solved, 0)
+  assert.deepEqual(c.policies.fifo, c.policies.cheap)
+  assert.equal(c.uniformAtLeastPriority, 1 / 256)
+  assert.equal(c.uniformExpected, 4)
+  assert.equal(c.paired.gate, 'passed')
+  assert.equal(c.enabled, false)
+  assert.equal(c.changedFIFO, 27)
+  const b = r.blocks[0]
+  assert.deepEqual(b.picks.priority, [3, 4, 5])
+  assert.deepEqual(b.picks.fifo, [0, 1, 2])
+  const offers = structuredClone(b.rows)
+  offers[2].first.cost.tokens = 1
+  offers[0].first.status = 'invalid'
+  offers[3].first.status = 'verified'
+  assert.deepEqual(choices(offers).cheap, [2, 1, 4])
+  assert.deepEqual(choices(offers).priority, [4, 5, 1])
+  // The success rate can disappear once we match realized compute as well.
+  const costly = structuredClone(r.blocks)
+  costly[0].rows[3].second!.cost.tokens = 5000
+  const sensitivity = comparison(costly)
+  assert.equal(sensitivity.common.joint.priority.solved, 0)
+  assert.equal(sensitivity.worthReplicating, false)
+  const reversed = r.blocks.map((b) => ({
+    ...b,
+    picks: { ...b.picks, priority: b.picks.fifo, fifo: b.picks.priority },
+  }))
+  assert.equal(stopping(reversed.slice(0, 8)), 'unreachable')
+  await assert.rejects(run(io), /Already started/)
+  await assert.rejects(priorityStudy(sample, db, 'other', 'panel'))
+  db.record('extra', 'unexpected', {})
+  await assert.rejects(run())
+})
+test('unavailable first checks buy no repair and repeated checker faults stop at a drained boundary', async (t) => {
+  const db = new BudgetLedger(':memory:')
+  t.after(() => db.close())
+  const { io, stats } = fixture()
+  const run = (env?: Environment) => priorityStudy(sample, db, 'study', 'panel', env)
+  const r = await run({
+    ...io,
+    check: async (task, p, m) => {
+      if (sample.indexOf(task) < 2) throw Error('worker unavailable')
+      return io.check(task, p, m)
+    },
+  })
+  assert.deepEqual(await run(), r)
+  assert.equal(r.stop, 'checker_faults')
+  assert.equal(r.physical.calls, 10)
+  assert.equal(r.comparison.unknown, 2)
+  assert.equal(r.comparison.uniformAtLeastPriority, null)
+  assert.equal(r.comparison.worthReplicating, false)
+  assert.equal(r.blocks[0].rows[0].second, null)
+  assert.equal(stats().closed, 6)
+})
+test('charge the common probes and reserve the whole next block or stop before issuing a call', async (t) => {
+  const db = new BudgetLedger(':memory:')
+  t.after(() => db.close())
+  const { io, stats } = successful(3000)
+  const run = (env?: Environment) => priorityStudy(sample, db, 'study', 'panel', env)
+  const r = await run(io)
+  assert.deepEqual(r, await run())
+  assert.equal(r.stop, 'reserve')
+  assert.equal(r.physical.tokens, 1800000)
+  assert.equal(r.comparison.policies.priority.cost.tokens, 1350000)
+  assert.equal(stats().opened, 30)
+  assert.equal(r.comparison.paired.gate, 'inconclusive')
+  assert.equal(r.comparison.uniformAtLeastPriority, null)
+  assert(r.physical.tokens < priority.caps.tokens)
 })
