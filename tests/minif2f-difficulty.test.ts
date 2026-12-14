@@ -9,7 +9,13 @@ import {
 import { difficulty, reviewStops, type Route } from '../server/forecast/difficulty.ts'
 import { BudgetLedger } from '../server/forecast/ledger.ts'
 import { sha } from '../verifier/official/pins.ts'
-import { candidate } from '../benchmarks/minif2f/verify.ts'
+import {
+  candidate,
+  declarationTimeout,
+  boundedInspection,
+  DeclarationLimit,
+} from '../benchmarks/minif2f/verify.ts'
+import { boundary } from '../benchmarks/minif2f/difficulty-recovery.ts'
 import { standalone } from '../benchmarks/minif2f/escalation-panel.ts'
 import { formatSchema, SessionFault } from '../benchmarks/minif2f/threads.ts'
 import { cost, parseRated, type Environment } from '../benchmarks/minif2f/budget-study.ts'
@@ -432,4 +438,88 @@ test('a failed concurrent worker drains outstanding work without replacement or 
     )
   }
   await assert.rejects(auditParallel(tasks, db, plan))
+})
+
+function timeoutOutput(code: string) {
+  const lines = code.trimEnd().split('\n')
+  const line = lines.findIndex((x) => x.startsWith('theorem candidate ')) + 1
+  return [
+    {
+      fileName: 'Helper.lean',
+      severity: 'error',
+      kind: 'runtime.maxHeartbeats',
+      pos: { line, column: 0 },
+      data: '(deterministic) timeout at a step, maximum number of heartbeats (4000000) has been reached',
+    },
+    {
+      fileName: 'Helper.lean',
+      severity: 'error',
+      kind: '[anonymous]',
+      pos: { line: lines.length - 1, column: 0 },
+      data: "(kernel) unknown constant 'candidate'",
+    },
+  ]
+    .map((x) => JSON.stringify(x))
+    .join('\n')
+}
+test('a declaration timeout is an observed resource limit, never a proof or a normal rejection', () => {
+  const code = candidate(tasks[0], { kind: 'direct', proof: 'simp' })
+  const out = timeoutOutput(code)
+  assert.throws(() => boundedInspection(code, { code: 1, out }), DeclarationLimit)
+  for (const bad of [
+    out.replace('Helper.lean', 'Elsewhere.lean'),
+    out.replace('runtime.maxHeartbeats', 'other'),
+    out.replace('unknown constant', 'missing'),
+    out.slice(2),
+    out.split('\n')[0],
+  ]) {
+    assert.equal(declarationTimeout(code, { code: 1, out: bad }), undefined)
+  }
+  assert.equal(declarationTimeout(code, { code: 0, out }), undefined)
+})
+test('resume only a bound, twice reproduced checker interruption and never regenerate exposed work', async (t) => {
+  const fake = synthetic()
+  const plan = await pause(fake.io)
+  const db = new BudgetLedger(':memory:')
+  t.after(() => db.close())
+  const fail: Environment = {
+    ...fake.io,
+    check: async (t, proof, ms) => {
+      if (t === tasks[16] && proof === 'rfl') throw Error('checker')
+      return fake.io.check(t, proof, ms)
+    },
+  }
+  await assert.rejects(runParallel(tasks, db, plan, fail))
+  const log = db.events(protocol.campaign + '-coordinator-16')
+  const code = candidate(tasks[16], { kind: 'direct', proof: 'rfl' })
+  const out = timeoutOutput(code)
+  const point = {
+    tip: log.at(-1)!.digest,
+    source: sha(code),
+    target: tasks[16].statementHash,
+    code: 1,
+    error: 'Checker resource fault',
+    bytes: Buffer.byteLength(out),
+    outputHash: sha(out),
+  }
+  const a = Date.now()
+  const x = { ...point, start: a, end: a + 1 }
+  const y = { ...point, start: a + 1, end: a + 2, raw: out }
+  assert.throws(() => boundary(db, tasks, [x, { ...y, tip: sha('other') }]))
+  assert.throws(() => boundary(db, tasks, [x, { ...y, raw: out + 'extraneous' }]))
+  const anchor = boundary(db, tasks, [x, y])
+  db.now = () => Date.now() + 10
+  const change = { ...plan, recovery: { anchor, seal: sha('continuation') } }
+  const tip = await runParallel(tasks, db, change, fake.io)
+  const r = await auditParallel(tasks, db, change)
+  assert.equal(r.tip, tip)
+  assert.equal(r.rows[16].second?.status, 'declaration_limit')
+  assert.equal(r.rows[16].pair, null)
+  assert.equal(r.physical.calls, 197)
+  assert.equal(fake.sent.length, 197)
+  assert.equal(r.paired, 39)
+  assert.deepEqual(boundary(db, tasks, [x, y], anchor.count), anchor)
+  await assert.rejects(runParallel(tasks, db, change, fake.io), /Single use/)
+  await assert.rejects(auditParallel(tasks, db, plan))
+  fake.check()
 })

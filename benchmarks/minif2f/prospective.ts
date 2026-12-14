@@ -7,7 +7,7 @@ import { decodeProof } from '../../server/proofs.ts'
 import { contestWorkerHash, memoryReceipt, WorkerMemoryLimit } from '../../server/mathlib.ts'
 import { prompt, type Job } from './comparison.ts'
 import { type Task } from './panel.ts'
-import { candidate } from './verify.ts'
+import { candidate, declarationTimeout, type LimitRecord } from './verify.ts'
 import { boundary, decide, results, pathProbability, type Outcome, type Row } from './evidence.ts'
 
 export const settings = {
@@ -50,6 +50,7 @@ type Evidence = {
   checkMs: number
   checks: Verdict[]
   expired?: boolean
+  declarationLimit?: LimitRecord
   outputLimit?: { stream: 'stdout'; bytes: number; source: string }
   memory?: WorkerMemoryLimit['receipt']
   fault?: string
@@ -107,6 +108,16 @@ export function evaluate(
   assert.equal(tokens, e.usage?.tokens)
   assert(tokens <= limit && e.generationMs >= 0 && e.checkMs >= 0)
   const item = { proof: e.proof, tokens, ms: e.generationMs + e.checkMs, log: '' }
+  if (e.declarationLimit) {
+    assert(
+      allowOutputLimit && e.proof && !e.expired && !e.memory && !e.outputLimit && !e.checks.length,
+    )
+    const code = candidate(t, { kind: 'direct', proof: e.proof })
+    const record = declarationTimeout(code, e.declarationLimit)
+    assert(record)
+    assert.deepEqual(e.declarationLimit, record)
+    return { ...item, status: 'declaration_limit' }
+  }
   if (e.outputLimit) {
     assert(allowOutputLimit && e.proof && !e.expired && !e.memory && !e.checks.length)
     assert.deepEqual(e.outputLimit, {

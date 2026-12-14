@@ -17,6 +17,7 @@ import { prompt } from './comparison.ts'
 import { candidate } from './verify.ts'
 import { hash } from './panel.ts'
 import type { Environment } from './budget-study.ts'
+import { boundary, type Recovery } from './difficulty-recovery.ts'
 import { auditParallel, runParallel, schedule, checkpoint } from './difficulty-parallel.ts'
 
 const dir = resolve('.data/phase7/comparison')
@@ -187,9 +188,9 @@ async function main() {
     return { digest: hash(plan), assignment, checked: checked.checked, tested, algebra, protocol }
   }
   assert(
-    (['inspect', 'audit', 'seal-parallel'].includes(cmd) && !arg) ||
-      (['--live', '--parallel'].includes(cmd) && arg),
-    'Use rehearse, seal, --live <digest>, rehearse-parallel, seal-parallel, --parallel <digest>, audit or inspect',
+    (['inspect', 'audit', 'seal-parallel', 'seal-recovery'].includes(cmd) && !arg) ||
+      (['--live', '--parallel', '--continue'].includes(cmd) && arg),
+    'Use rehearse, seal, --live <digest>, rehearse-parallel, seal-parallel, --parallel <digest>, seal-recovery, --continue <digest>, audit or inspect',
   )
   const plan = read('plan'),
     scope = hash(plan)
@@ -202,6 +203,8 @@ async function main() {
   const file = resolve(dir, 'ledger.sqlite')
   if (
     cmd === 'seal-parallel' ||
+    cmd === 'seal-recovery' ||
+    cmd === '--continue' ||
     cmd === '--parallel' ||
     (cmd === 'audit' && existsSync(resolve(dir, 'parallel.json')))
   ) {
@@ -230,8 +233,50 @@ async function main() {
       seal = hash(amendment)
     assert.deepEqual(freeze, amendment.freeze)
     assert.deepEqual({ ...amendment.environment, git: plan.environment.git }, plan.environment)
-    const transition = { prefix, scope, panel: digest, seal }
     const path = resolve(dir, 'parallel.sqlite')
+    let recovery: Recovery | undefined
+    let environment = amendment.environment
+    if (
+      cmd === 'seal-recovery' ||
+      cmd === '--continue' ||
+      (cmd === 'audit' && existsSync(resolve(dir, 'recovery.json')))
+    ) {
+      assert.equal(read('parallel-started').seal, seal)
+      const db = new BudgetLedger(path)
+      try {
+        const frozen = cmd === 'seal-recovery' ? undefined : read('recovery')
+        const anchor = boundary(db, tasks, [read('../check-1'), read('../check-2')], frozen?.count)
+        const binding = {
+          seal,
+          count: anchor.count,
+          archive: hash(anchor),
+          registration: sha(readFileSync(resolve(dir, '../recovery.md'))),
+        }
+        if (!frozen) {
+          const current = machine()
+          assert.deepEqual({ ...current, git: environment.git }, environment)
+          assert(await signedIn())
+          const item = { ...binding, environment: current, at: Date.now() }
+          assert(item.at >= anchor.earliest)
+          save('recovery', item)
+          return {
+            seal: hash(item),
+            matched: anchor.matched,
+            diagnosticMs: anchor.diagnosticMs,
+            entries: anchor.count,
+          }
+        }
+        assert.deepEqual(frozen, { ...binding, environment: frozen.environment, at: frozen.at })
+        assert(frozen.at >= anchor.earliest)
+        assert.deepEqual({ ...frozen.environment, git: environment.git }, environment)
+        recovery = { anchor, seal: hash(frozen) }
+        environment = frozen.environment
+        if (cmd === 'audit') assert.equal(read('continued').seal, recovery.seal)
+      } finally {
+        db.close()
+      }
+    }
+    const transition = { prefix, scope, panel: digest, seal, recovery }
     if (cmd === 'audit') {
       assert.equal(read('parallel-started').seal, seal)
       const db = new BudgetLedger(path)
@@ -243,16 +288,17 @@ async function main() {
         db.close()
       }
     }
-    assert.equal(arg, seal)
+    assert.equal(arg, recovery?.seal ?? seal)
     const before = () => {
       assert.equal(hash(read('plan')), scope)
       assert.equal(hash(read('parallel')), seal)
-      assert.deepEqual(machine(), amendment.environment)
+      if (recovery) assert.equal(hash(read('recovery')), recovery.seal)
+      assert.deepEqual(machine(), environment)
     }
     before()
     assert(await signedIn())
     const check = difficultyChecker()
-    save('parallel-started', { seal, at: Date.now() })
+    save(recovery ? 'continued' : 'parallel-started', { seal: arg, at: Date.now() })
     const db = new BudgetLedger(path)
     try {
       const tip = await runParallel(tasks, db, transition, {

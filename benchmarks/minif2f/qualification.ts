@@ -66,7 +66,13 @@ function design() {
   }
   for (const [i, t] of tasks.entries()) {
     const first = prior.rows[i].probe
-    if (first === 'expired' || first === 'memory' || first === 'output_limit') continue
+    if (
+      first === 'expired' ||
+      first === 'memory' ||
+      first === 'output_limit' ||
+      first === 'declaration_limit'
+    )
+      continue
     const j = events.findIndex(
       (x) => x.kind === 'reserve' && x.request.run === t.statementHash && x.request.at === 0,
     )

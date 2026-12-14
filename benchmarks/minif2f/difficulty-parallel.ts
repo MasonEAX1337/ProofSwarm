@@ -15,6 +15,7 @@ import {
 } from './budget-study.ts'
 import type { Effort } from './threads.ts'
 import { verdict } from './third-evidence.ts'
+import { readCharges, type Recovery } from './difficulty-recovery.ts'
 import { budget, canStart, protocol, screenFamily, auditScreen } from './difficulty-study.ts'
 import { design, decide, report, sumCost, type Family, type Stop } from './difficulty-evidence.ts'
 
@@ -30,7 +31,13 @@ const journal = (index: number) => controller + '-' + index
 type Events = ReturnType<BudgetLedger['events']>
 type Clock = ReturnType<typeof cost>
 type Finished = { index: number; row: Family; charge: Clock; tip: string }
-export type Continuation = { prefix: Events; scope: string; panel: string; seal: string }
+export type Continuation = {
+  prefix: Events
+  scope: string
+  panel: string
+  seal: string
+  recovery?: Recovery
+}
 export function serialVerifier() {
   let queue = Promise.resolve()
   return async () => {
@@ -66,6 +73,9 @@ async function replayOne(
   closed: number,
   windows: Window[],
   memory: Set<string>,
+  recovery?: Recovery,
+  extend?: Parameters<typeof screenFamily>[3],
+  getTip?: () => string,
 ): Promise<Finished> {
   const charge = cost()
   const id = journal(index)
@@ -82,11 +92,19 @@ async function replayOne(
     seal,
     {
       mark(detail) {
+        if (extend && i === events.length) return extend.mark(detail)
         const e = events[i++]
         assert(e?.kind === 'decision' && e.run === 'screen')
         assert.deepEqual(e.detail, detail)
       },
       async execute(_t, slots, r) {
+        if (extend && i === events.length) {
+          assert(
+            ['control', 'review'].includes(String(r.context.step)) &&
+              slots.every((s) => s.role === 'relay'),
+          )
+          return extend.execute(_t, slots, r)
+        }
         const a = events[i++],
           b = events[i++]
         assert(
@@ -122,7 +140,7 @@ async function replayOne(
             )
           }
         }
-        return b.charges as Charge[]
+        return readCharges(b, recovery)
       },
     },
     observe,
@@ -130,19 +148,27 @@ async function replayOne(
     id,
   )
   assert.equal(i, events.length)
-  return { index, row, charge, tip: events.at(-1)!.digest }
+  return { index, row, charge, tip: getTip?.() ?? events.at(-1)!.digest }
 }
 
 async function coordinate(tasks: Task[], db: BudgetLedger, plan: Continuation, io?: Environment) {
-  const { scope, panel, prefix, seal } = plan
+  const { scope, panel, prefix, seal, recovery } = plan
   const observe = observations(panel)
   const before = await checkpoint(tasks, prefix, scope, panel, observe)
   const origin = prefix[0].time
   const records = db.events(controller)
+  const count = recovery?.anchor.counts[controller] ?? 0
   if (io) {
-    assert.equal(db.db.prepare('SELECT COUNT(*) as n FROM events').get()!.n, 0, 'Single use')
+    assert.equal(
+      db.db.prepare('SELECT COUNT(*) as n FROM events').get()!.n,
+      recovery?.anchor.count ?? 0,
+      'Single use',
+    )
+    assert.equal(records.length, count)
     io.before()
   }
+  let restored = false
+  const reading = () => !io || cursor < count
   const windows: Window[] = []
   const memory = new Set<string>()
   for (const e of prefix)
@@ -154,9 +180,9 @@ async function coordinate(tasks: Task[], db: BudgetLedger, plan: Continuation, i
   let cursor = 0,
     last = prefix.at(-1)!.time,
     tip = ''
-  const now = () => (io ? db.now() : records[cursor].time)
+  const now = () => (reading() ? records[cursor].time : db.now())
   function emit(run: string, detail: Record<string, unknown>) {
-    if (io) {
+    if (!reading()) {
       tip = db.record(controller, run, detail)
       last = db.events(controller).at(-1)!.time
     } else {
@@ -178,6 +204,7 @@ async function coordinate(tasks: Task[], db: BudgetLedger, plan: Continuation, i
     physical: before.physical,
   })
   const began = last
+  let holdMs = 0
   const active = new Map<number, number>()
   const running = new Map<number, Promise<Finished | { error: unknown }>>()
   const rows = before.rows.slice()
@@ -202,6 +229,27 @@ async function coordinate(tasks: Task[], db: BudgetLedger, plan: Continuation, i
       },
     }
     try {
+      if (recovery?.anchor.counts[id]) {
+        const prior = db.events(id)
+        assert.equal(prior.length, recovery.anchor.counts[id])
+        return await replayOne(
+          tasks,
+          index,
+          prior,
+          seal,
+          observe,
+          active.get(index)!,
+          recovery.anchor.last,
+          windows,
+          memory,
+          recovery,
+          {
+            mark: (detail) => db.record(id, 'screen', detail),
+            execute: (t, slots, r) => dispatch(db, local, writers, t, slots, r, panel),
+          },
+          () => db.events(id).at(-1)!.digest,
+        )
+      }
       const row = await screenFamily(
         tasks[index],
         index,
@@ -231,31 +279,49 @@ async function coordinate(tasks: Task[], db: BudgetLedger, plan: Continuation, i
     }
     return canStart(next, left)
   }
+  function launch(index: number) {
+    running.set(
+      index,
+      execute(index).catch((error) => {
+        failed = true
+        return { error }
+      }),
+    )
+  }
   try {
     while (!stop) {
       const parallel = complete < schedule.through
       const width = parallel ? schedule.lanes : schedule.extensionLanes
       const boundary = parallel ? schedule.through : tasks.length
       while (!failed && active.size < width && next < boundary && fits()) {
+        const historical = reading()
         const index = next++
         emit('admit', { index, target: tasks[index].statementHash, hold: budget(index) })
         active.set(index, last)
         peak = Math.max(peak, active.size)
-        if (io)
-          running.set(
-            index,
-            execute(index).catch((error) => {
-              failed = true
-              return { error }
-            }),
-          )
+        if (!historical) launch(index)
+        if (recovery && cursor === count && !restored) break
+      }
+      if (recovery && cursor === count && !restored) {
+        assert(active.size === schedule.lanes)
+        assert([...active.keys()].every((i) => recovery.anchor.counts[journal(i)]))
+        emit('resume', {
+          seal: recovery.seal,
+          archive: recovery.anchor.order,
+          matched: recovery.anchor.matched,
+          diagnosticMs: recovery.anchor.diagnosticMs,
+        })
+        assert(last >= recovery.anchor.earliest)
+        holdMs = last - recovery.anchor.last
+        restored = true
+        if (io) for (const index of active.keys()) launch(index)
       }
       if (!active.size) {
         stop = 'reserve'
         break
       }
       let done: Finished
-      if (io) {
+      if (!reading()) {
         const value = await Promise.race(running.values())
         if ('error' in value) throw value.error
         done = value
@@ -274,6 +340,7 @@ async function coordinate(tasks: Task[], db: BudgetLedger, plan: Continuation, i
           e.time,
           windows,
           memory,
+          recovery,
         )
       }
       const { index, row, charge } = done
@@ -289,21 +356,22 @@ async function coordinate(tasks: Task[], db: BudgetLedger, plan: Continuation, i
         assert(!active.size && rows.length === complete)
         stop = decide(rows)
       }
-      io?.progress?.({
-        n: complete,
-        finished: index + 1,
-        inFlight: active.size,
-        firstVerdicts: rows.filter((r) => verdict(r.first)).length,
-        pairs: rows.filter((r) => r.pair).length,
-        physical: spent,
-        stop,
-      })
+      if (!recovery || restored)
+        io?.progress?.({
+          n: complete,
+          finished: index + 1,
+          inFlight: active.size,
+          firstVerdicts: rows.filter((r) => verdict(r.first)).length,
+          pairs: rows.filter((r) => r.pair).length,
+          physical: spent,
+          stop,
+        })
     }
   } finally {
     failed = true
     await Promise.allSettled(running.values())
   }
-  assert(!active.size && complete === rows.length)
+  assert(!active.size && complete === rows.length && (!recovery || restored))
   const answer = report(rows, stop)
   assert.deepEqual(answer.physical, spent)
   emit('end', answer)
@@ -332,7 +400,10 @@ async function coordinate(tasks: Task[], db: BudgetLedger, plan: Continuation, i
     schedule,
     seal,
     peak,
-    liveParallelMs: last - began,
+    liveParallelMs: last - began - holdMs,
+    ...(recovery
+      ? { recovery: { seal: recovery.seal, holdMs, diagnosticMs: recovery.anchor.diagnosticMs } }
+      : {}),
     pauseMs: began - prefix.at(-1)!.time,
     queueMs: windows.reduce((n, x) => n + x.start - x.queued, 0),
   }

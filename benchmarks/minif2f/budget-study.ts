@@ -7,7 +7,7 @@ import { memoryReceipt, WorkerMemoryLimit } from '../../server/mathlib.ts'
 import { classifySubmission, type SubmissionIssue } from '../../server/proofs.ts'
 import { sha } from '../../verifier/official/pins.ts'
 import { prompt } from './comparison.ts'
-import { boundedInspection, candidate } from './verify.ts'
+import { boundedInspection, candidate, DeclarationLimit } from './verify.ts'
 import { type Task } from './panel.ts'
 import { type Bill, type Verdict, evaluate } from './prospective.ts'
 import {
@@ -237,6 +237,8 @@ export async function dispatch(
           bytes: err.bytes,
           source: sha(candidate(t, { kind: 'direct', proof })),
         }
+      else if (io.acquireVerifier && slots[k].format && err instanceof DeclarationLimit)
+        e.declarationLimit = err.record
       else if (err instanceof WorkerMemoryLimit) e.memory = err.receipt
       else if (
         err instanceof Error &&

@@ -98,6 +98,64 @@ export function inspect(code: string, name: string, result: { code: number; out:
     },
   }
 }
+export type LimitRecord = { code: 1; out: string; source: string }
+export class DeclarationLimit extends Error {
+  record: LimitRecord
+  constructor(record: LimitRecord) {
+    super('Checker resource fault')
+    this.record = record
+  }
+}
+// A declaration-level deterministic timeout can leave no kernel constant.
+// Never treat the trailing audit message as a proof or a tactic rejection.
+export function declarationTimeout(
+  code: string,
+  result: { code: number; out: string },
+): LimitRecord | undefined {
+  if (result.code !== 1 || Buffer.byteLength(result.out) > 2 ** 20) return
+  const lines = code.trimEnd().split('\n')
+  const header = lines.findIndex((l) => l.startsWith('theorem candidate ')) + 1
+  if (
+    !header ||
+    lines.at(-2) !== 'example : PSGoal := @candidate' ||
+    lines.at(-1) !== '#print axioms candidate'
+  )
+    return
+  try {
+    const ms = result.out
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l))
+    if (
+      !ms.every(
+        (m) =>
+          m.fileName === 'Helper.lean' &&
+          typeof m.data === 'string' &&
+          Number.isInteger(m.pos.line),
+      )
+    )
+      return
+    const at = ms.findIndex(
+      (m) =>
+        m.severity === 'error' &&
+        m.pos.line === header &&
+        m.kind === 'runtime.maxHeartbeats' &&
+        m.data.startsWith('(deterministic) timeout at ') &&
+        m.data.includes('maximum number of heartbeats (4000000) has been reached'),
+    )
+    const missing = ms.findIndex(
+      (m) =>
+        m.severity === 'error' &&
+        m.pos.line === lines.length - 1 &&
+        m.data === "(kernel) unknown constant 'candidate'",
+    )
+    if (at < 0 || missing <= at) return
+    return { code: 1, out: result.out, source: sha(code) }
+  } catch {
+    return
+  }
+}
+
 // A bounded tactic can exhaust Lean's deterministic limits while the worker
 // continues normally. Only classify a structured rejection inside the tactic
 // with a subsequent audit. This branch can never accept a proof.
@@ -110,6 +168,8 @@ export function boundedInspection(code: string, result: { code: number; out: str
       /(out of memory|timed out|stack overflow|killed process|interrupted)/i.test(result.out)
     )
       throw error
+    const timeout = declarationTimeout(code, result)
+    if (timeout) throw new DeclarationLimit(timeout)
     const messages = result.out
       .trim()
       .split('\n')
