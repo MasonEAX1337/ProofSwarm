@@ -123,6 +123,7 @@ export async function screenFamily(
   observe: ReturnType<typeof observations>,
   physical: ReturnType<typeof cost>,
   journal: string = campaign,
+  lostConversation = false,
 ) {
   const target = t.statementHash
   let at = 0
@@ -173,6 +174,11 @@ export async function screenFamily(
     first: first.result,
     second: null,
     pair: null,
+  }
+  if (lostConversation) {
+    assert(row.first.status === 'rejected')
+    row.interruption = 'repair_unavailable'
+    return row
   }
   if (row.first.status === 'rejected') {
     const [second] = await wave('repair', first.e)

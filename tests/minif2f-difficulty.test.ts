@@ -523,3 +523,50 @@ test('resume only a bound, twice reproduced checker interruption and never regen
   await assert.rejects(auditParallel(tasks, db, plan))
   fake.check()
 })
+
+test('linter exhaustion cannot earn a proof or trigger a new review from its trailing axiom report', () => {
+  const code = candidate(tasks[4], { kind: 'direct', proof: 'simp' })
+  const lines = code.trimEnd().split('\n')
+  const header = lines.findIndex((x) => x.startsWith('theorem candidate ')) + 1
+  const out = [
+    {
+      fileName: 'Helper.lean',
+      severity: 'error',
+      kind: '[anonymous]',
+      pos: { line: header, column: 0 },
+      data: 'linter Lean.Linter.constructorNameAsVariable failed: maximum recursion depth has been reached',
+    },
+    {
+      fileName: 'Helper.lean',
+      severity: 'information',
+      pos: { line: lines.length, column: 0 },
+      data: "'candidate' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    },
+  ]
+    .map((m) => JSON.stringify(m))
+    .join('\n')
+  assert.throws(() => boundedInspection(code, { code: 1, out }), DeclarationLimit)
+  assert.equal(
+    declarationTimeout(code, { code: 1, out: out.replace('linter Lean.Linter.', 'other ') }),
+    undefined,
+  )
+  assert.equal(declarationTimeout(code, { code: 1, out: out.split('\n')[0] }), undefined)
+})
+test('a lost retained conversation disables the fixed test and the extension, without making up a repair', () => {
+  const rows = sample(40, 25)
+  for (const r of rows.slice(25)) r.pair!.xhigh = make(null, 'verified')
+  assert(ranking(rows).signal)
+  for (const r of rows.slice(0, 2)) {
+    r.interruption = 'repair_unavailable'
+    r.second = null
+    r.pair = null
+  }
+  assert.equal(decide(rows), 'incomplete')
+  const result = report(rows, 'incomplete')
+  assert.equal(result.ranking.p, null)
+  assert.equal(result.ranking.signal, false)
+  assert.equal(result.interruptions, 2)
+  assert.equal(result.physical.calls, 192)
+  assert.equal(result.paired, 38)
+  assert.equal(result.enabled, false)
+})

@@ -28,6 +28,7 @@ export const design = {
 type Cost = ReturnType<typeof cost>
 export type Attempt = Result & { route: Route | null; lines: number | null; cost: Cost }
 export type Family = {
+  interruption?: 'repair_unavailable'
   target: string
   family: string
   band: 'early' | 'late'
@@ -105,7 +106,10 @@ export function ranking(rows: Family[]) {
     lower && all.complete
       ? all.completeRecovered / all.complete - (all.recovered - all.completeRecovered) / lower
       : null
-  const p = base.length === design.initial ? stratifiedTail([early, late]) : null
+  const p =
+    base.length === design.initial && !base.some((r) => r.interruption)
+      ? stratifiedTail([early, late])
+      : null
   const supported =
     all.complete >= design.minGroup &&
     lower >= design.minGroup &&
@@ -229,7 +233,8 @@ export function decide(rows: Family[]): Stop | null {
   const n = rows.length
   assert(n > 0 && n <= design.offers)
   const last = rows[n - 1]
-  assert.equal(last.first.status === 'rejected', !!last.second)
+  assert.equal(last.first.status === 'rejected', !!last.second || !!last.interruption)
+  if (last.interruption) assert(!last.second && !last.pair)
   assert.equal(last.second?.status === 'rejected', !!last.pair)
   if (last.pair) {
     assert.equal(!!last.pair.control, n <= design.initial)
@@ -245,7 +250,7 @@ export function decide(rows: Family[]): Stop | null {
   if (n < design.initial) return null
   const s = safety(rows, 'rated')
   if (s.missed || s.mediumOnlyRisk) return 'lost_proof'
-  if (s.incomplete || s.mediumUnknown) return 'incomplete'
+  if (rows.some((r) => r.interruption) || s.incomplete || s.mediumUnknown) return 'incomplete'
   if (!s.keptWins) return 'no_retained_win'
   if (n === design.initial && planningChance(n, s.changed) < design.minChance)
     return 'insufficient_support'
@@ -267,8 +272,10 @@ export function report(rows: Family[], stop: Stop) {
     ),
   )
   const safetySample = safety(rows, 'rated')
+  const interruptions = rows.filter((r) => r.interruption).length
   return {
     stop,
+    ...(interruptions ? { interruptions } : {}),
     physical,
     offers: rows.length,
     paired: pairs.length,

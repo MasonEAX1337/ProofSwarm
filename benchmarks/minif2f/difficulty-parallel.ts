@@ -37,6 +37,7 @@ export type Continuation = {
   panel: string
   seal: string
   recovery?: Recovery
+  quarantine?: Recovery
 }
 export function serialVerifier() {
   let queue = Promise.resolve()
@@ -146,29 +147,35 @@ async function replayOne(
     observe,
     charge,
     id,
+    recovery?.anchor.unavailable?.includes(index),
   )
   assert.equal(i, events.length)
   return { index, row, charge, tip: getTip?.() ?? events.at(-1)!.digest }
 }
 
 async function coordinate(tasks: Task[], db: BudgetLedger, plan: Continuation, io?: Environment) {
-  const { scope, panel, prefix, seal, recovery } = plan
+  const { scope, panel, prefix, seal, recovery, quarantine } = plan
   const observe = observations(panel)
   const before = await checkpoint(tasks, prefix, scope, panel, observe)
   const origin = prefix[0].time
   const records = db.events(controller)
   const count = recovery?.anchor.counts[controller] ?? 0
+  const archived = quarantine?.anchor.counts[controller] ?? count
+  let isolated = false,
+    secondPause = 0
+  if (quarantine)
+    assert(recovery && archived > count && quarantine.anchor.unavailable?.length === 2)
   if (io) {
     assert.equal(
       db.db.prepare('SELECT COUNT(*) as n FROM events').get()!.n,
-      recovery?.anchor.count ?? 0,
+      quarantine?.anchor.count ?? recovery?.anchor.count ?? 0,
       'Single use',
     )
-    assert.equal(records.length, count)
+    assert.equal(records.length, archived)
     io.before()
   }
   let restored = false
-  const reading = () => !io || cursor < count
+  const reading = () => !io || cursor < archived
   const windows: Window[] = []
   const memory = new Set<string>()
   for (const e of prefix)
@@ -314,7 +321,44 @@ async function coordinate(tasks: Task[], db: BudgetLedger, plan: Continuation, i
         assert(last >= recovery.anchor.earliest)
         holdMs = last - recovery.anchor.last
         restored = true
-        if (io) for (const index of active.keys()) launch(index)
+        if (!reading()) for (const index of active.keys()) launch(index)
+      }
+      if (quarantine && cursor === archived && !isolated) {
+        assert(restored && active.size === schedule.lanes && running.size === 0)
+        emit('quarantine', {
+          seal: quarantine.seal,
+          archive: quarantine.anchor.order,
+          matched: quarantine.anchor.matched,
+          unavailable: quarantine.anchor.unavailable,
+          diagnosticMs: quarantine.anchor.diagnosticMs,
+        })
+        assert(last >= quarantine.anchor.earliest)
+        secondPause = last - quarantine.anchor.last
+        for (const [index, opened] of active) {
+          const entries = db.events(journal(index))
+          assert.equal(entries.length, quarantine.anchor.counts[journal(index)])
+          const done = await replayOne(
+            tasks,
+            index,
+            entries,
+            seal,
+            observe,
+            opened,
+            quarantine.anchor.last,
+            windows,
+            memory,
+            quarantine,
+          )
+          assert(done.row.interruption || done.row.second?.status === 'declaration_limit')
+          rows[index] = done.row
+          complete++
+          spent = sumCost([spent, done.charge])
+          emit('settled', { index, charge: done.charge, tip: done.tip })
+        }
+        active.clear()
+        isolated = true
+        assert(complete < schedule.through && rows.length === complete)
+        continue
       }
       if (!active.size) {
         stop = 'reserve'
@@ -356,7 +400,7 @@ async function coordinate(tasks: Task[], db: BudgetLedger, plan: Continuation, i
         assert(!active.size && rows.length === complete)
         stop = decide(rows)
       }
-      if (!recovery || restored)
+      if ((!recovery || restored) && (!quarantine || isolated))
         io?.progress?.({
           n: complete,
           finished: index + 1,
@@ -371,7 +415,12 @@ async function coordinate(tasks: Task[], db: BudgetLedger, plan: Continuation, i
     failed = true
     await Promise.allSettled(running.values())
   }
-  assert(!active.size && complete === rows.length && (!recovery || restored))
+  assert(
+    !active.size &&
+      complete === rows.length &&
+      (!recovery || restored) &&
+      (!quarantine || isolated),
+  )
   const answer = report(rows, stop)
   assert.deepEqual(answer.physical, spent)
   emit('end', answer)
@@ -400,7 +449,16 @@ async function coordinate(tasks: Task[], db: BudgetLedger, plan: Continuation, i
     schedule,
     seal,
     peak,
-    liveParallelMs: last - began - holdMs,
+    liveParallelMs: last - began - holdMs - secondPause,
+    ...(quarantine
+      ? {
+          quarantine: {
+            seal: quarantine.seal,
+            holdMs: secondPause,
+            diagnosticMs: quarantine.anchor.diagnosticMs,
+          },
+        }
+      : {}),
     ...(recovery
       ? { recovery: { seal: recovery.seal, holdMs, diagnosticMs: recovery.anchor.diagnosticMs } }
       : {}),

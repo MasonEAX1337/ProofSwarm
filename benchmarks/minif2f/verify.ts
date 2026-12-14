@@ -149,7 +149,25 @@ export function declarationTimeout(
         m.pos.line === lines.length - 1 &&
         m.data === "(kernel) unknown constant 'candidate'",
     )
-    if (at < 0 || missing <= at) return
+    // A recursion failure raised by a declaration linter is also
+    // inconclusive even when Lean printed an ordinary axiom list.
+    const linter = ms.findIndex(
+      (m) =>
+        m.severity === 'error' &&
+        m.pos.line === header &&
+        m.pos.column === 0 &&
+        /^linter Lean\.Linter\.[A-Za-z0-9_]+ failed: maximum recursion depth has been reached/.test(
+          m.data,
+        ),
+    )
+    const audit = ms.findIndex(
+      (m) =>
+        m.severity === 'information' &&
+        m.pos.line === lines.length &&
+        m.pos.column === 0 &&
+        m.data.startsWith("'candidate' depends on axioms: ["),
+    )
+    if ((at < 0 || missing <= at) && (linter < 0 || audit <= linter)) return
     return { code: 1, out: result.out, source: sha(code) }
   } catch {
     return

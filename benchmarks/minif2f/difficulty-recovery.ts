@@ -29,6 +29,7 @@ export function boundary(
   tasks: Task[],
   checks: [Evidence, Evidence],
   n?: number,
+  quarantine = false,
 ) {
   const rows = db.db.prepare('SELECT campaign,hash FROM events ORDER BY seq LIMIT ?').all(n ?? -1)
   assert(rows.length && (!n || rows.length === n))
@@ -42,7 +43,10 @@ export function boundary(
   const timeline = db.events(root).slice(0, counts[root])
   assert(timeline.length === counts[root])
   for (const e of timeline) {
-    assert(e.kind === 'decision' && ['start', 'admit', 'settled'].includes(e.run))
+    assert(
+      e.kind === 'decision' &&
+        (['start', 'admit', 'settled'].includes(e.run) || (quarantine && e.run === 'resume')),
+    )
     if (e.run === 'admit') pending.add(Number(e.detail.index))
     if (e.run === 'settled') assert(pending.delete(Number(e.detail.index)))
   }
@@ -50,11 +54,32 @@ export function boundary(
   let matched: string | undefined,
     record: LimitRecord | undefined,
     last = timeline.at(-1)!.time
+  const unavailable: number[] = []
   for (const index of pending) {
     const key = root + '-' + index
     const history = db.events(key).slice(0, counts[key])
-    assert(history.length === counts[key] && history.length >= 4)
+    assert(history.length === counts[key] && history.length >= 2)
     last = Math.max(last, history.at(-1)!.time)
+    if (quarantine && history.length === 2) {
+      const [a, b] = history
+      assert(
+        a.kind === 'reserve' &&
+          a.request.context.step === 'probe' &&
+          a.request.context.index === index,
+      )
+      assert(
+        b.kind === 'settle' &&
+          b.ticket === a.digest &&
+          !b.halt &&
+          b.run === tasks[index].statementHash &&
+          b.charges.length === 1,
+      )
+      const e = (b.charges[0] as Charge).evidence
+      assert(!e.fault && e.checks.length === 1 && !e.checks[0].ok)
+      unavailable.push(index)
+      continue
+    }
+    assert(history.length >= 4)
     const a = history[2],
       b = history[3]
     assert(
@@ -107,7 +132,7 @@ export function boundary(
     } else {
       // Only a fresh control or paired review may remain. Retaining a
       // conversation across a process boundary would be a different policy.
-      assert(history.length === 5 || history.length === 8)
+      assert(!quarantine && (history.length === 5 || history.length === 8))
       const mark = history.at(-1)!
       assert(mark.kind === 'decision' && mark.run === 'screen')
       for (const event of history)
@@ -116,7 +141,9 @@ export function boundary(
     }
   }
   assert(matched && record && checks[0].start >= last)
+  if (quarantine) assert(unavailable.length === 2)
   return {
+    ...(quarantine ? { unavailable } : {}),
     count: rows.length,
     order: hash(rows),
     counts,

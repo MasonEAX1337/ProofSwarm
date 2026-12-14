@@ -188,9 +188,10 @@ async function main() {
     return { digest: hash(plan), assignment, checked: checked.checked, tested, algebra, protocol }
   }
   assert(
-    (['inspect', 'audit', 'seal-parallel', 'seal-recovery'].includes(cmd) && !arg) ||
-      (['--live', '--parallel', '--continue'].includes(cmd) && arg),
-    'Use rehearse, seal, --live <digest>, rehearse-parallel, seal-parallel, --parallel <digest>, seal-recovery, --continue <digest>, audit or inspect',
+    (['inspect', 'audit', 'seal-parallel', 'seal-recovery', 'seal-quarantine'].includes(cmd) &&
+      !arg) ||
+      (['--live', '--parallel', '--continue', '--finish'].includes(cmd) && arg),
+    'Use rehearse, seal, --live <digest>, rehearse-parallel, seal-parallel, --parallel <digest>, seal-recovery, --continue <digest>, seal-quarantine, --finish <digest>, audit or inspect',
   )
   const plan = read('plan'),
     scope = hash(plan)
@@ -204,6 +205,8 @@ async function main() {
   if (
     cmd === 'seal-parallel' ||
     cmd === 'seal-recovery' ||
+    cmd === 'seal-quarantine' ||
+    cmd === '--finish' ||
     cmd === '--continue' ||
     cmd === '--parallel' ||
     (cmd === 'audit' && existsSync(resolve(dir, 'parallel.json')))
@@ -238,6 +241,8 @@ async function main() {
     let environment = amendment.environment
     if (
       cmd === 'seal-recovery' ||
+      cmd === 'seal-quarantine' ||
+      cmd === '--finish' ||
       cmd === '--continue' ||
       (cmd === 'audit' && existsSync(resolve(dir, 'recovery.json')))
     ) {
@@ -276,7 +281,55 @@ async function main() {
         db.close()
       }
     }
-    const transition = { prefix, scope, panel: digest, seal, recovery }
+    let quarantine: Recovery | undefined
+    if (
+      cmd === 'seal-quarantine' ||
+      cmd === '--finish' ||
+      (cmd === 'audit' && existsSync(resolve(dir, 'quarantine.json')))
+    ) {
+      assert(recovery && read('continued').seal === recovery.seal)
+      const db = new BudgetLedger(path)
+      try {
+        const frozen = cmd === 'seal-quarantine' ? undefined : read('quarantine')
+        const anchor = boundary(
+          db,
+          tasks,
+          [read('../second-1'), read('../second-2')],
+          frozen?.count,
+          true,
+        )
+        const binding = {
+          seal: recovery.seal,
+          count: anchor.count,
+          archive: hash(anchor),
+          registration: sha(readFileSync(resolve(dir, '../quarantine.md'))),
+        }
+        if (!frozen) {
+          const current = machine()
+          assert.deepEqual({ ...current, git: environment.git }, environment)
+          assert(await signedIn())
+          const item = { ...binding, environment: current, at: Date.now() }
+          assert(item.at >= anchor.earliest)
+          save('quarantine', item)
+          return {
+            seal: hash(item),
+            matched: anchor.matched,
+            diagnosticMs: anchor.diagnosticMs,
+            entries: anchor.count,
+            unavailable: anchor.unavailable,
+          }
+        }
+        assert.deepEqual(frozen, { ...binding, environment: frozen.environment, at: frozen.at })
+        assert(frozen.at >= anchor.earliest)
+        assert.deepEqual({ ...frozen.environment, git: environment.git }, environment)
+        quarantine = { anchor, seal: hash(frozen) }
+        environment = frozen.environment
+        if (cmd === 'audit') assert.equal(read('finishing').seal, quarantine.seal)
+      } finally {
+        db.close()
+      }
+    }
+    const transition = { prefix, scope, panel: digest, seal, recovery, quarantine }
     if (cmd === 'audit') {
       assert.equal(read('parallel-started').seal, seal)
       const db = new BudgetLedger(path)
@@ -288,17 +341,21 @@ async function main() {
         db.close()
       }
     }
-    assert.equal(arg, recovery?.seal ?? seal)
+    assert.equal(arg, quarantine?.seal ?? recovery?.seal ?? seal)
     const before = () => {
       assert.equal(hash(read('plan')), scope)
       assert.equal(hash(read('parallel')), seal)
       if (recovery) assert.equal(hash(read('recovery')), recovery.seal)
+      if (quarantine) assert.equal(hash(read('quarantine')), quarantine.seal)
       assert.deepEqual(machine(), environment)
     }
     before()
     assert(await signedIn())
     const check = difficultyChecker()
-    save(recovery ? 'continued' : 'parallel-started', { seal: arg, at: Date.now() })
+    save(quarantine ? 'finishing' : recovery ? 'continued' : 'parallel-started', {
+      seal: arg,
+      at: Date.now(),
+    })
     const db = new BudgetLedger(path)
     try {
       const tip = await runParallel(tasks, db, transition, {
