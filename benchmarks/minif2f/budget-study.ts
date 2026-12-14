@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { BudgetLedger, type Reservation } from '../../server/forecast/ledger.ts'
+import { z } from 'zod'
+import { route, type Route } from '../../server/forecast/difficulty.ts'
 import { WorkerOutputLimit } from '../../server/adapters.ts'
 import { memoryReceipt, WorkerMemoryLimit } from '../../server/mathlib.ts'
 import { classifySubmission, type SubmissionIssue } from '../../server/proofs.ts'
@@ -48,6 +50,7 @@ export type Slot = { effort: Effort; role: Role; text: string; format?: Format }
 export type Receipt = Bill['evidence'] & {
   turn?: Omit<Turn, 'response'>
   issue?: SubmissionIssue
+  route?: Route
   integrity?: SessionFault['issue']
   note?: string
 }
@@ -134,6 +137,21 @@ function initial(tasks: Task[], scope: string, panel: string) {
   }
 }
 
+const ratedEnvelope = z.object({ proof: z.string(), note: z.string(), route }).strict()
+export function parseRated(text: string) {
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch {
+    return { ok: false as const, reason: 'json' as const }
+  }
+  const parsed = ratedEnvelope.safeParse(data)
+  if (!parsed.success) return { ok: false as const, reason: 'schema' as const }
+  const { route: rating, ...body } = parsed.data
+  const v = classifySubmission(JSON.stringify(body), true)
+  return v.ok ? { ...v, route: rating } : v
+}
+
 export async function dispatch(
   db: BudgetLedger,
   io: Environment,
@@ -163,10 +181,12 @@ export async function dispatch(
           }
           if (e.usage.tokens! > levels[s.effort].tokens) e.fault = 'overrun'
           else {
-            const value = classifySubmission(response, !!s.format)
+            const value =
+              s.format === 'rated' ? parseRated(response) : classifySubmission(response, !!s.format)
             if (value.ok) {
               e.proof = value.tactic
               e.note = value.notes
+              if ('route' in value) e.route = route.parse(value.route)
             } else e.issue = value.reason
           }
         } finally {
@@ -264,6 +284,8 @@ export function observations(panel: string) {
     assert(!e.integrity && u && u.effort === effort && u.model === model)
     assert(/^[0-9a-f]{64}$/.test(u.turn) && /^[0-9a-f]{64}$/.test(u.thread) && !turns.has(u.turn))
     turns.add(u.turn)
+    if (slot.format === 'rated' && e.proof) route.parse(e.route)
+    else assert.equal(e.route, undefined)
     if (slot.format) assert.equal(u.schema, sha(JSON.stringify(formatSchema(slot.format))))
     if (role === 'stay') assert.equal(prior?.turn?.thread, u.thread)
     else assert(!seen.has(u.thread), 'Cross-branch thread reuse')

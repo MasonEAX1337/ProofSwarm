@@ -21,6 +21,8 @@ The [Phase 5 adaptive escalation study](docs/adaptive-escalation.md) starts each
 
 The [Phase 6 protocol](docs/three-stage-escalation.md) tests whether a stricter submission format gets more attempts to Lean. It then compares medium and extra-high reviewers on the same problems after two rejected medium proofs.
 
+The [Phase 7 difficulty screen](docs/difficulty-screening.md) records whether a writer has a complete mathematical route. It tests whether that rating predicts a later verified proof and measures how many proofs each proposed skip would lose. The rule stays in shadow.
+
 ## Predictive search · Research branch
 
 Run `node benchmarks/forecast/cli.ts demo` after installing dependencies, or open **Forecast** on the local dashboard to try a capped queue. The [operator guide](docs/predictive-search.md) explains target screening, budget receipts, historical replay and rollback. The [v1.1–v1.5 roadmap](docs/predictive-search-roadmap.md) tracks the implementation and evidence gates. Predictions default to unknown and the experimental scheduler stays in shadow.

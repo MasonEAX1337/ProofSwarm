@@ -14,9 +14,10 @@ import { prompt } from './comparison.ts'
 import { hash, type Task } from './panel.ts'
 import { dispatch, observations, add, cost, study, type Slot, type Charge } from './budget-study.ts'
 import { submissionText, checkSubmission, schemaHash, openSession } from './submissions.ts'
-import type { Format } from './threads.ts'
 import { verdict, verified, type Result } from './third-evidence.ts'
 import type { Row } from './escalation-evidence.ts'
+
+type Format = 'original' | 'attempt'
 
 const base = resolve('.data/phase6'),
   dir = resolve(base, 'qualification')

@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { z } from 'zod'
 import { sha } from '../../verifier/official/pins.ts'
+import { route } from '../../server/forecast/difficulty.ts'
 import { proofSchema, attemptSchema } from '../../server/proofs.ts'
 
 export const model = 'gpt-6-astra'
@@ -106,8 +107,14 @@ const config = [
     (name) => 'mcp_servers.' + name + '.enabled=false',
   ),
 ]
-export type Format = 'original' | 'attempt'
+export type Format = 'original' | 'attempt' | 'rated'
 export function formatSchema(format: Format) {
+  if (format === 'rated')
+    return {
+      ...attemptSchema,
+      required: [...attemptSchema.required, 'route'],
+      properties: { ...attemptSchema.properties, route: { type: 'string', enum: route.options } },
+    }
   return format === 'attempt' ? attemptSchema : proofSchema
 }
 export function writerProcess(effort: Effort, format?: Format) {

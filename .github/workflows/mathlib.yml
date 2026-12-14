@@ -8,6 +8,9 @@ on:
       - 'benchmarks/minif2f/phase4.ts'
       - 'benchmarks/minif2f/phase5.ts'
       - 'benchmarks/minif2f/phase6.ts'
+      - 'benchmarks/minif2f/phase7.ts'
+      - 'benchmarks/minif2f/difficulty*.ts'
+      - 'server/forecast/difficulty.ts'
       - 'benchmarks/minif2f/qualification.ts'
       - 'benchmarks/minif2f/third*.ts'
       - 'benchmarks/minif2f/submissions.ts'
@@ -41,6 +44,9 @@ on:
       - 'benchmarks/minif2f/phase4.ts'
       - 'benchmarks/minif2f/phase5.ts'
       - 'benchmarks/minif2f/phase6.ts'
+      - 'benchmarks/minif2f/phase7.ts'
+      - 'benchmarks/minif2f/difficulty*.ts'
+      - 'server/forecast/difficulty.ts'
       - 'benchmarks/minif2f/qualification.ts'
       - 'benchmarks/minif2f/third*.ts'
       - 'benchmarks/minif2f/submissions.ts'
@@ -105,6 +111,8 @@ jobs:
           node benchmarks/minif2f/phase5.ts rehearse
           node benchmarks/minif2f/third-panel.ts preflight
           node benchmarks/minif2f/phase6.ts rehearse
+          node benchmarks/minif2f/difficulty-panel.ts preflight
+          node benchmarks/minif2f/phase7.ts rehearse
       - name: Verify a reference with two dependent helpers and deletion controls
         run: node verifier/official/helpers.ts
       - name: Check blinded batch replay on the known reference

@@ -1,0 +1,306 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { difficulty, reviewStops, type Route } from '../server/forecast/difficulty.ts'
+import { BudgetLedger } from '../server/forecast/ledger.ts'
+import { sha } from '../verifier/official/pins.ts'
+import { candidate } from '../benchmarks/minif2f/verify.ts'
+import { standalone } from '../benchmarks/minif2f/escalation-panel.ts'
+import { formatSchema, SessionFault } from '../benchmarks/minif2f/threads.ts'
+import { cost, parseRated, type Environment } from '../benchmarks/minif2f/budget-study.ts'
+import { schemaHash } from '../benchmarks/minif2f/submissions.ts'
+import { auditScreen, runScreen, protocol } from '../benchmarks/minif2f/difficulty-study.ts'
+import {
+  decide,
+  predict,
+  planningChance,
+  ranking,
+  stratifiedTail,
+  policy,
+  report,
+  safety,
+  type Attempt,
+  type Family,
+} from '../benchmarks/minif2f/difficulty-evidence.ts'
+
+const tasks = Array.from({ length: 97 }, (_, i) => {
+  const id = 'putnam_' + (1950 + Math.floor(i / 5)) + '_a' + ((i % 5) + 2)
+  return standalone(
+    id,
+    'import Mathlib\n\n/-- fixture -/\ntheorem ' + id + ' (n : ℕ) : n ≤ n + ' + i + ' :=\nsorry\n',
+  )!
+})
+const make = (
+  route: Route | null,
+  status: Attempt['status'] = 'rejected',
+  lines = 25,
+): Attempt => ({
+  route,
+  status,
+  issue: status === 'invalid' ? 'empty' : null,
+  lines: status === 'invalid' ? null : lines,
+  cost: { ...cost(), calls: 1, tokens: 20000, activeMs: 120000 },
+})
+function sample(n: number, stops: number) {
+  return Array.from({ length: n }, (_, i): Family => {
+    const first = make(i < stops ? 'partial' : 'complete')
+    const second = make('none')
+    return {
+      target: 't' + i,
+      family: 'f' + i,
+      band: i % 5 < 2 ? 'early' : 'late',
+      first,
+      second,
+      pair: {
+        decision: predict(first, second),
+        medium: make(null),
+        xhigh: make(null, i === stops ? 'verified' : 'rejected'),
+        control: i < 40 ? make(null, i < stops ? 'invalid' : 'verified') : null,
+      },
+    }
+  })
+}
+
+test('the additional signal cannot weaken the existing submission contract', () => {
+  const v = { proof: 'simp', note: 'simplify', route: 'partial' }
+  const parse = (change: object) => parseRated(JSON.stringify({ ...v, ...change }))
+  assert.deepEqual(parse({}), { ok: true, tactic: 'simp', notes: 'simplify', route: 'partial' })
+  for (const change of [
+    { route: undefined },
+    { route: 'likely' },
+    { future: true },
+    { note: 'x'.repeat(1001) },
+    { proof: '' },
+    { proof: 'skip' },
+    { proof: 'sorry' },
+    { proof: 'exact?' },
+    { proof: 'simp\n'.repeat(101) },
+  ]) {
+    const r = parse(change)
+    assert(!r.ok && !('route' in r) && !('tactic' in r))
+  }
+  assert.deepEqual(parseRated('{'), { ok: false, reason: 'json' })
+  assert(!formatSchema('attempt').required.includes('route'))
+  assert(formatSchema('rated').required.includes('route'))
+})
+test('shadow decisions use only two scored rejection packets, including threshold edges', () => {
+  const a = { status: 'rejected', route: 'partial', lines: 20 } as const
+  assert.deepEqual(difficulty(a, a), {
+    mode: 'shadow',
+    action: 'review',
+    probability: null,
+    wouldDefer: true,
+    short: true,
+  })
+  assert(!difficulty({ ...a, lines: 21 }, a).short)
+  assert(!difficulty(a, { ...a, route: 'complete' }).wouldDefer)
+  for (const extra of [
+    { status: 'invalid' },
+    { status: 'verified' },
+    { route: null },
+    { future: true },
+    { lines: 0 },
+    { lines: 101 },
+  ]) {
+    assert.throws(() => difficulty(Object.assign({}, a, extra), a))
+  }
+})
+test('exact one-sided ranking conditions on exam bands and freezes the first forty', () => {
+  const g = { n: 4, complete: 2, recovered: 2, completeRecovered: 2 }
+  assert(Math.abs(stratifiedTail([g, g]) - 1 / 36) < 1e-12)
+  assert.equal(
+    stratifiedTail([
+      { ...g, complete: 4 },
+      { ...g, complete: 0, completeRecovered: 0 },
+    ]),
+    1,
+  )
+  assert.throws(() => stratifiedTail([{ ...g, completeRecovered: 3 }]))
+  const rows = sample(60, 25)
+  for (const row of rows.slice(25)) row.pair!.xhigh = make(null, 'verified')
+  assert.equal(ranking(rows.slice(0, 39)).p, null)
+  const fixed = ranking(rows.slice(0, 40))
+  assert(fixed.signal && fixed.gap === 1)
+  assert.deepEqual(ranking(rows), fixed)
+  for (const r of rows) r.pair!.xhigh = make(null)
+  rows[39].second = make('complete', 'verified')
+  rows[39].pair = null
+  assert.equal(ranking(rows).all.recovered, 1)
+  assert(!ranking(rows).signal)
+})
+test('control costs include failed checks and never confer wins, even on the last affordable family', () => {
+  const rows = sample(40, 20)
+  const r = report(rows, 'reserve')
+  assert.equal(r.physical.calls, 200)
+  assert.equal(r.comparison.medium.solved, 0)
+  assert.equal(r.comparison.always.solved, 1)
+  assert.equal(r.comparison.rated.calls, 100)
+  assert.equal(r.comparison.blank.calls, 140)
+  assert.equal(r.comparison.blank.solved, 1)
+  assert.equal(r.screens.blank.savedTokens, -400000)
+  assert.equal(r.comparison.stop.tokensPrefix.reached, 25)
+  assert.equal(r.comparison.stop.timePrefix.reached, 22)
+  assert.equal(r.comparison.rated.tokensPrefix.reached, 23)
+  assert.equal(r.comparison.always.timePrefix.reached, 15)
+  assert.throws(() => policy(sample(41, 0), 'blank'))
+})
+test('censoring, harms, duplicates and small samples fail closed, even with favorable costs', () => {
+  const data = sample(60, 59)
+  const safe = safety(data, 'rated')
+  assert(safe.upper95! <= 0.05 && safe.gate === 'passed' && !safe.enabled)
+  assert(safety(sample(59, 58), 'rated').upper95! > 0.05)
+  assert.throws(() => safety([...data, data[0]], 'rated'))
+  assert.equal(reviewStops([]).risk, null)
+  assert.equal(decide(data), 'safety_sample')
+  data[0].pair!.medium = make(null, 'verified')
+  assert.equal(safety(data, 'rated').gate, 'failed')
+  assert.equal(decide(data), 'lost_proof')
+  data[0].pair!.medium = make(null, 'expired')
+  assert.equal(decide(data), 'incomplete')
+  data[0].pair!.xhigh = make(null, 'output_limit')
+  const unknown = safety(data, 'rated')
+  assert.equal(unknown.incomplete, 1)
+  assert.equal(unknown.observedStops, 58)
+  assert.equal(unknown.upper95, null)
+  data[0].pair!.xhigh = make(null, 'verified')
+  assert.equal(safety(data, 'rated').missed, 1)
+  assert.equal(decide(data), 'lost_proof')
+  assert.equal(decide(sample(40, 40)), 'no_retained_win')
+  assert.equal(decide(sample(40, 3)), 'insufficient_support')
+  assert.equal(decide(sample(40, 30)), null)
+  assert.equal(decide(sample(80, 30)), 'insufficient_support')
+  assert.equal(planningChance(40, 1), 0)
+  const few = sample(16, 0)
+  for (const row of few.slice(2)) {
+    row.first = make('complete', 'verified')
+    row.second = null
+    row.pair = null
+  }
+  assert.equal(decide(few), 'low_yield')
+})
+function synthetic(failAt = 0) {
+  let workers = 0,
+    closed = 0,
+    turn = 0
+  const sent: { thread: string; text: string; format: string }[] = []
+  const io: Environment = {
+    before: () => {},
+    writer: async (effort, format) => {
+      assert(format)
+      const thread = sha('thread' + ++workers)
+      let n = 0
+      const u = (k: number) => ({
+        inputTokens: 10 * k,
+        cachedInputTokens: 2 * k,
+        outputTokens: 4 * k,
+        reasoningOutputTokens: k,
+        totalTokens: 14 * k,
+      })
+      return {
+        close: () => {
+          closed++
+        },
+        ask: async (text) => {
+          sent.push({ thread, text, format })
+          if (++turn === failAt) throw new SessionFault('turn-integrity', u(1), 'provider_event')
+          const proof = n ? 'rfl' : 'simp'
+          return {
+            thread,
+            turn: sha('turn' + turn),
+            model: protocol.model,
+            effort,
+            schema: schemaHash(format),
+            response: JSON.stringify({
+              proof,
+              note: 'note',
+              ...(format === 'rated' ? { route: 'partial' } : {}),
+            }),
+            usage: u(1),
+            cumulative: u(++n),
+          }
+        },
+      }
+    },
+    check: async (t, proof) => ({
+      ok: false,
+      log: proof === 'simp' ? 'first log' : 'second log',
+      source: sha(candidate(t, { kind: 'direct', proof })),
+      target: t.statementHash,
+      panel: 'panel',
+    }),
+  }
+  return { io, sent, check: () => assert.equal(workers, closed) }
+}
+test('journal commits decisions before shadow labels and all branches see the intended inputs', async (t) => {
+  const db = new BudgetLedger(':memory:')
+  t.after(() => db.close())
+  const { io, sent, check } = synthetic()
+  const tip = await runScreen(tasks, db, 'seal', 'panel', io)
+  check()
+  const events = db.events(protocol.campaign)
+  const result = await auditScreen(tasks, events, 'seal', 'panel')
+  assert.equal(tip, result.tip)
+  assert.equal(result.physical.calls, 200)
+  assert.equal(result.stop, 'no_retained_win')
+  assert.equal(result.paired, 40)
+  assert.equal(result.enabled, false)
+  const [a, b, c, d, e] = sent
+  assert(a.thread === b.thread && new Set([a, c, d, e].map((x) => x.thread)).size === 4)
+  assert.deepEqual(
+    sent.slice(0, 5).map((x) => x.format),
+    ['rated', 'rated', 'original', 'attempt', 'attempt'],
+  )
+  assert.match(b.text, /first log/)
+  assert.doesNotMatch(c.text, /first log|second log|route field/)
+  assert.equal(d.text, e.text)
+  assert.match(d.text, /first log/)
+  assert.doesNotMatch(d.text, /second log|route field/)
+  assert.deepEqual(
+    events.slice(1, 11).map((e) => e.kind),
+    [
+      'reserve',
+      'settle',
+      'reserve',
+      'settle',
+      'decision',
+      'reserve',
+      'settle',
+      'decision',
+      'reserve',
+      'settle',
+    ],
+  )
+  await assert.rejects(runScreen(tasks, db, 'seal', 'panel', io), /Single use/)
+  await assert.rejects(auditScreen(tasks, events.slice(0, -1), 'seal', 'panel'))
+  const damage = [
+    (a: any) => (a[5].detail.decision.wouldDefer = false),
+    (a: any) => (a[8].detail.blank = true),
+    (a: any) => (a[2].charges[0].evidence.route = 'bogus'),
+    (a: any) => (a[4].charges[0].evidence.turn.thread = sha('elsewhere')),
+    (a: any) => (a[7].charges[0].evidence.route = 'none'),
+    (a: any) => (a[7].charges[0].evidence.proof = 'sorry'),
+    (a: any) => (a[9].request.context.slots[0].prompt = sha('leak')),
+    (a: any) => (a[10].charges[0].evidence.turn.schema = sha('bogus')),
+    (a: any) => (a[10].charges[0].tokens = 1),
+    (a: any) => (a.at(-1).detail.enabled = true),
+  ]
+  for (const mutate of damage) {
+    const copy = structuredClone(events)
+    mutate(copy)
+    await assert.rejects(auditScreen(tasks, copy, 'seal', 'panel'))
+  }
+})
+test('metered interruption costs count and an incomplete family never substitutes for a full comparison', async (t) => {
+  const db = new BudgetLedger(':memory:')
+  t.after(() => db.close())
+  const { io, check } = synthetic(10)
+  await assert.rejects(runScreen(tasks, db, 'seal', 'panel', io), /turn-integrity/)
+  check()
+  const events = db.events(protocol.campaign)
+  await assert.rejects(auditScreen(tasks, events, 'seal', 'panel'))
+  const partial = await auditScreen(tasks, events, 'seal', 'panel', true)
+  assert('charged' in partial && partial.charged.calls === 10 && partial.charged.tokens === 140)
+  assert.equal(partial.offers, 1)
+  assert.equal(partial.stop, 'integrity')
+  assert.equal(partial.ranking.p, null)
+  assert.equal(partial.physical.calls, 5)
+})
