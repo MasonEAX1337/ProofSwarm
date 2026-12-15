@@ -48,6 +48,7 @@ const { campaign, caps, levels, checkerMs, reserveSeconds } = study
 type Role = Strategy | 'probe'
 export type Slot = { effort: Effort; role: Role; text: string; format?: Format }
 export type Receipt = Bill['evidence'] & {
+  fragment?: string
   turn?: Omit<Turn, 'response'>
   verifierSlot?: { queued: number; start: number; end: number }
   issue?: SubmissionIssue
@@ -58,6 +59,7 @@ export type Receipt = Bill['evidence'] & {
 export type Charge = { tokens: number | null; evidence: Receipt }
 export type Writer = { ask: (text: string, ms: number) => Promise<Turn>; close: () => void }
 export type Environment = {
+  assemble?: (fragment: string) => { proof: string } | { issue: SubmissionIssue }
   before: () => void
   writer: (effort: Effort, format?: Format) => Promise<Writer>
   check: (t: Task, proof: string, ms: number) => Promise<Verdict>
@@ -187,9 +189,14 @@ export async function dispatch(
             const value =
               s.format === 'rated' ? parseRated(response) : classifySubmission(response, !!s.format)
             if (value.ok) {
-              e.proof = value.tactic
-              e.note = value.notes
-              if ('route' in value) e.route = route.parse(value.route)
+              const inserted = io.assemble?.(value.tactic)
+              if (inserted && 'issue' in inserted) e.issue = inserted.issue
+              else {
+                if (inserted) e.fragment = value.tactic
+                e.proof = inserted?.proof ?? value.tactic
+                e.note = value.notes
+                if ('route' in value) e.route = route.parse(value.route)
+              }
             } else e.issue = value.reason
           }
         } finally {
