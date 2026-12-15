@@ -42,61 +42,66 @@ export function fixtures(n = 8): Case[] {
   })
 }
 
+export function synthetic(panel: string) {
+  const counts = { writers: 0, closed: 0, checks: 0 }
+  const env: import('./budget-study.ts').Environment = {
+    before() {},
+    writer: async (effort, format) => {
+      assert(format === 'attempt')
+      const thread = sha('thread' + ++counts.writers)
+      return {
+        close() {
+          counts.closed++
+        },
+        ask: async (text) => {
+          const usage = {
+            inputTokens: 100,
+            outputTokens: 20,
+            cachedInputTokens: 10,
+            reasoningOutputTokens: 5,
+            totalTokens: 120,
+          }
+          const fragment = text.includes('Return ONLY tactics')
+          return {
+            thread,
+            turn: sha(thread),
+            effort,
+            model: protocol.model,
+            schema: schemaHash(format),
+            usage,
+            cumulative: usage,
+            response: JSON.stringify({
+              proof: fragment ? 'exact a' : 'exact ⟨a, trivial⟩',
+              note: '',
+            }),
+          }
+        },
+      }
+    },
+    check: async (t, proof) => {
+      counts.checks++
+      assert(proof.includes('trivial') && !proof.includes('fail'))
+      return {
+        ok: false,
+        source: sha(candidate(t, { kind: 'direct', proof })),
+        target: t.statementHash,
+        panel,
+        log: 'synthetic rejection',
+      }
+    },
+  }
+  return { env, counts }
+}
+
 export async function rehearse() {
   const db = new BudgetLedger(':memory:')
   const cases = fixtures()
   const panel = hash(cases)
   const audit = () => runPairs(db, cases, 'synthetic', panel, 160)
-  let writers = 0,
-    closed = 0,
-    checks = 0
+  const { env, counts } = synthetic(panel)
   try {
-    const r = await runPairs(db, cases, 'synthetic', panel, 160, {
-      before() {},
-      writer: async (effort, format) => {
-        assert(format === 'attempt')
-        const thread = sha('thread' + ++writers)
-        return {
-          close() {
-            closed++
-          },
-          ask: async (text) => {
-            const usage = {
-              inputTokens: 100,
-              outputTokens: 20,
-              cachedInputTokens: 10,
-              reasoningOutputTokens: 5,
-              totalTokens: 120,
-            }
-            const fragment = text.includes('Return ONLY tactics')
-            return {
-              thread,
-              turn: sha(thread),
-              effort,
-              model: protocol.model,
-              schema: schemaHash(format),
-              usage,
-              cumulative: usage,
-              response: JSON.stringify({
-                proof: fragment ? 'exact a' : 'exact ⟨a, trivial⟩',
-                note: '',
-              }),
-            }
-          },
-        }
-      },
-      check: async (t, proof) => {
-        checks++
-        assert(proof.includes('trivial') && !proof.includes('fail'))
-        return {
-          ok: false,
-          source: sha(candidate(t, { kind: 'direct', proof })),
-          target: t.statementHash,
-          panel,
-          log: 'synthetic rejection',
-        }
-      },
-    })
+    const r = await runPairs(db, cases, 'synthetic', panel, 160, env)
+    const { writers, closed, checks } = counts
     assert.deepEqual(await audit(), r)
     assert(
       writers === 16 &&

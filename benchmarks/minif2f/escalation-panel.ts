@@ -1,3 +1,4 @@
+import { errorSites } from './diagnostic-localization.ts'
 // Statement-only PutnamBench panel. No leaderboard results, answer declarations
 // or problem-specific imports enter the Lean environment or the writer packet.
 import assert from 'node:assert/strict'
@@ -126,8 +127,16 @@ export function boundChecker(panel: { digest: string; tasks: Task[] }) {
       t,
     )
     const code = candidate(t, { kind: 'direct', proof })
-    const result = boundedInspection(code, await contestWorker(code, ms, true))
-    return { ...result, source: sha(code), target: t.statementHash, panel: panel.digest }
+    const raw = await contestWorker(code, ms, true)
+    const result = boundedInspection(code, raw)
+    const position = result.ok ? {} : { sites: errorSites(code, proof, result.log, raw.out) }
+    return {
+      ...result,
+      ...position,
+      source: sha(code),
+      target: t.statementHash,
+      panel: panel.digest,
+    }
   }
 }
 if (import.meta.main) {

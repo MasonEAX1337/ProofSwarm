@@ -24,7 +24,7 @@ export function save(key: string, data: unknown) {
 type Parent = { task: Task; phase: number; proof: string; log: string; source: string }
 export type Case = Parent & { gap: Gap; ms: number }
 const limits = { scans: 240, ms: 900000, timeout: 60000, target: 36, minimum: 2, look: 60 }
-function archive() {
+export function archive() {
   const difficulty = difficultyPanel().tasks
   const net = proofnet().tasks.slice(0, 72)
   const pools = [

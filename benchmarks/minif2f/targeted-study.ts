@@ -51,7 +51,7 @@ export function insert(c: Case, fragment: string) {
     return { issue: submissionIssue.parse(err.reason) }
   }
 }
-export function promptFor(c: Case, arm: Arm) {
+export function promptFor(c: Case, arm: Arm, diagnosticOnly = false) {
   const { gap, task } = c
   const evidence: Receipt = {
     proof: c.proof,
@@ -63,7 +63,9 @@ export function promptFor(c: Case, arm: Arm) {
   }
   return [
     submissionText(task, evidence, true),
-    'Lean checked that the rest of this argument works if the following local proposition is supplied. The proposition itself might be false.',
+    diagnosticOnly
+      ? 'The compiler message suggests the following location. The proposition may be false and the rest of the argument has not been validated.'
+      : 'Lean checked that the rest of this argument works if the following local proposition is supplied. The proposition itself might be false.',
     JSON.stringify({
       name: gap.name,
       proposition: gap.goal,
@@ -99,7 +101,7 @@ export type Pair = {
   results: Record<Arm, RecordArm>
 }
 const win = (x: RecordArm) => Number(x.status === 'verified')
-function path(rows: Pair[], arm: Arm, screenMs: number, tokens = Infinity, ms = Infinity) {
+export function path(rows: Pair[], arm: Arm, screenMs: number, tokens = Infinity, ms = Infinity) {
   const used = cost()
   used.checkerMs = used.activeMs = screenMs
   let verified = 0
@@ -167,6 +169,50 @@ export function compare(rows: Pair[], screenMs: number, stop: string) {
     replicate,
     enabled: false,
   }
+}
+
+export function auditRepair(
+  observe: ReturnType<typeof observations>,
+  slot: Slot,
+  c: Case,
+  a: Arm,
+  charge: Charge,
+  begin: number,
+  end: number,
+  windows: NonNullable<Receipt['verifierSlot']>[],
+  physical: Cost,
+) {
+  const { item, e } = observe(slot, c.task, charge)
+  const issue = checkSubmission(e)
+  assert.equal(!!issue, item.status === 'invalid')
+  if (a === 'targeted' && e.proof) {
+    const raw = classifySubmission(JSON.stringify({ proof: e.fragment, note: e.note }), true)
+    assert(
+      raw.ok && raw.tactic === e.fragment && splice(c.task, c.proof, c.gap, raw.tactic) === e.proof,
+    )
+  } else assert.equal(e.fragment, undefined)
+  assert(
+    Number.isSafeInteger(e.generationMs) &&
+      Number.isSafeInteger(e.checkMs) &&
+      e.generationMs + e.checkMs <= end - begin,
+  )
+  if (e.proof) {
+    const v = e.verifierSlot
+    assert(
+      v &&
+        Object.values(v).every(Number.isSafeInteger) &&
+        begin + e.generationMs <= v.queued &&
+        v.queued <= v.start &&
+        v.start <= v.end &&
+        v.end <= end &&
+        v.end - v.start === e.checkMs,
+    )
+    windows.push(v)
+  } else assert(!e.verifierSlot && e.checkMs === 0)
+  const used = cost()
+  add(used, e)
+  add(physical, e)
+  return { status: item.status, issue, cost: used }
 }
 
 export async function runPairs(
@@ -298,39 +344,17 @@ export async function runPairs(
       latest = Math.max(latest, s.time)
       expected.push(r.digest, s.digest)
       tips.push(s.digest)
-      const { item, e } = observe(slot, c.task, s.charges[0] as Charge)
-      const issue = checkSubmission(e)
-      assert.equal(!!issue, item.status === 'invalid')
-      if (a === 'targeted' && e.proof) {
-        const raw = classifySubmission(JSON.stringify({ proof: e.fragment, note: e.note }), true)
-        assert(
-          raw.ok &&
-            raw.tactic === e.fragment &&
-            splice(c.task, c.proof, c.gap, raw.tactic) === e.proof,
-        )
-      } else assert.equal(e.fragment, undefined)
-      assert(
-        Number.isSafeInteger(e.generationMs) &&
-          Number.isSafeInteger(e.checkMs) &&
-          e.generationMs + e.checkMs <= s.time - r.time,
+      return auditRepair(
+        observe,
+        slot,
+        c,
+        a,
+        s.charges[0] as Charge,
+        r.time,
+        s.time,
+        windows,
+        physical,
       )
-      if (e.proof) {
-        const v = e.verifierSlot
-        assert(
-          v &&
-            Object.values(v).every(Number.isSafeInteger) &&
-            r.time + e.generationMs <= v.queued &&
-            v.queued <= v.start &&
-            v.start <= v.end &&
-            v.end <= s.time &&
-            v.end - v.start === e.checkMs,
-        )
-        windows.push(v)
-      } else assert(!e.verifierSlot && e.checkMs === 0)
-      const used = cost()
-      add(used, e)
-      add(physical, e)
-      return { status: item.status, issue, cost: used }
     })
     for (const [k, { c, order }] of group.entries())
       pairs.push({

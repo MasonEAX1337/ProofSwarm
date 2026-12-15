@@ -28,6 +28,7 @@ export const settings = {
 } as const
 const { campaign, caps, perCall } = settings
 export type Verdict = {
+  sites?: import('./diagnostic-localization.ts').ErrorSite[]
   ok: boolean
   target: string
   panel: string

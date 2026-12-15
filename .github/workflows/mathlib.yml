@@ -14,11 +14,12 @@ on:
       - 'benchmarks/minif2f/phase10.ts'
       - 'benchmarks/minif2f/phase11.ts'
       - 'benchmarks/minif2f/phase12.ts'
+      - 'benchmarks/minif2f/phase13.ts'
+      - 'benchmarks/minif2f/diagnostic-*.ts'
       - 'benchmarks/minif2f/targeted*.ts'
       - 'benchmarks/minif2f/locate.lean'
       - 'benchmarks/minif2f/progress*.ts'
       - 'benchmarks/minif2f/progress.lean'
-      - 'benchmarks/minif2f/diagnostic-choice.ts'
       - 'server/forecast/repair-choice.ts'
       - 'benchmarks/minif2f/adaptive.ts'
       - 'benchmarks/minif2f/proofnet.ts'
@@ -64,11 +65,12 @@ on:
       - 'benchmarks/minif2f/phase10.ts'
       - 'benchmarks/minif2f/phase11.ts'
       - 'benchmarks/minif2f/phase12.ts'
+      - 'benchmarks/minif2f/phase13.ts'
+      - 'benchmarks/minif2f/diagnostic-*.ts'
       - 'benchmarks/minif2f/targeted*.ts'
       - 'benchmarks/minif2f/locate.lean'
       - 'benchmarks/minif2f/progress*.ts'
       - 'benchmarks/minif2f/progress.lean'
-      - 'benchmarks/minif2f/diagnostic-choice.ts'
       - 'server/forecast/repair-choice.ts'
       - 'benchmarks/minif2f/adaptive.ts'
       - 'benchmarks/minif2f/proofnet.ts'
@@ -149,6 +151,8 @@ jobs:
           node benchmarks/minif2f/progress-probe.ts preflight
           node benchmarks/minif2f/targeted.ts
           node benchmarks/minif2f/phase12.ts rehearse
+          node benchmarks/minif2f/diagnostic-controls.ts
+          node benchmarks/minif2f/phase13.ts rehearse
       - name: Verify a reference with two dependent helpers and deletion controls
         run: node verifier/official/helpers.ts
       - name: Check blinded batch replay on the known reference
