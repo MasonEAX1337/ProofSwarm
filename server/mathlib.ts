@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
@@ -165,6 +166,55 @@ const contestScript = readFileSync(
   'utf8',
 )
 export const contestWorkerHash = sha(contestScript)
+
+// Only the fixed theorem-name inventory needs a larger stdout buffer.
+// User submissions and all verdicts still go through execute's normal cap.
+export async function theoremNames() {
+  assertPinned()
+  const code = readFileSync(new URL('../benchmarks/minif2f/premises.lean', import.meta.url), 'utf8')
+  const name = 'proofswarm-' + randomUUID()
+  const script = 'set -e\n(\n' + contestScript + '\n)\ncat /tmp/PSNames'
+  const args = [
+    ...dockerArgs(name, true),
+    '-c',
+    script,
+    'contest',
+    versions.formalConjectures,
+    versions.mathlib,
+    versions.toolchain,
+  ]
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      const child = execFile(
+        'docker',
+        args,
+        {
+          env: {
+            HOME: process.env.HOME,
+            PATH: process.env.PATH,
+            DOCKER_HOST: process.env.DOCKER_HOST,
+          },
+          timeout: 180000,
+          maxBuffer: 32 * 2 ** 20,
+          killSignal: 'SIGKILL',
+        },
+        (error, stdout) => {
+          if (error)
+            reject(
+              Error(
+                'Mathlib inventory failed: ' + stdout.slice(0, 500) + error.message.slice(0, 120),
+              ),
+            )
+          else resolve(stdout)
+        },
+      )
+      child.stdin?.on('error', () => {}).end(code)
+    })
+  } catch (err) {
+    await execute('docker', ['rm', '--force', name], 5000).catch(() => {})
+    throw err
+  }
+}
 // An exit of 137 alone could also be an external kill. Require the daemon's
 // ordered memory and death events for this exact ephemeral container.
 export function memoryReceipt(name: string, events: string, start: number, end: number) {

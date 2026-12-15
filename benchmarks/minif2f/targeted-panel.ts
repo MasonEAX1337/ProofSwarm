@@ -21,10 +21,10 @@ export function save(key: string, data: unknown) {
     flush: true,
   })
 }
-type Parent = { task: Task; phase: number; proof: string; log: string; source: string }
+export type Parent = { task: Task; phase: number; proof: string; log: string; source: string }
 export type Case = Parent & { gap: Gap; ms: number }
 const limits = { scans: 240, ms: 900000, timeout: 60000, target: 36, minimum: 2, look: 60 }
-export function archive() {
+export function archive(mode: 'lemma' | 'reference' = 'lemma') {
   const difficulty = difficultyPanel().tasks
   const net = proofnet().tasks.slice(0, 72)
   const pools = [
@@ -84,10 +84,12 @@ export function archive() {
               inputs.has(source) ||
               limit ||
               !log.trim() ||
-              log.length > 1800 ||
-              (log.match(/⊢/g)?.length ?? 0) > 1 ||
               /maximum|timeout|out of memory/i.test(log) ||
-              !/^have [^ :\n]+ : .+ :=/m.test(proof)
+              (mode === 'reference'
+                ? log.length >= 4000
+                : log.length > 1800 ||
+                  (log.match(/⊢/g)?.length ?? 0) > 1 ||
+                  !/^have [^ :\n]+ : .+ :=/m.test(proof))
             )
               continue
             inputs.set(source, { task: t, proof, phase, source, log })

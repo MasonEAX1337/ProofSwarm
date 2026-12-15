@@ -101,7 +101,13 @@ export type Pair = {
   results: Record<Arm, RecordArm>
 }
 const win = (x: RecordArm) => Number(x.status === 'verified')
-export function path(rows: Pair[], arm: Arm, screenMs: number, tokens = Infinity, ms = Infinity) {
+export function path<A extends string>(
+  rows: { results: Record<A, RecordArm> }[],
+  arm: A,
+  screenMs: number,
+  tokens = Infinity,
+  ms = Infinity,
+) {
   const used = cost()
   used.checkerMs = used.activeMs = screenMs
   let verified = 0
