@@ -1,3 +1,4 @@
+import { timeoutCharge } from '../benchmarks/minif2f/targeted-panel.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BudgetLedger } from '../server/forecast/ledger.ts'
@@ -241,4 +242,13 @@ test('separate synthetic cohort has its own report and shares one cap without re
   } finally {
     db.close()
   }
+})
+test('only a timeout on the exact next source can close a screen within its cap', () => {
+  const binding = { tip: 'abc', source: 'def', code: '123' }
+  const x = { binding, count: 5, ms: 60100 }
+  assert.equal(timeoutCharge(x, binding, 5, 790000), 60100)
+  assert.throws(() => timeoutCharge(x, { ...binding, source: 'another' }, 5, 0))
+  assert.throws(() => timeoutCharge(x, binding, 6, 0))
+  assert.throws(() => timeoutCharge({ ...x, ms: 1 }, binding, 5, 0))
+  assert.throws(() => timeoutCharge(x, binding, 5, 840000))
 })

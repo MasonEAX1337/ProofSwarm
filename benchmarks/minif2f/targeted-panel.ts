@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { contestWorker, contestWorkerHash } from '../../server/mathlib.ts'
 import { sha, versions } from '../../verifier/official/pins.ts'
@@ -116,15 +116,41 @@ function archive() {
   }
   return { spec, parents }
 }
-export async function screen(mode: 'scan' | 'audit') {
+// Close only a timed-out *next* diagnostic. Never launch a replacement,
+// accept a partial state, or remove an existing record from the prefix.
+export function timeoutCharge(
+  event: { count: number; ms: number; binding: unknown },
+  binding: unknown,
+  count: number,
+  spent: number,
+) {
+  assert.equal(event.count, count)
+  assert.deepEqual(event.binding, binding)
+  assert(
+    Number.isSafeInteger(event.ms) && event.ms >= limits.timeout && spent + event.ms <= limits.ms,
+  )
+  return event.ms
+}
+export async function screen(mode: 'scan' | 'audit' | 'close-timeout') {
   const { spec, parents } = archive()
   if (mode === 'scan') save('sources', spec)
-  assert.deepEqual(load('sources'), spec)
+  const frozen = load('sources')
+  const interrupted = existsSync(dir + 'interruption.json')
+  assert(mode !== 'close-timeout' || interrupted)
+  const event = interrupted ? load('interruption') : null
+  // The original scanner at 2efc74f recorded the timeout and halted.
+  // Accept that revision only for an interrupted archive. All inputs,
+  // locator code, limits, output hashes and input order must still match.
+  const previous = 'd0c2d9dc0e4ebd1d52520f27a4ad979bab479918e73062d3171dc9af02b0a9bf'
+  if (interrupted && frozen.files.at(-1) === previous)
+    assert.deepEqual(frozen, { ...spec, files: [...spec.files.slice(0, -1), previous] })
+  else assert.deepEqual(frozen, spec)
   const selected: Case[] = []
   const families = new Set<string>()
   let ms = 0,
     count = 0,
-    tip = hash(spec)
+    tip = hash(frozen)
+  let timeoutMs = 0
   for (const p of parents) {
     if (
       count >= limits.scans ||
@@ -137,6 +163,16 @@ export async function screen(mode: 'scan' | 'audit') {
     const input = probe(p.task, p.proof)
     const name = 'scan-' + count
     const binding = { tip, source: p.source, code: sha(input.code) }
+    if (interrupted && count === event.count) {
+      assert(
+        !existsSync(dir + name + '.json') &&
+          read(dir + 'screen.log').includes('Error: Worker timed out'),
+      )
+      timeoutMs = timeoutCharge(event, binding, count, ms)
+      ms += timeoutMs
+      tip = hash(event)
+      break
+    }
     if (mode === 'scan') {
       const start = performance.now()
       try {
@@ -163,21 +199,23 @@ export async function screen(mode: 'scan' | 'audit') {
       console.error(JSON.stringify({ count, ms, eligible: selected.length }))
   }
   assert.equal(new Set(selected.map((c) => c.task.statementHash)).size, selected.length)
+  assert.equal(!!timeoutMs, interrupted)
   const result = {
     tip,
     candidates: parents.length,
     scanned: count,
+    timeoutMs,
     ms,
     eligible: selected.length,
     panel: hash(selected),
   }
-  if (mode === 'scan') save('screen', result)
+  if (mode !== 'audit') save('screen', result)
   assert.deepEqual(load('screen'), result)
   return { selected, result }
 }
 if (import.meta.main) {
   const mode = process.argv[2]
-  assert(mode === 'scan' || mode === 'audit' || mode === 'inventory')
+  assert(mode === 'scan' || mode === 'audit' || mode === 'inventory' || mode === 'close-timeout')
   if (mode === 'inventory') {
     const { parents } = archive()
     console.log({
