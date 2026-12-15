@@ -13,6 +13,8 @@ import { generate, leanFailure } from './official.ts'
 
 type Row = Pick<Candidate, 'id' | 'family'> & { ok: boolean; fault: boolean; source?: string }
 export type Packet = {
+  // Absent only on historical packets. Their exact prompts remain auditable.
+  format?: 'tactics'
   target: Candidate
   qualified: string
   helper: string
@@ -145,10 +147,12 @@ export function prepareTransfer(ledger: BudgetLedger, digest: string): Packet {
       'benchmarks/minif2f/threads.ts',
       'server/lemmas.ts',
       'server/attempt.ts',
+      'server/proofs.ts',
     ].map((x) => sha(readFileSync(x, 'utf8'))),
   )
   return {
     target,
+    format: 'tactics',
     ...m,
     parent: prior.digest,
     screen: digest,

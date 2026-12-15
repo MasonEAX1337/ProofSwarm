@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { z } from 'zod'
+import { formatSchema } from '../../benchmarks/minif2f/threads.ts'
 import { transfer } from '../../benchmarks/campaign/gates.ts'
 import { sha } from '../../verifier/official/pins.ts'
 import { guideAttempt } from '../attempt.ts'
@@ -63,6 +64,11 @@ function task(p: Packet, slot: 1 | 2): Task {
     [
       'You are an independent Lean 4.33.1 proof writer. Return JSON with proof and note. No tools, source search, placeholders, declaration commands, or invocation of the target or its variants. The proof is checked outside the imported namespace.',
       'Only the stated definitions and ordinary library facts are available. Use fully qualified identifiers. Do not guess names of specialized theorems. Establish any additional facts you need.',
+      ...(p.format
+        ? [
+            'Put only the tactics after := by in proof. Omit the leading by and initial indentation. Keep indentation inside nested blocks.',
+          ]
+        : []),
       helper
         ? 'Prove the assigned prerequisite. No other writer will repair it.'
         : 'Prove the entire original statement. The listed local fact was independently verified and is in scope under its exact name. Use it directly when applicable.',
@@ -76,6 +82,7 @@ function task(p: Packet, slot: 1 | 2): Task {
     statement,
   )
   return {
+    ...(p.format ? { format: p.format } : {}),
     agent: 'writer-' + slot,
     slot,
     wave: slot,
@@ -163,6 +170,7 @@ function binding(s: State, slot: 1 | 2) {
   const { prompt, ...data } = task(s.packet, slot)
   return {
     ...data,
+    ...(data.format ? { schemaHash: hash(formatSchema(data.format)) } : {}),
     idempotency: key + '/' + slot,
     promptHash: sha(prompt),
     parent: slot === 2 ? s.checks[0].sourceHash : null,
@@ -180,6 +188,7 @@ export function inspectTransfer(db: BudgetLedger) {
   assert(first?.kind === 'decision' && first.detail.packet, 'No bound transfer experiment')
   const p = first.detail.packet as Packet
   assert.equal(first.detail.digest, hash(p))
+  assert(p.format === undefined || p.format === 'tactics')
   assert.deepEqual(first.detail.limits, limits)
   const s = initial(p, first.time)
   let ticket = '',
@@ -242,7 +251,8 @@ export function inspectTransfer(db: BudgetLedger) {
         s.checks.push(c)
       } else if (d.status) {
         const decision = decide(s, row.time)
-        if (d.status !== 'invalid_run') assert('stop' in decision && decision.stop === d.status)
+        if (d.phase === undefined) assert('stop' in decision && decision.stop === d.status)
+        else assert(d.status === 'invalid_run')
         status = d.status as Status
       } else throw Error('Unexpected transfer event')
     }

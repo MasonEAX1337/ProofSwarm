@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BudgetLedger } from '../server/forecast/ledger.ts'
 import { hash, type Candidate } from '../server/campaign/manifest.ts'
+import { formatSchema } from '../benchmarks/minif2f/threads.ts'
+import { classifySubmission } from '../server/proofs.ts'
+import * as evidence from '../server/campaign/transfer-evidence.ts'
 import { symbolFor } from '../server/lemmas.ts'
 import { definitions, firstCandidate, type Packet } from '../server/campaign/transfer-input.ts'
 import {
@@ -73,7 +76,7 @@ test('T17 send only the referenced definition closure, reject answer-bearing and
     assert.throws(() => definitions('Example', ['claim'], text.replace('used 3', bad)))
   assert.throws(() => definitions('Example', ['claim'], text + '\ndef claim : Prop := False'))
 })
-function fixture() {
+function fixture(packet = pack) {
   let now = 100
   const db = new BudgetLedger(':memory:', () => now)
   const prompts: string[] = []
@@ -107,7 +110,7 @@ function fixture() {
       }
     },
   }
-  const run = () => runTransfer(db, pack, io)
+  const run = () => runTransfer(db, packet, io)
   return { run, db, io, prompts, checks, advance: (ms: number) => (now += ms) }
 }
 test('T17 no live consent by default, no stale, extra or altered request', () => {
@@ -249,5 +252,66 @@ test('T17 original failure, wrong deletion, wrong replay, same writer, ignored h
     assert.equal(r.calls, 2)
     assert.equal(r.credit, false, fault)
     if (fault === 'consumer') assert.deepEqual(h.checks, ['helper', 'consumer'])
+  }
+})
+
+test('T17 bind tactic-only generation to both new prompts without changing legacy reservations', async () => {
+  const legacy = fixture()
+  await legacy.run()
+  const h = fixture({ ...pack, format: 'tactics' })
+  const r = await h.run()
+  assert.equal(r.status, 'transfer_verified')
+  const schema = formatSchema('tactics')
+  const pattern = new RegExp((schema.properties.proof as { pattern: string }).pattern)
+  for (const proof of ['by', ' by exact h', 'by\n  trivial', '\n\tby exact h', 'by;', '  '])
+    assert(!pattern.test(proof), proof)
+  for (const proof of [
+    'by_cases h : P',
+    'by_contra h',
+    'exact ⟨h, by decide⟩',
+    '  rfl',
+    'bound',
+    '· exact h',
+    'simp\n  [h]',
+  ])
+    assert(pattern.test(proof), proof)
+  for (const i of [0, 1]) {
+    assert.match(h.prompts[i], /after := by.*[Oo]mit the leading by/)
+    assert(!legacy.prompts[i].includes('after := by'))
+    assert.notEqual(r.answers[i].promptHash, inspectTransfer(legacy.db).answers[i].promptHash)
+  }
+  for (const row of h.db.events(key))
+    if (row.kind === 'reserve') {
+      assert.equal(row.request.context?.format, 'tactics')
+      assert.equal(row.request.context?.schemaHash, hash(schema))
+    }
+  assert.deepEqual(inspectTransfer(h.db), r)
+})
+test('T17 a format failure identifies the writer, cannot leak text or count as Lean evidence', async () => {
+  const failure = classifySubmission(JSON.stringify({ proof: 'by exact secret', note: '' }), true)
+  assert(!failure.ok && failure.reason === 'leading_by')
+  for (const slot of [1, 2]) {
+    const h = fixture(),
+      normal = h.io.write
+    h.io.write = async (...args) =>
+      args[0].slot === slot
+        ? { tokens: 200, error: 'format', issue: failure.reason }
+        : normal(...args)
+    const r = await h.run()
+    assert.equal(r.status, 'invalid_run')
+    assert.equal(r.calls, slot)
+    assert.equal(r.tokens, slot === 1 ? 200 : 300)
+    assert.equal(r.credit, false)
+    assert.equal(r.verified, false)
+    assert.deepEqual(h.checks, slot === 1 ? [] : ['helper'])
+    assert.deepEqual(evidence.formatFailure(r), {
+      role: slot === 1 ? 'helper' : 'consumer',
+      reason: 'leading_by',
+    })
+    assert(!JSON.stringify(h.db.events(key)).includes('secret'))
+    assert.deepEqual(inspectTransfer(h.db), r)
+    await assert.rejects(h.run())
+    r.answers.at(-1)!.issue = 'secret'
+    assert.equal(evidence.formatFailure(r)?.reason, 'unclassified')
   }
 })

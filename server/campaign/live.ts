@@ -6,7 +6,7 @@ import type { IO } from './controller.ts'
 // One ephemeral thread, one request, one metered turn. No implicit retry.
 export const write: IO['write'] = async (task, ms, target) => {
   const end = Date.now() + ms
-  const process = writerProcess('medium', 'attempt')
+  const process = writerProcess('medium', task.format ?? 'attempt')
   try {
     await process.open()
     if (Date.now() >= end) throw Error('Writer admission expired')

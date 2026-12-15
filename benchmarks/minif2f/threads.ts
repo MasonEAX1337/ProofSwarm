@@ -108,7 +108,19 @@ const config = [
   ),
 ]
 export type Format = 'original' | 'attempt' | 'rated'
-export function formatSchema(format: Format) {
+type WriterFormat = Format | 'tactics'
+export function formatSchema(format: WriterFormat) {
+  // The transfer checker supplies := by. Constrain just the first token,
+  // allowing by_cases, by_contra and nested blocks. Keep the independent
+  // server-side filter unchanged even if the provider ignores the pattern.
+  if (format === 'tactics')
+    return {
+      ...attemptSchema,
+      properties: {
+        ...attemptSchema.properties,
+        proof: { type: 'string', pattern: '^\\s*([^\\sb]|b[^y]|by[A-Za-z0-9_])' },
+      },
+    }
   if (format === 'rated')
     return {
       ...attemptSchema,
@@ -117,7 +129,7 @@ export function formatSchema(format: Format) {
     }
   return format === 'attempt' ? attemptSchema : proofSchema
 }
-export function writerProcess(effort: Effort, format?: Format) {
+export function writerProcess(effort: Effort, format?: WriterFormat) {
   const outputSchema = formatSchema(format ?? 'original')
   const cwd = mkdtempSync(join(tmpdir(), 'proofswarm-ephemeral-'))
   const env = { ...process.env }

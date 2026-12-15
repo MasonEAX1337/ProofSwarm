@@ -36,18 +36,30 @@ function TransferPanel({ result: r, owner }: { result: Transfer; owner: string |
       ? 'Interrupted'
       : !r.audited
         ? 'Audit pending'
-        : words(r.status)
-  const explanation = r.credit
-    ? 'The original passed twice. Deleting the checked fact caused the expected missing-name error.'
-    : r.status === 'helper_rejected'
-      ? 'Lean rejected the prerequisite. The second writer was never called.'
-      : r.status === 'original_rejected'
-        ? 'The second writer received a checked fact. Lean rejected the complete proof.'
-        : r.verified
-          ? 'The original passed twice. A necessary dependency was not established.'
-          : running
-            ? 'Only an accepted prerequisite can unlock the second writer.'
-            : 'No transfer credit. Inspect the local audit before planning another experiment.'
+        : r.status === 'invalid_run' && r.formatFailure
+          ? 'Invalid format'
+          : words(r.status)
+  const failure = r.formatFailure
+  const explanation = failure
+    ? [
+        failure.reason === 'leading_by'
+          ? 'The proof started with “by”. The checker already supplies it.'
+          : 'The response failed the submission check (' + words(failure.reason) + ').',
+        failure.role === 'helper'
+          ? 'Lean never received a helper proof. The second writer was never called.'
+          : 'The helper passed. Lean never received the second writer’s proof.',
+      ].join(' ')
+    : r.credit
+      ? 'The original passed twice. Deleting the checked fact caused the expected missing-name error.'
+      : r.status === 'helper_rejected'
+        ? 'Lean rejected the prerequisite. The second writer was never called.'
+        : r.status === 'original_rejected'
+          ? 'The second writer received a checked fact. Lean rejected the complete proof.'
+          : r.verified
+            ? 'The original passed twice. A necessary dependency was not established.'
+            : running
+              ? 'Only an accepted prerequisite can unlock the second writer.'
+              : 'No transfer credit. Inspect the local audit before planning another experiment.'
   return (
     <section className="panel cPanel transferPanel" aria-label="C2 helper transfer">
       <div className="pageHead">

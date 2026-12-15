@@ -14,6 +14,7 @@ export type Task = {
   dependencies: string[]
   parents: number[]
   prompt: string
+  format?: 'tactics'
 }
 export type Job = Pick<Task, 'slot' | 'role' | 'key' | 'statement' | 'dependencies'> & {
   proof: string

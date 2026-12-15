@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { sha } from '../../verifier/official/pins.ts'
+import { submissionIssue } from '../proofs.ts'
 import { byId } from '../official.ts'
 import { packageAccepted } from '../evaluation.ts'
 import { type Lemma, symbolFor, proveHelper, closure, inspectHelper } from '../lemmas.ts'
@@ -102,7 +103,9 @@ export function auditTransfer(db: BudgetLedger) {
 export async function replayTransfer(db: BudgetLedger) {
   const r = auditTransfer(db)
   const p = r.packet
-  assert(r.checks.length && p.environment.image === environment().image)
+  if (!r.checks.length)
+    return { status: 'no_checked_source', calls: 0, ledger: r.digest, matches: [] }
+  assert.equal(p.environment.image, environment().image)
   const workers = new Set(r.checks.map((c) => c.worker))
   const matches = []
   for (const c of r.checks.filter((c) => c.role !== 'replay')) {
@@ -131,7 +134,20 @@ export async function replayTransfer(db: BudgetLedger) {
       normalizedMatch: normalizedDiagnostic(log) === normalizedDiagnostic(c.log),
     })
   }
-  return { calls: 0, ledger: r.digest, matches }
+  return { status: 'replayed', calls: 0, ledger: r.digest, matches }
+}
+export function formatFailure(r: Result) {
+  const answer = r.answers.at(-1)
+  if (answer?.error !== 'format') return null
+  const issue = submissionIssue.safeParse(answer.issue)
+  return {
+    role: answer.slot === 1 ? 'helper' : 'consumer',
+    reason: issue.success
+      ? issue.data
+      : answer.issue === 'self_reference'
+        ? 'self_reference'
+        : 'unclassified',
+  }
 }
 export function summary(db: BudgetLedger) {
   if (!db.events(key).length) return null
@@ -142,6 +158,7 @@ export function summary(db: BudgetLedger) {
     target: r.packet.target.id,
     helper: r.packet.helper,
     status: r.status,
+    formatFailure: formatFailure(r),
     audited,
     credit: audited && r.credit,
     verified: audited && r.verified,

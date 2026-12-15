@@ -31,6 +31,7 @@ async function run(db: BudgetLedger) {
       limits,
       model: p.environment.model,
       effort: 'medium',
+      format: p.format,
       calls: 0,
       goal: p.qualified,
       helper: p.helper,

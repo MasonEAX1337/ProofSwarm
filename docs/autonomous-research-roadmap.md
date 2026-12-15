@@ -1,6 +1,6 @@
 # ProofSwarm · Autonomous mathematical research
 
-**Living specification · Revision 3 · 15 December 2026**
+**Living specification · Revision 4 · 15 December 2026**
 
 Baseline [v1.5.0](https://github.com/MasonEAX1337/ProofSwarm/tree/v1.5.0) · [First campaign](#c1--one-complete-autonomous-campaign) · [Acceptance tests](#acceptance-tests) · [Later campaigns](#after-the-first-campaign) · [Decision log](#decision-log)
 
@@ -352,6 +352,8 @@ npm run transfer -- replay
 
 Run launch in the foreground. The campaign page shows the experiment separately from C1 and cannot dispatch another writer. A crash leaves the one-time binding in place. Do not relaunch or refund uncertain usage. A replay checks the archived bytes in fresh workers without changing the original verdict. Results, necessary definitions, worker receipts, and the event history stay in ignored local storage. See [the audit implementation](../server/campaign/transfer-evidence.ts) and [failure controls](../tests/transfer.test.ts).
 
-**Interpretation.** A helper rejection means the consumer never saw a fact. A rejected original means exposure occurred without a verified proof. A verified original with no necessary dependency earns only mathematical credit. Only a checked, used, deletion-dependent helper earns T17 credit. Never infer a performance advantage or a success rate from one observation. Review the local decision and obtain a separate allowance before any further inference.
+**Submission format.** Each new transfer manifest binds the tactic-only format. Both writers are told that the wrapper supplies `:= by`. The output schema excludes a standalone opening `by` while allowing `by_cases`, `by_contra` and nested blocks. Verify the schema digest and prompt against the reservation. Preserve the original prompt for older records. The independent validator still rejects malformed responses. Never strip a prefix, log rejected text, reissue a turn or substitute a new theorem.
+
+**Interpretation.** An invalid format is a failure before the submitted proof reaches Lean. Record the writer and a bounded reason. The audit checks the decision and accounting. If there are no checked sources, replay reports `no_checked_source` with zero matches. This provides no evidence about proof validity. A helper rejection means the consumer never saw a fact. A rejected original means exposure occurred without a verified proof. A verified original with no necessary dependency earns only mathematical credit. Only a checked, used, deletion-dependent helper earns T17 credit. Never infer a performance advantage or a success rate from one observation. Review the local decision and obtain a separate allowance before any further inference.
 
 **C3 feasibility.** The offline sensitivity calculation uses an exact two-sided paired test at 5% for a five-point lift. The grid varies assumed discordance, counts independent families only and reports rejection power. It is a planning calculation. It does not include replication, effect-size, missingness or cohort guard requirements for promotion. Do not fit an effect or discordance rate to one campaign.
