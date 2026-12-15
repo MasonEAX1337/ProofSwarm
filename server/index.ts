@@ -1,3 +1,4 @@
+import { summary as transferSummary } from './campaign/transfer-evidence.ts'
 import { service, prepare } from './campaign/service.ts'
 import { saved } from './campaign/store.ts'
 import { authorization } from './campaign/access.ts'
@@ -162,7 +163,11 @@ app.use('/api/campaigns', (req, res, next) => {
 const failure = 'Campaign evidence unavailable or invalid. Inspect the local ledger.'
 app.get('/api/campaigns', (_req, res) => {
   try {
-    res.json({ run: campaign.read(), owner: campaign.lock.owner() ?? null })
+    res.json({
+      run: campaign.read(),
+      transfer: transferSummary(ledger),
+      owner: campaign.lock.owner() ?? null,
+    })
   } catch {
     res.status(409).json({ error: failure })
   }
@@ -178,11 +183,9 @@ app.post('/api/campaigns/preview', (req, res) => {
   try {
     res.json(prepare().plan)
   } catch {
-    res
-      .status(409)
-      .json({
-        error: 'Install the pinned catalogue and reconcile the exposure register before preview.',
-      })
+    res.status(409).json({
+      error: 'Install the pinned catalogue and reconcile the exposure register before preview.',
+    })
   }
 })
 app.post('/api/campaigns', async (req, res) => {
@@ -193,11 +196,9 @@ app.post('/api/campaigns', async (req, res) => {
     await campaign.advance({ consent, plan }, () => res.status(202).json({ id: 'first' }))
   } catch {
     if (!res.headersSent)
-      res
-        .status(409)
-        .json({
-          error: 'Cannot start. Check the runner, login, one-time allowance and sealed preview.',
-        })
+      res.status(409).json({
+        error: 'Cannot start. Check the runner, login, one-time allowance and sealed preview.',
+      })
   }
 })
 app.get('/api/campaigns/first/export', (_req, res) => {

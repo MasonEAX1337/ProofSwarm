@@ -1,6 +1,6 @@
 # ProofSwarm · Autonomous mathematical research
 
-**Living specification · Revision 2 · 15 December 2026**
+**Living specification · Revision 3 · 15 December 2026**
 
 Baseline [v1.5.0](https://github.com/MasonEAX1337/ProofSwarm/tree/v1.5.0) · [First campaign](#c1--one-complete-autonomous-campaign) · [Acceptance tests](#acceptance-tests) · [Later campaigns](#after-the-first-campaign) · [Decision log](#decision-log)
 
@@ -326,10 +326,32 @@ Keep the original policy and its time limits frozen for replay. A checked split 
 
 Run `node benchmarks/campaign/gates.ts first --offline` on a complete local campaign. This validates the journal, tests whether an actual helper was necessary when applicable, and screens one additional statement per remaining split family with a serial, isolated verifier. The screen qualifies only simple definition names already in the statement. It checks exact type equality and recombination under assumptions without requesting proofs. A failed packet remains excluded. Missing or incompatible frozen training data leaves retrieval unsupported. This command has no writer path.
 
-**D07 · Change the cooperation test.** Testing a two-helper launch alongside a direct writer makes exposure depend on setup latency. Keep the full C1 fallback for operational runs. For the next mechanism test, isolate a single prerequisite. The offline screen accepts only type identities and hypothetical recombinations. A future controller must bind qualified names to the unchanged original, preflight the incomplete control, and reserve the deletion worker before any new writer call. Never promote a screened statement to a verified result.
+**D07 · Change the cooperation test.** Testing a two-helper launch alongside a direct writer makes exposure depend on setup latency. Keep the full C1 fallback for operational runs. For the next mechanism test, isolate a single prerequisite. The offline screen accepts only type identities and hypothetical recombinations. The transfer controller binds qualified names to the unchanged original, checks an incomplete control, and reserves the deletion worker before any new writer call. Never promote a screened statement to a verified result.
 
-**C2 design for a separate decision.** Use the first feasible new development family in sealed order, after reconciling all exposure again. Never alter an earlier campaign. Require an incomplete control, exact pinned type, checked recombination and sufficient reserve. One writer attempts the first prerequisite in the locked graph. Only after Lean accepts it does the second writer receive the checked fact and attempt the original theorem. Count T17 only after two complete acceptances and an isolated deletion test producing the expected missing name. A scripted composition or a direct proof that ignores the helper earns no transfer credit.
+**C2 · One separately authorized experiment.** Use the first feasible new development family in sealed order, after reconciling all exposure again. Never alter an earlier campaign. Require an incomplete control, exact pinned type, checked recombination and sufficient reserve. One writer attempts the first prerequisite in the locked graph. Only after Lean accepts it does the second writer receive the checked fact and attempt the original theorem. Count T17 only after two complete acceptances and an isolated deletion test producing the expected missing name. A scripted composition or a direct proof that ignores the helper earns no transfer credit.
 
-**Proposed cap, currently unauthorized.** One target, two medium turns, 40,000 jointly reported tokens with post-call overshoot risk, one verifier and 20 elapsed minutes. Protect 930 seconds after preflight for two generations, one helper check, two full checks, one deletion check and cleanup. Stop before spending if that reserve fails. End on the first failed prerequisite, integrity issue, unknown usage, overrun or failed original. Never replace the target. A pass changes only the decision to investigate cooperation further.
+**One-time allowance.** One target, two medium turns, 40,000 jointly reported tokens with post-call overshoot risk, one verifier and 20 elapsed minutes. Protect 930 seconds after preflight for two generations, one helper check, two full checks, one deletion check and cleanup. Stop before spending if that reserve fails. End on the first failed prerequisite, integrity issue, unknown usage, overrun or failed original. Never replace the target. A pass changes only the decision to investigate cooperation further.
+
+### C2 operator runbook
+
+The [C2 controller](../server/campaign/transfer.ts) uses a separate one-time key in the same ledger and shares the runner with C1. The [input checks](../server/campaign/transfer-input.ts) require an intact C1 receipt, a matching frozen screen, identical inventory, the original family order and the current environment. The screen digest is the full 64-character value printed by the offline gate command. Preserve that original file. A later scan cannot renew an allowance.
+
+```sh
+# Both commands are offline. Supply the original digest in SCREEN.
+npm run transfer -- preview --screen "$SCREEN"
+npm run transfer -- rehearse --screen "$SCREEN"
+
+# Use the printed MANIFEST only with explicit unused C2 authorization.
+npm run transfer -- start --manifest "$MANIFEST" --live --accept-reported-metering
+
+# Inspect an existing experiment. These commands cannot start inference.
+npm run transfer -- status
+npm run transfer -- audit
+npm run transfer -- replay
+```
+
+Run launch in the foreground. The campaign page shows the experiment separately from C1 and cannot dispatch another writer. A crash leaves the one-time binding in place. Do not relaunch or refund uncertain usage. A replay checks the archived bytes in fresh workers without changing the original verdict. Results, necessary definitions, worker receipts, and the event history stay in ignored local storage. See [the audit implementation](../server/campaign/transfer-evidence.ts) and [failure controls](../tests/transfer.test.ts).
+
+**Interpretation.** A helper rejection means the consumer never saw a fact. A rejected original means exposure occurred without a verified proof. A verified original with no necessary dependency earns only mathematical credit. Only a checked, used, deletion-dependent helper earns T17 credit. Never infer a performance advantage or a success rate from one observation. Review the local decision and obtain a separate allowance before any further inference.
 
 **C3 feasibility.** The offline sensitivity calculation uses an exact two-sided paired test at 5% for a five-point lift. The grid varies assumed discordance, counts independent families only and reports rejection power. It is a planning calculation. It does not include replication, effect-size, missingness or cohort guard requirements for promotion. Do not fit an effect or discordance rate to one campaign.

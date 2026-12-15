@@ -14,6 +14,8 @@ npm run campaign -- preview --preset first
 npm run campaign -- rehearse --preset first
 ```
 
+The [checked helper experiment](docs/autonomous-research-roadmap.md#c2-operator-runbook) tests whether one verified prerequisite changes a different writer's complete proof. The campaign page displays its own checks, budget and verdict separately. Inspect a recorded experiment with `npm run transfer -- audit`.
+
 A fresh checkout has no private history. Reconcile prior exposure before evaluating a new target. Never use another checkout or another data directory to renew a consumed allowance.
 
 ## Stable workspace

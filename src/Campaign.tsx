@@ -1,3 +1,4 @@
+import type { summary as transferSummary } from '../server/campaign/transfer-evidence.ts'
 import { useEffect, useState } from 'react'
 import {
   ArrowRight,
@@ -20,10 +21,86 @@ import type { View } from '../server/campaign/store.ts'
 import type { Manifest } from '../server/campaign/manifest.ts'
 import './campaign.css'
 
-type Data = { run: View | null; owner: string | null }
+type Transfer = NonNullable<ReturnType<typeof transferSummary>>
+type Data = { run: View | null; owner: string | null; transfer?: Transfer | null }
 const count = (n: number | null) => (n === null ? 'Unknown' : n.toLocaleString('en-US'))
 const duration = (s: number) => Math.floor(Math.round(s) / 60) + 'm ' + (Math.round(s) % 60) + 's'
 const words = (s: string) => s.replaceAll('_', ' ')
+function TransferPanel({ result: r, owner }: { result: Transfer; owner: string | null }) {
+  const running = !r.ended && owner === r.id
+  const disposition = running
+    ? r.pending
+      ? 'Writer active'
+      : 'Verifying'
+    : !r.ended
+      ? 'Interrupted'
+      : !r.audited
+        ? 'Audit pending'
+        : words(r.status)
+  const explanation = r.credit
+    ? 'The original passed twice. Deleting the checked fact caused the expected missing-name error.'
+    : r.status === 'helper_rejected'
+      ? 'Lean rejected the prerequisite. The second writer was never called.'
+      : r.status === 'original_rejected'
+        ? 'The second writer received a checked fact. Lean rejected the complete proof.'
+        : r.verified
+          ? 'The original passed twice. A necessary dependency was not established.'
+          : running
+            ? 'Only an accepted prerequisite can unlock the second writer.'
+            : 'No transfer credit. Inspect the local audit before planning another experiment.'
+  return (
+    <section className="panel cPanel transferPanel" aria-label="C2 helper transfer">
+      <div className="pageHead">
+        <div className="cKicker">
+          <GitFork /> C2 · Helper transfer
+        </div>
+        <div className={r.credit ? 'cPill positive' : 'cPill'}>{disposition}</div>
+      </div>
+      <h2>{r.target}</h2>
+      <div className="cLine">
+        <span>First prerequisite</span>
+        <code>{r.helper}</code>
+      </div>
+      <p>{explanation}</p>
+      <div className="cLine">
+        <span>
+          <Layers />
+          {r.calls} / {r.limits.calls} calls
+        </span>
+        <span>
+          <Waypoints />
+          {r.pending && running ? 'Metering' : count(r.tokens)} / {count(r.limits.tokens)} tokens
+        </span>
+        <span>
+          <Clock3 />
+          {duration(((r.ended ?? Date.now()) - r.started) / 1000)} / 20m
+        </span>
+        {r.audited && (
+          <span>
+            <ShieldCheck />
+            Ledger reconciled
+          </span>
+        )}
+      </div>
+      {r.checks.map((c) => (
+        <details key={c.role}>
+          <summary>
+            {c.role === 'delete'
+              ? 'Without the helper'
+              : c.role === 'consumer'
+                ? 'Original proof'
+                : c.role === 'replay'
+                  ? 'Independent replay'
+                  : 'Helper proof'}{' '}
+            · {c.ok ? 'accepted' : 'rejected'} · {c.source.slice(0, 10)}
+          </summary>
+          {c.diagnostic && <pre>{c.diagnostic}</pre>}
+          <code>SHA-256 {c.source}</code>
+        </details>
+      ))}
+    </section>
+  )
+}
 function Plan({ plan, run }: { plan: Manifest; run?: View | null }) {
   const target = run?.target ?? plan.candidates[0]
   const graph = run?.outcome.graph
@@ -337,8 +414,14 @@ export function CampaignPage({ state, settings }: { state: State; settings: () =
             : 'Awaiting resume'
   return (
     <div className="campaign">
+      {data?.transfer && !fault && (
+        <>
+          <h1>Research campaigns</h1>
+          <TransferPanel result={data.transfer} owner={owner ?? null} />
+        </>
+      )}
       <div className="pageHead">
-        <h1>Research campaign</h1>
+        {data?.transfer && !fault ? <h2>C1 · Original campaign</h2> : <h1>Research campaign</h1>}
         <div className={verified ? 'cPill positive' : 'cPill'}>
           {verified ? <Check /> : <Waypoints />} {title}
         </div>
