@@ -30,9 +30,23 @@ const bad = await workspace(
 assert.equal(bad.calls, 0)
 assert.equal(bad.diagnostic?.line, 4)
 assert.match(bad.diagnostic.message, /Unknown constant `Nat.lt_succ_of_l`/)
-assert(bad.status === 'unverified' && !('verified' in bad))
+assert(bad.status === 'unverified' && !('verified' in bad) && !bad.ticket)
 assert.match(bad.reason, /hypothesis/)
+// A failed lookup is not proof of impossibility. Check the counterexample
+// against the exact proposition before shipping a no-writer control.
+const refutation = [
+  'import Mathlib',
+  'theorem missing_bound_refuted : ¬ (∀ (a b : ℕ), ' + examples.missing_bound.goal + ') := by',
+  '  intro h',
+  '  have h10 := h 1 0',
+  '  exact (by decide : ¬ ((1 : ℕ) < 0 + 1)) h10',
+  '#print axioms missing_bound_refuted',
+  '',
+].join('\n')
+const check = await contestWorker(refutation, 240000)
+assert(inspectHelper(refutation, 'missing_bound_refuted', check.code, check.out).ok)
 console.log({
+  counterexample: true,
   checks,
   sha256,
   independentRecheck: true,

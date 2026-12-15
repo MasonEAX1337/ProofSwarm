@@ -199,3 +199,22 @@ test('CLI default may resolve to one model, pinned settings still enforce exact 
   assert.throws(() => inferenceMetadata(out, { ...settings, model: 'another' }))
   assert.throws(() => inferenceMetadata('{"model":"another"}\n' + out, settings))
 })
+
+test('the refuted example still checks the draft but authorizes no retry, even on edited input', async () => {
+  const h = harness()
+  h.dependencies.worker = async (file) => {
+    h.files.push(file)
+    return {
+      code: 1,
+      out: message(file.includes('rfl') ? 'tactic failed' : 'Unknown constant `Nat.lt_succ_of_l`'),
+    }
+  }
+  for (const proof of [examples.missing_bound.proof, 'rfl']) {
+    const r = await h.run('repair', { id: 'missing_bound', proof })
+    assert(r.status === 'unverified' && !r.ticket && !r.calls && r.diagnostic?.line === 4)
+    assert.match(r.reason, /a = 1 and b = 0/)
+  }
+  assert.equal(h.files.length, 2)
+  assert.equal(h.lookups(), 0)
+  assert.equal(h.writes(), 0)
+})
