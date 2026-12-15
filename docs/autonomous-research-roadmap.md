@@ -1,6 +1,6 @@
 # ProofSwarm · Autonomous mathematical research
 
-**Living specification · Revision 1 · 15 December 2026**
+**Living specification · Revision 2 · 15 December 2026**
 
 Baseline [v1.5.0](https://github.com/MasonEAX1337/ProofSwarm/tree/v1.5.0) · [First campaign](#c1--one-complete-autonomous-campaign) · [Acceptance tests](#acceptance-tests) · [Later campaigns](#after-the-first-campaign) · [Decision log](#decision-log)
 
@@ -33,28 +33,34 @@ The product is the campaign. The editor is for inspecting, exporting or manually
 
 ### The operator's experience
 
-1. Choose **Research → New campaign**. The first preset offers public, pinned, non-reference **Known** and **Warmup** development problems. Show every resource limit, the data sent to the writer, the verification reserve and the possibility of an unsolved result. No private notebook or prior study is selected.
+1. Choose **Campaign → Preview campaign**. The first preset offers public, pinned, non-reference **Known** and **Warmup** development problems. Show every resource limit, the data sent to the writer, the verification reserve and the possibility of an unsolved result. No private notebook or prior study is selected.
 2. **Preview** shows eligibility, exclusions, a provisional selection, alternatives, evidence gaps, likely plan and cost limits. This is free of model calls. **Start campaign** binds a sealed plan to one allowance. Provide equivalent CLI commands.
 3. Watch the selected formal statement, why it was selected, visible agent assignments, checked dependency graph, elapsed and remaining resources, last observation, next decision and stop reason. Navigation and browser closure never control the worker.
 4. Open the final report. It must answer “What was attempted?”, “What changed after feedback?”, “What did Lean verify?”, “What did it cost?” and “What new evidence would justify another attempt?”. Replay from a fresh process with no model access.
 
 The service advances through `preview → sealed → selected → dispatch → check → decide`. A decision leads to another authorized wave, deterministic composition, final replay or a reasoned stop. Every terminal path goes through accounting and audit. The sealed preview fixes the pool and rule. Live selection recomputes the winner under that rule, records any exclusions and freezes the chosen input. Changes to the pool, policy, pins or authorization invalidate the preview. A pause is a checkpoint, never a new run.
 
-The proposed interface names below are acceptance targets. They are not commands shipped in v1.5.0. Build the CLI path first and expose the **same** orchestrator through the dashboard. The operator can do the entire run through either interface.
+The feature branch exposes [one campaign service](../server/campaign/service.ts) through the [CLI](../benchmarks/campaign/cli.ts) and [dashboard](../src/Campaign.tsx). Keep the server on localhost. Run commands at the repository root with the pinned Mathlib installation. Preview and rehearsal never dispatch a writer. Starting a campaign always requires a new explicit allowance. Preview cannot renew one.
 
 ```sh
-# Proposed interface. Both of these are offline.
+# No model calls. Copy MANIFEST from the preview output.
 npm run campaign -- preview --preset first
 npm run campaign -- rehearse --preset first
 
-# Only this operation can authorize new inference. Use one sealed manifest.
+# Only on a fresh, explicitly authorized installation. Never repeat a consumed grant.
 npm run campaign -- start --manifest "$MANIFEST" --live --accept-reported-metering
+ID=first
 npm run campaign -- status "$ID"
 npm run campaign -- audit "$ID"
 npm run campaign -- replay "$ID" --fresh
+npm run campaign -- export "$ID"
 ```
 
 Preview must return a sealed manifest path (`MANIFEST`) and start must return a campaign identifier (`ID`). Allow `pause`, `resume`, `stop` and `export` by campaign ID. Resume uses the original authorization and unspent balance. Replay checks mathematical evidence and accounting without generating proposals. Preview, rehearse, audit, export, replay, test and CI must have no model dispatch capability.
+
+Use `pause first`, `resume first` and `stop first` after `npm run campaign --`. Observe `status first` in a second terminal while the foreground CLI owns the run. A server-owned campaign continues after tab closure. A process crash requires explicit resume. An ambiguous reservation is never regenerated. Always preserve the original ignored `.data/forecast/dashboard.sqlite` and `.data/campaigns` tree. A new checkout without the exposure register cannot reproduce the same selection.
+
+The local CLI audit validates the saved manifest, offered-pool digest, source, charges, ordered events and separate receipt. Replay uses the same image fingerprint and a fresh process. Review `.data/campaigns/first/review.json` locally before disclosing any data. Even the filtered export includes mathematical source and diagnostics. The receipt detects changes relative to retained copies. Anyone able to replace all copies is outside this trust model. No writer can authorize its own proof.
 
 ### C1.1 · Select a problem without seeing an answer
 
@@ -105,7 +111,7 @@ Freeze prompts and information access at each wave boundary. Distinguish agent i
 
 ### C1.3 · Budget and failure semantics
 
-These are proposed limits for **one new development campaign**, effective only when explicitly authorized. Earlier study and pilot allowances do not roll over. The roadmap itself launches nothing.
+These are fixed limits for **one new development campaign**, effective only when explicitly authorized. Earlier study and pilot allowances do not roll over. The roadmap itself launches nothing.
 
 | Resource | C1 ceiling or rule |
 | --- | --- |
@@ -160,9 +166,9 @@ For a stopped run, replay at least the decisive whole-proof rejection in a fresh
 | C1.5 | [Runner](../server/runner.ts), [forecast queue](../server/forecast/queue.ts), [workspace jobs](../server/workspace/jobs.ts), [server](../server/index.ts) | Introduce one campaign service. Reuse interfaces and avoid coupling a research run to browser state. Serialize access to the existing local runner. |
 | C1.6 | [Overview](../src/Overview.tsx), [Experiments](../src/Research.tsx), [Forecast](../src/Forecast.tsx), [Graph](../src/Graph.tsx) | Provide launch, observation, controls, replay and final report. Keep manual edits separate. |
 
-Suggested new files are `server/campaign/{manifest,controller,decide,audit}.ts`, `benchmarks/campaign/cli.ts` and `src/Campaign.tsx`. Keep policy decisions pure where practical. Inject clocks, writers, verifier and ledger into the controller. Avoid a second accounting database or a second policy implementation. Do not change the meaning of earlier benchmark arms.
+Implemented modules cover [selection](../server/campaign/manifest.ts), [decisions](../server/campaign/decide.ts), [recovery and admission](../server/campaign/controller.ts), [verification](../server/campaign/official.ts) and [audit](../server/campaign/audit.ts). The policy sees only settled waves. Each writer has one ephemeral, ChatGPT-authenticated Codex turn. Fixtures inject their own clock, writers and verifier. They cannot unlock a live campaign.
 
-**Manifest example** · A proposed public preset, expanded locally into a strict immutable manifest before live launch. All digests, selected IDs and actual settings are resolved locally. Reject unknown keys, missing pins, duplicates and non-finite bounds.
+**Manifest example** · A conceptual public preset, expanded locally into a strict immutable manifest before live launch. All digests, selected IDs and actual settings are resolved locally. Reject unknown keys, missing pins, duplicates and non-finite bounds.
 
 ```json
 {
@@ -205,7 +211,7 @@ Use one **Campaign** page as the main research entry point. The first screen mus
 - **Before launch** show the exact formal goal and plain-language scope, catalogue status at the pinned revision, rejected alternatives, support for the proposed route, approval scope and hard versus metered limits. Label unsupported probability or time estimates `insufficient_evidence`.
 - **While running** show distinct agent assignments, live versus queued work, actual proof dependencies, checked facts, diagnostic handoffs, running costs, deadline, reserved verification time, pause and stop. Each change of course links to evidence. A selected role or prompt is never displayed as mathematical progress.
 - **At close** show the original claim, final status, complete proof or precise unresolved obstruction, replay result, actual spend and next justified action. Make the original source and sanitized audit view easy to inspect. A pending or failed recheck cannot display a verified badge.
-- Use the same service through proposed `/api/campaigns` routes for preview, create, read, pause, resume, stop, export and replay. Bind start to manifest digest, explicit live consent and an idempotency key. Reject stale previews, simultaneous starts and cross-origin writes. Observe by sequence number so reconnecting cannot duplicate work. No automatic launch on page load or server restart.
+- Use the same service through the `/api/campaigns` routes for preview, create, read, pause, resume, stop, export and replay. Bind start to manifest digest, explicit live consent and an idempotency key. Reject stale previews, simultaneous starts and cross-origin writes. Observe by sequence number so reconnecting cannot duplicate work. No automatic launch on page load or server restart.
 
 ## Acceptance tests
 
@@ -305,13 +311,25 @@ The linked specification governs the full conjunction of requirements. Passing a
 - Update at meaningful checkpoints with verified originals, unresolved targets, changed actions, actual resource consumption, dominant delay, next decision and an estimate based on observed throughput. Report engineering, CI and live campaign elapsed time separately. Do not use token counts as a proxy for elapsed time.
 - Keep a sanitized status table here, detailed evidence locally and implementation changes on a reviewable feature branch. Commit and push coherent changes, verify applicable CI and keep `main` and tags unchanged through C1. Never serialize access tokens, hidden reasoning or private research data into public outputs.
 
-| Stage | Status at specification | Evidence required to close |
+| Stage | Current decision | Evidence required to close |
 | --- | --- | --- |
-| C1 | Specified, static inventory checked | T01–T16, local audit and a written proceed, pivot or stop decision |
-| C2 | Pending | T17 and dependency evidence |
-| C3 | Pending | T18, a defensible comparison or documented inability to distinguish policies |
-| C4 | Existing mechanisms, deployment gates unresolved | T19 and per-capability gate decisions |
-| C5 | Existing helper library, incremental value unresolved | T20 and separate exposure and performance verdicts |
-| C6 | Pending | T21 and independently reviewable mathematical evidence |
+| C1 | Operational gate closed on the feature branch. Detailed evidence stays local. | T01–T16, local audit and a written proceed, pivot or stop decision |
+| C2 | Open. Isolate one checked transfer before comparing teams. | T17 and dependency evidence |
+| C3 | Defer comparative spending until the mechanism can engage and a powered design is feasible. | T18, a defensible comparison or documented inability to distinguish policies |
+| C4 | Abstain from prediction, use explicit reserves and measured costs. | T19 and per-capability gate decisions |
+| C5 | Cold start. Test actual compatibility before any prospective memory comparison. | T20 and separate exposure and performance verdicts |
+| C6 | No open-problem or publication authority. | T21 and independently reviewable mathematical evidence |
 
-**The next action is C1.1.** The first milestone review should show a real campaign report and its replay. If that is impossible, show the exact failed gate, what was spent, the isolated reproducer and the smallest change that could unblock it.
+### Next decision · can one verified fact change another writer's proof?
+
+Keep the original policy and its time limits frozen for replay. A checked split proves the plan is well typed. It does not establish that the prerequisites are affordable, useful or even attempted. Record the distinction in every report. If the full opening fails the 1,050-second admission threshold, preserve the fallback decision. An independent follow-up can address the cooperation question with two sequential calls.
+
+Run `node benchmarks/campaign/gates.ts first --offline` on a complete local campaign. This validates the journal, tests whether an actual helper was necessary when applicable, and screens one additional statement per remaining split family with a serial, isolated verifier. The screen qualifies only simple definition names already in the statement. It checks exact type equality and recombination under assumptions without requesting proofs. A failed packet remains excluded. Missing or incompatible frozen training data leaves retrieval unsupported. This command has no writer path.
+
+**D07 · Change the cooperation test.** Testing a two-helper launch alongside a direct writer makes exposure depend on setup latency. Keep the full C1 fallback for operational runs. For the next mechanism test, isolate a single prerequisite. The offline screen accepts only type identities and hypothetical recombinations. A future controller must bind qualified names to the unchanged original, preflight the incomplete control, and reserve the deletion worker before any new writer call. Never promote a screened statement to a verified result.
+
+**C2 design for a separate decision.** Use the first feasible new development family in sealed order, after reconciling all exposure again. Never alter an earlier campaign. Require an incomplete control, exact pinned type, checked recombination and sufficient reserve. One writer attempts the first prerequisite in the locked graph. Only after Lean accepts it does the second writer receive the checked fact and attempt the original theorem. Count T17 only after two complete acceptances and an isolated deletion test producing the expected missing name. A scripted composition or a direct proof that ignores the helper earns no transfer credit.
+
+**Proposed cap, currently unauthorized.** One target, two medium turns, 40,000 jointly reported tokens with post-call overshoot risk, one verifier and 20 elapsed minutes. Protect 930 seconds after preflight for two generations, one helper check, two full checks, one deletion check and cleanup. Stop before spending if that reserve fails. End on the first failed prerequisite, integrity issue, unknown usage, overrun or failed original. Never replace the target. A pass changes only the decision to investigate cooperation further.
+
+**C3 feasibility.** The offline sensitivity calculation uses an exact two-sided paired test at 5% for a five-point lift. The grid varies assumed discordance, counts independent families only and reports rejection power. It is a planning calculation. It does not include replication, effect-size, missingness or cohort guard requirements for promotion. Do not fit an effect or discordance rate to one campaign.

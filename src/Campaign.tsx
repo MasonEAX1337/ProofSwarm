@@ -22,7 +22,7 @@ import './campaign.css'
 
 type Data = { run: View | null; owner: string | null }
 const count = (n: number | null) => (n === null ? 'Unknown' : n.toLocaleString('en-US'))
-const duration = (s: number) => Math.floor(s / 60) + 'm ' + Math.floor(s % 60) + 's'
+const duration = (s: number) => Math.floor(Math.round(s) / 60) + 'm ' + (Math.round(s) % 60) + 's'
 const words = (s: string) => s.replaceAll('_', ' ')
 function Plan({ plan, run }: { plan: Manifest; run?: View | null }) {
   const target = run?.target ?? plan.candidates[0]
@@ -49,7 +49,9 @@ function Plan({ plan, run }: { plan: Manifest; run?: View | null }) {
       )}
       <p>
         {run?.target
-          ? run.probes.find((x) => x.id === run.target?.id)?.reason
+          ? run.outcome.graph
+            ? 'The original type and both subgoal types match the pinned declaration.'
+            : 'Direct route only. The goal did not pass the split check.'
           : 'The first eligible family with two type-checked prerequisites wins. Otherwise the first feasible direct proof takes priority.'}
       </p>
       {graph && (
@@ -64,7 +66,11 @@ function Plan({ plan, run }: { plan: Manifest; run?: View | null }) {
           ))}
           <div>
             <b>Original goal</b>
-            {run!.outcome.composition ? 'Composition attempted' : 'Direct route available'}
+            {run!.outcome.composition
+              ? 'Composition attempted'
+              : run!.ended
+                ? run!.outcome.mathematics
+                : 'Direct route available'}
           </div>
         </div>
       )}
@@ -141,7 +147,7 @@ function Trace({ run }: { run: View }) {
     <>
       <section className="panel cPanel">
         <h2>Writers and evidence</h2>
-        {!run.calls && (
+        {!run.calls && !run.ended && (
           <p>Checking the pinned statement, imports and proposed prerequisites before dispatch.</p>
         )}
         {[
@@ -163,7 +169,9 @@ function Trace({ run }: { run: View }) {
                 ? (a.issue ||
                     a.error ||
                     (checks.some((c) => c.slot === a.slot)
-                      ? 'Checked'
+                      ? checks.some((c) => c.slot === a.slot && c.ok)
+                        ? 'Accepted'
+                        : 'Rejected'
                       : run.ended
                         ? 'Unused'
                         : 'Queued')) +
@@ -306,6 +314,7 @@ export function CampaignPage({ state, settings }: { state: State; settings: () =
       working('')
     }
   }
+  const obstruction = run?.checks.at(-1)?.diagnostic.match(/error[^:]*: (.+)/)?.[1]
   const verified =
     audited &&
     run?.status === 'verified_in_budget' &&
@@ -530,9 +539,11 @@ export function CampaignPage({ state, settings }: { state: State; settings: () =
             <section className="panel cPanel">
               <h2>Campaign report</h2>
               <p>{run.reason}</p>
-              <p>
-                {run.outcome.mathematics} · {run.outcome.solved} complete proofs
-              </p>
+              {run.checks.at(-1)?.role === 'replay' && (
+                <p>Independent replay · {run.checks.at(-1)?.ok ? 'Accepted' : 'Rejected'}</p>
+              )}
+              {obstruction && <code>{obstruction}</code>}
+              <p>{run.outcome.solved} / 1 original proofs verified</p>
               <p>
                 {run.outcome.transfers.length} handoffs · {run.outcome.helpers.length} checked
                 helpers · {run.outcome.composition ? 'Composed' : 'No composition'}

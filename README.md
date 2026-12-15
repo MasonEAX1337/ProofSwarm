@@ -1,7 +1,22 @@
 # ProofSwarm
 
-[![Check proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml?query=branch%3Amain)
-[![Check official Mathlib targets](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=main)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml?query=branch%3Amain)
+[![Check proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=codex%2Fautonomous-research)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml?query=branch%3Acodex%2Fautonomous-research)
+[![Check official Mathlib targets](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=codex%2Fautonomous-research)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml?query=branch%3Acodex%2Fautonomous-research)
+
+## Autonomous research · feature branch
+
+Open [Campaign](http://127.0.0.1:3000/#campaign) after starting this checkout. Preview the eligible public theorem pool, inspect the proposed goal, and see which branches fit the shared allowance. Each live campaign ends with a local ledger, a replayable result or an explicit failure, and a record of what changed after Lean feedback. The [roadmap and runbook](docs/autonomous-research-roadmap.md#c1--one-complete-autonomous-campaign) distinguish an audited stop from a verified theorem.
+
+Use the same prerequisites as the stable workspace below. For a new research checkout, clone the `codex/autonomous-research` branch and follow the setup commands from `npm ci` onward. With a pinned installation, these checks send no prompts.
+
+```sh
+npm run campaign -- preview --preset first
+npm run campaign -- rehearse --preset first
+```
+
+A fresh checkout has no private history. Reconcile prior exposure before evaluating a new target. Never use another checkout or another data directory to renew a consumed allowance.
+
+## Stable workspace
 
 **Proof workspace · [v1.5.0](https://github.com/MasonEAX1337/ProofSwarm/releases/tag/v1.5.0) · [Product guide](docs/proof-workspace.md)**
 
