@@ -1,13 +1,24 @@
 # ProofSwarm
 
-[![Check proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml)
-[![Check official Mathlib targets](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=main)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml)
+[![Check proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=research%2Fcontrolled-search)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml?query=branch%3Aresearch%2Fcontrolled-search)
+[![Check official Mathlib targets](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=research%2Fcontrolled-search)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml?query=branch%3Aresearch%2Fcontrolled-search)
 
 ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check their work, and reallocates attempts using a UCB1 scheduler. The research question is whether sharing verified lemmas and failed attempts helps a team solve more theorems under the same attempt limit.
 
-**[Latest research](https://github.com/MasonEAX1337/ProofSwarm/tree/research/controlled-search)** · [Research commits](https://github.com/MasonEAX1337/ProofSwarm/commits/research/controlled-search/) · [Research CI checks](https://github.com/MasonEAX1337/ProofSwarm/actions?query=branch%3Aresearch%2Fcontrolled-search)
+**[Research roadmap](docs/predictive-search-roadmap.md)** · [Research commits](https://github.com/MasonEAX1337/ProofSwarm/commits/research/controlled-search/) · [Research CI checks](https://github.com/MasonEAX1337/ProofSwarm/actions?query=branch%3Aresearch%2Fcontrolled-search) · [Stable release](https://github.com/MasonEAX1337/ProofSwarm/tree/v1.0.0)
 
-Development on `research/controlled-search` covers proof difficulty, compute budgets and automatic Lean repairs. The links above follow that branch as it changes. The release code on `main` matches [v1.0.0](https://github.com/MasonEAX1337/ProofSwarm/tree/v1.0.0).
+## Proof repair experiments
+
+Can Lean fix an unknown theorem reference before another writer call? [Phase 16](docs/type-aware-retrieval.md) tries retrieved lemmas in the original proof context. A repair earns credit only when the complete theorem passes two independent checks. Whole-proof repair remains the default.
+
+With the [pinned Mathlib environment](docs/mathlib.md) ready, run `node benchmarks/minif2f/phase16.ts controls` to try the matcher on synthetic examples without model calls.
+
+| Question | Experiments |
+| --- | --- |
+| Which failures deserve another attempt? | [8 · Repair priority](docs/repair-priority.md) · [9 · Flexible budgets](docs/adaptive-repairs.md) |
+| Should the next attempt tackle a new problem? | [10 · Diagnostic signals](docs/diagnostic-choice.md) · [11 · Lean proof progress](docs/proof-progress.md) |
+| How much of a failed proof should change? | [12 · Local lemma edits](docs/targeted-repair.md) · [13 · Compiler locations](docs/diagnostic-repair.md) · [14 · Choosing the edit scope](docs/hybrid-repair.md) |
+| Which Mathlib lemmas fit the failed step? | [15 · Checked names and signatures](docs/mathlib-retrieval.md) · [16 · Type-aware repair](docs/type-aware-retrieval.md) |
 
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
