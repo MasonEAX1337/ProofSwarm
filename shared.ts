@@ -108,6 +108,7 @@ export type Run = Config & {
   cohort?: string
 }
 export type State = {
+  workspaceStage?: string
   busy: boolean
   docker: boolean
   mathlib: boolean

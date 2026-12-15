@@ -1,3 +1,4 @@
+import { workspaceService } from './workspace/service.ts'
 import { buildQueue, queueOrder } from './forecast/queue.ts'
 import { Guard, control, guardInput, launchAssessment } from './forecast/guard.ts'
 import { forecastAt } from './forecast/profile.ts'
@@ -120,6 +121,7 @@ const config = z.object({
 })
 const app = express()
 app.disable('x-powered-by')
+app.use('/api/workspace', express.json({ limit: '40kb' }))
 app.use(express.json({ limit: '8kb' }))
 app.use('/api', (req, res, next) => {
   res.set('Cache-Control', 'no-store')
@@ -132,6 +134,24 @@ app.use('/api', (req, res, next) => {
     return res.sendStatus(403)
   next()
 })
+const workspace = workspaceService()
+let workspaceStage: string | undefined
+for (const mode of ['repair', 'writer'] as const) {
+  app.post('/api/workspace/' + mode, async (req, res) => {
+    if (busy)
+      return res.status(409).json({ error: 'Another run is active. Wait for it to finish.' })
+    busy = true
+    try {
+      const result = await workspace(mode, req.body, (message) => {
+        workspaceStage = message
+      })
+      res.json(result)
+    } finally {
+      busy = false
+      workspaceStage = undefined
+    }
+  })
+}
 app.get('/api/state', (_req, res) =>
   res.json({
     runs,
@@ -140,6 +160,7 @@ app.get('/api/state', (_req, res) =>
     model,
     problems: [...problems, ...official],
     busy,
+    workspaceStage,
     docker,
     mathlib,
     mathlibTargets: snapshotSize(),

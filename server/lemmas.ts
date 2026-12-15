@@ -89,7 +89,7 @@ function source(module: string, claim: Claim, deps: Lemma[]) {
   ].join('\n')
 }
 
-const diagnostic = z.object({
+export const helperDiagnostic = z.object({
   fileName: z.literal('Helper.lean'),
   pos: z.object({ line: z.number(), column: z.number() }),
   severity: z.string(),
@@ -112,7 +112,7 @@ export function inspectHelper(code: string, name: string, status: number, out: s
     .filter((x) => x.trim())
     .flatMap((row) => {
       try {
-        return [diagnostic.parse(JSON.parse(row))]
+        return [helperDiagnostic.parse(JSON.parse(row))]
       } catch {
         return []
       }

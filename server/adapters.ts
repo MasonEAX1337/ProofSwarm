@@ -232,7 +232,9 @@ export function inferenceMetadata(out: string, settings: Settings) {
       throw new InferenceFault('Unexpected model event or tool invocation', category, out)
   }
   if (
-    [...observed].some((x) => x !== settings.model) ||
+    (settings.model === 'Codex default'
+      ? observed.size > 1
+      : [...observed].some((x) => x !== settings.model)) ||
     [...effort].some((x) => x !== settings.effort)
   )
     throw new InferenceFault('Inference configuration changed', 'settings', out)
