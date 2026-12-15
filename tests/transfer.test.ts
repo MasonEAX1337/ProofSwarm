@@ -76,6 +76,46 @@ test('T17 send only the referenced definition closure, reject answer-bearing and
     assert.throws(() => definitions('Example', ['claim'], text.replace('used 3', bad)))
   assert.throws(() => definitions('Example', ['claim'], text + '\ndef claim : Prop := False'))
 })
+test('T17 reconstruct scoped definitions and their transitive abbreviations in isolation', () => {
+  const text = [
+    'open Filter Real',
+    'namespace Example',
+    'abbrev σ := fun (x : ℕ) => x + 1',
+    'abbrev ignored := sorry',
+    'def increment (n : ℕ) : ℕ := σ n',
+    'def claim : Prop := ∀ᶠ n in atTop, increment n > n',
+    'theorem external : True := by trivial',
+  ].join('\n')
+  const { context, checks } = definitions('Example', ['claim'], text)
+  assert(context.startsWith('open Filter Real\nnamespace Example\nabbrev σ'))
+  assert(!/external|trivial|sorry|ignored/.test(context + checks))
+  assert(checks.startsWith('section\nopen Filter Real\nnamespace ProofSwarmDefinitions\n'))
+  for (const name of ['σ', 'increment', 'claim'])
+    assert(checks.includes('@ProofSwarmDefinitions.' + name + ' = @Example.' + name + ' := by rfl'))
+  assert(checks.endsWith('\nend'))
+  for (const unsafe of [
+    'sorry',
+    'by decide',
+    'answer',
+    'fun n => n\n  #eval 42',
+    'fun n => n\n  open Bad',
+    'fun n => n\n  end Example',
+  ])
+    assert.throws(() =>
+      definitions('Example', ['claim'], text.replace('fun (x : ℕ) => x + 1', unsafe)),
+    )
+  const untrusted = text.replace('open Filter Real', 'open UnknownNS')
+  const safe = definitions('Example', ['claim'], untrusted)
+  assert(!/UnknownNS/.test(safe.context + safe.checks))
+  assert.throws(() => definitions('Example', ['claim'], text.replace('abbrev ignored', 'abbrev σ')))
+  assert.throws(() =>
+    definitions(
+      'ProofSwarmDefinitions',
+      ['claim'],
+      text.replace('namespace Example', 'namespace ProofSwarmDefinitions'),
+    ),
+  )
+})
 function fixture(packet = pack) {
   let now = 100
   const db = new BudgetLedger(':memory:', () => now)

@@ -43,15 +43,18 @@ export function firstCandidate(pool: Candidate[], rows: Row[], prior: string) {
   return winner
 }
 
-// Only a closed set of simple mathematical definitions. Match their right hand
-// sides against the imported constants by definitional equality before dispatch.
+// Re-elaborate the selected declarations with their original expected types.
+// Check each constant against its pinned counterpart by definitional equality.
+// Scope and abbreviations never enter the submitted proof environment.
 export function definitions(ns: string, names: string[], raw: string) {
-  assert(/^[A-Za-z_]\w*$/.test(ns))
+  assert(/^[A-Za-z_]\w*$/.test(ns) && ns !== 'ProofSwarmDefinitions')
   const prefix = raw.split(new RegExp('^namespace ' + ns + '[ \\t]*$', 'm'))
   assert.equal(prefix.length, 2, 'Ambiguous namespace')
+  const directive = prefix[0].trimEnd().split('\n').at(-1) ?? ''
+  const scope = /^open (?:Filter|Real|Filter Real)$/.test(directive) ? [directive] : []
   const blocks = new Map<string, string>()
   for (const match of prefix[1].matchAll(
-    /^(?:noncomputable )?def ([A-Za-z_]\w*)(?= |:)[^\n]*(?:\n +[^\n]+)*/gm,
+    /^(?:(?:noncomputable )?def|abbrev) ([\p{L}_][\p{L}\p{N}_]*)(?= |:)[^\n]*(?:\n +[^\n]+)*/gmu,
   )) {
     assert(!blocks.has(match[1]), 'Duplicate definition')
     blocks.set(match[1], match[0])
@@ -64,6 +67,9 @@ export function definitions(ns: string, names: string[], raw: string) {
       block &&
         block.length < 1400 &&
         !noAnswer.test(block) &&
+        !/\n +(?:end|section|namespace|open|export|notation|attribute|set_option|initialize|abbrev|def|noncomputable|variable)\b/u.test(
+          block,
+        ) &&
         !/[#;"`@\\\x00-\x09\x0b-\x1f]|\b(?:where|macro|unsafe|syntax|instance|unseal|opaque|run_cmd|deriving|elab)\b/u.test(
           block,
         ),
@@ -75,39 +81,31 @@ export function definitions(ns: string, names: string[], raw: string) {
       if (blocks.has(word)) visit(word)
   }
   for (const name of names) visit(name)
-  const context: string[] = [],
-    checks: string[] = []
+  if (!selected.size) return { context: '', checks: '' }
+  assert(selected.size <= 5)
+  const declarations: string[] = []
+  const checks: string[] = []
   for (const [name, text] of blocks) {
     if (!selected.has(name)) continue
-    const [header, rhs] = text.replace(/\s+/g, ' ').split(':=')
-    const m = /^(?:noncomputable )?def \w+\s*(\([a-zA-Z_]\w* : [^()]+\))?\s*:\s*[^:]+$/.exec(header)
-    assert(m, 'Unsupported binder')
-    const argument = m[1]?.slice(1).split(' ')[0] ?? ''
-    checks.push(
-      'open ' +
-        ns +
-        ' in\nexample ' +
-        (m[1] ?? '') +
-        ' : ' +
-        ns +
-        '.' +
-        name +
-        ' ' +
-        argument +
-        ' = (' +
-        rhs.trim() +
-        ') := by rfl',
+    const header = text.replace(/\s+/g, ' ').split(':=')[0].trim()
+    assert(
+      /^(?:noncomputable )?def \w+\s*(\([a-zA-Z_]\w* : [^()]+\))?\s*:\s*[^:]+$/.test(header) ||
+        (/^abbrev [\p{L}_][\p{L}\p{N}_]*$/u.test(header) && !text.includes('\n')),
+      'Unsupported declaration',
     )
-    context.push(text)
+    declarations.push(text)
+    checks.push(
+      'example : @ProofSwarmDefinitions.' + name + ' = @' + ns + '.' + name + ' := by rfl',
+    )
   }
-  assert(context.length <= 5)
+  const render = (name: string) => [...scope, 'namespace ' + name, ...declarations, 'end ' + name]
   return {
-    context: context.length ? 'namespace ' + ns + '\n' + context.join('\n') + '\nend ' + ns : '',
-    checks: checks.join('\n'),
+    context: render(ns).join('\n'),
+    checks: ['section', ...render('ProofSwarmDefinitions'), ...checks, 'end'].join('\n'),
   }
 }
 
-function material(c: Candidate) {
+export function material(c: Candidate) {
   const { qualified, parts, code, names } = qualifiedPacket(c)
   assert.equal(parts.length, 2)
   assert.equal(parts[0].key, 'h1')
@@ -162,7 +160,10 @@ export function prepareTransfer(ledger: BudgetLedger, digest: string): Packet {
   }
 }
 
-export async function preflight(packet: Packet, timeout: number) {
+export async function preflight(
+  packet: Pick<Packet, 'target' | 'identity' | 'qualified'>,
+  timeout: number,
+) {
   const { target, identity } = packet
   const t = byId(target.id)!
   const end = Date.now() + timeout
