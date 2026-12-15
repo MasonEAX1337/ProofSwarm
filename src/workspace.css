@@ -207,7 +207,8 @@
   color: var(--lav);
 }
 .ws-body {
-  flex: 1;
+  /* The mirror sets the full height. Only the parent editor should scroll. */
+  flex: 1 0 auto;
   position: relative;
   min-width: max-content;
   min-height: 4em;

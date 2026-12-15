@@ -219,7 +219,12 @@ export class Searches {
       if (left() <= 0) throw Error(noTime)
       return Math.min(ms, left())
     }
-    const worker: Worker = (file, ms) => this.deps.worker(file, timeout(ms))
+    const worker: Worker = async (file, ms) => {
+      const result = await this.deps.worker(file, timeout(ms))
+      // Process cleanup and transport can outlive the worker timeout.
+      if (left() < 0) throw Error(noTime)
+      return result
+    }
     const deps = this.deps
     const local = workspaceService({
       ...deps,

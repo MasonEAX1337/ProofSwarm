@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, ArrowDown, X, Download, Pause, Play, Square } from 'lucide-react'
 import type { SearchReport } from '../server/workspace/jobs.ts'
 import type { State } from '../shared.ts'
@@ -26,6 +26,12 @@ type Props = {
   review: (entry: Submission, result: Reviewed) => void
 }
 export function SearchPanel({ state, close, active, pages, review }: Props) {
+  // A dismissed review must never reopen an older draft over newer edits.
+  const dismissed = useRef(false)
+  function dismiss() {
+    dismissed.current = true
+    close()
+  }
   const [order, reorder] = useState([active])
   const entries = order.map((key) => ({ id: pages[key].id, proof: pages[key].body }))
   function change(next: string[]) {
@@ -95,7 +101,7 @@ export function SearchPanel({ state, close, active, pages, review }: Props) {
       set(next)
       if (!action) {
         allow(false)
-        const list = [next.job.id, ...recent].slice(0, 20)
+        const list = [next.job.id, ...new Set([...savedIds(), ...recent])].slice(0, 20)
         setRecent(list)
         try {
           localStorage.setItem(historyKey, JSON.stringify(list))
@@ -126,6 +132,7 @@ export function SearchPanel({ state, close, active, pages, review }: Props) {
         result.verified.sha256 !== entry.verified!.sha256
       )
         throw Error('The recorded file did not pass a fresh check. The draft is unchanged.')
+      if (dismissed.current) return
       review(
         { id: entry.id, proof: entry.proof },
         { ...result, diagnostic: entry.diagnostic, searchUsage: report!.spent[index] },
@@ -138,7 +145,7 @@ export function SearchPanel({ state, close, active, pages, review }: Props) {
     }
   }
   return (
-    <Modal title="Budgeted search" close={close} wide>
+    <Modal title="Budgeted search" close={dismiss} wide>
       {recent.length > 0 && (
         <div className="actions ws-job-picker">
           <select

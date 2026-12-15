@@ -222,3 +222,20 @@ test('an expired idle search exports a stable record for a later audit', async (
   assert.equal(report.state, 'exhausted')
   assert.equal(report.calls, 0)
 })
+
+test('a second verification returning past the wall deadline cannot earn credit', async () => {
+  const h = harness()
+  const worker = h.deps.worker
+  h.deps.worker = async (...args) => {
+    const result = await worker(...args)
+    if (h.checks.length === 2) h.advance(121000)
+    return result
+  }
+  const id = h.jobs.create({ ...plan, entries: [{ ...item, proof: 'exact Nat.add_comm a b' }] })
+  await h.jobs.drive(id)
+  const r = h.jobs.read(id)
+  assert.equal(r.job.state, 'exhausted')
+  assert.equal(r.remaining.seconds, 0)
+  assert.equal(r.job.items[0].verified, undefined)
+  assert.equal(r.calls, 0)
+})

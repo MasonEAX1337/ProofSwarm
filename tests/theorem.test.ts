@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { describe, parseTheorem, declaration } from '../theorem.ts'
 import { render } from '../server/workspace/check.ts'
-import { decode, encode } from '../src/notebook.ts'
+import { decode, encode, mergeEdits } from '../src/notebook.ts'
 import { workspaceService } from '../server/workspace/service.ts'
 
 test('standalone imports preserve names, typed hypotheses and nested tactic indentation', () => {
@@ -97,4 +97,38 @@ test('only an export with the exact generated audit suffix is importable as a fr
   assert.throws(() => parseTheorem(file.replace('#print axioms add_swap', '#print axioms other')))
   assert.throws(() => parseTheorem(file.replace('example : ∀', 'example : ¬ ∀')))
   assert.throws(() => parseTheorem(file + '\n#eval 1'))
+})
+
+test('a stale tab keeps new drafts and cannot resurrect deleted drafts on autosave', () => {
+  const before = decode(null)
+  const old = 'draft-' + crypto.randomUUID()
+  const fresh = 'draft-' + crypto.randomUUID()
+  const example = { ...before.pages.add_swap, id: { declaration: declaration('add_swap') } }
+  before.pages[old] = example
+  const next = decode(encode(before))
+  next.pages.add_swap.body = 'omega'
+  const stored = decode(null)
+  stored.pages[fresh] = example
+  const { disk } = mergeEdits(before, next, stored)
+  assert.equal(disk.pages.add_swap.body, 'omega')
+  assert.equal(disk.pages[old], undefined)
+  assert.deepEqual(disk.pages[fresh], example)
+})
+test('overlapping edits create a separate draft and protect the more recent revision from deletion', () => {
+  const before = decode(null),
+    next = decode(null),
+    stored = decode(null)
+  stored.pages.add_swap.body = 'omega'
+  next.pages.add_swap.body = 'exact Nat.add_comm a b'
+  const result = mergeEdits(before, next, stored)
+  assert(result.conflict)
+  const saved = decode(encode(result.disk))
+  assert.equal(saved.pages.add_swap.body, 'omega')
+  assert.equal(saved.pages[saved.active].body, 'exact Nat.add_comm a b')
+  const fresh = decode(encode(saved))
+  fresh.pages[fresh.active].body = 'simp [Nat.add_comm]'
+  const removing = decode(encode(saved))
+  delete removing.pages[removing.active]
+  removing.active = 'add_swap'
+  assert.deepEqual(mergeEdits(saved, removing, fresh).disk.pages, fresh.pages)
 })

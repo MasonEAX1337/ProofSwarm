@@ -1,20 +1,22 @@
 # ProofSwarm
 
-[![Check proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=codex%2Fv1.5-workspace)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml?query=branch%3Acodex%2Fv1.5-workspace)
-[![Check official Mathlib targets](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=codex%2Fv1.5-workspace)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml?query=branch%3Acodex%2Fv1.5-workspace)
+[![Check proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml?query=branch%3Amain)
+[![Check official Mathlib targets](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=main)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml?query=branch%3Amain)
 
-**Proof workspace · v1.5.0-rc.1 · [Product guide](docs/proof-workspace.md)**
+**Proof workspace · [v1.5.0](https://github.com/MasonEAX1337/ProofSwarm/releases/tag/v1.5.0) · [Product guide](docs/proof-workspace.md)**
 
 Bring a standalone arithmetic theorem to Lean, repair a broken Mathlib reference, inspect the diff and export the checked file. The local workflow requires no model account or research data.
 
 [Watch the guided demo](docs/demo/proofswarm-demo.webm) · [Download the verified example](docs/demo/rectangle_area.lean) · [Inspect the verifier](server/workspace/check.ts)
+
+![ProofSwarm shows Lean’s error for Nat.mul_com and a twice-verified repair using Nat.mul_comm](docs/demo/workspace.png)
 
 ## First verified export
 
 Use Node 24.6+, Git, curl, Python 3 and Docker. On macOS start Docker Desktop with Linux containers. On Linux install elan. See the [verifier prerequisites](docs/mathlib.md#run-the-checker) for storage and platform requirements.
 
 ```sh
-git clone --branch codex/v1.5-workspace https://github.com/MasonEAX1337/ProofSwarm.git
+git clone --branch v1.5.0 https://github.com/MasonEAX1337/ProofSwarm.git
 cd ProofSwarm
 npm ci
 npm run mathlib:setup
@@ -46,7 +48,7 @@ See [supported theorems](docs/proof-workspace.md#bring-a-theorem) and [how to au
 
 ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check their work, and reallocates attempts using a UCB1 scheduler. The research question is whether sharing verified lemmas and failed attempts helps a team solve more theorems under the same attempt limit.
 
-**[Research roadmap](docs/predictive-search-roadmap.md)** · [Research commits](https://github.com/MasonEAX1337/ProofSwarm/commits/research/controlled-search/) · [Research CI checks](https://github.com/MasonEAX1337/ProofSwarm/actions?query=branch%3Aresearch%2Fcontrolled-search) · [Stable release](https://github.com/MasonEAX1337/ProofSwarm/tree/v1.0.0)
+**[Latest research](https://github.com/MasonEAX1337/ProofSwarm/tree/research/controlled-search)** · [Research roadmap](docs/predictive-search-roadmap.md)** · [Research commits](https://github.com/MasonEAX1337/ProofSwarm/commits/research/controlled-search/) · [Research CI checks](https://github.com/MasonEAX1337/ProofSwarm/actions?query=branch%3Aresearch%2Fcontrolled-search) · [Stable release](https://github.com/MasonEAX1337/ProofSwarm/releases/tag/v1.5.0)
 
 ## Proof repair experiments
 

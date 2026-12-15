@@ -127,6 +127,13 @@ export function Workspace({ refresh, state, create, settings }: Props) {
   const { current: draft, pages, active, choose, open, update, remove, warning } = useNotebook()
   const demo = useDemo(active)
   const { id } = draft
+  const counts = new Map<string, number>()
+  const options = Object.entries(pages).map(([key, v]) => {
+    const title = typeof v.id === 'string' ? examples[v.id].title : describe(v.id).symbol
+    const n = (counts.get(title) ?? 0) + 1
+    counts.set(title, n)
+    return { key, label: n === 1 ? title : title + ' · ' + n }
+  })
   const [importText, showImport] = useState<string>()
   const [search, setSearch] = useState(false)
   const [history, showHistory] = useState(false)
@@ -208,9 +215,9 @@ export function Workspace({ refresh, state, create, settings }: Props) {
               disabled={pending}
               onChange={(e) => choose(e.target.value)}
             >
-              {Object.entries(pages).map(([key, v]) => (
+              {options.map(({ key, label }) => (
                 <option value={key} key={key}>
-                  {typeof v.id === 'string' ? examples[v.id].title : describe(v.id).symbol}
+                  {label}
                 </option>
               ))}
             </select>
