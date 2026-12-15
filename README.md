@@ -5,6 +5,10 @@
 
 ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check their work, and reallocates attempts using a UCB1 scheduler. The research question is whether sharing verified lemmas and failed attempts helps a team solve more theorems under the same attempt limit.
 
+**[Latest research](https://github.com/MasonEAX1337/ProofSwarm/tree/research/controlled-search)** · [Research commits](https://github.com/MasonEAX1337/ProofSwarm/commits/research/controlled-search/) · [Research CI checks](https://github.com/MasonEAX1337/ProofSwarm/actions?query=branch%3Aresearch%2Fcontrolled-search)
+
+Development on `research/controlled-search` covers proof difficulty, compute budgets and automatic Lean repairs. The links above follow that branch as it changes. The release code on `main` matches [v1.0.0](https://github.com/MasonEAX1337/ProofSwarm/tree/v1.0.0).
+
 [Inspect the scheduler](server/search.ts) · [Read the experiment](benchmarks/README.md) · [Check a Lean proof](lean/Replay.lean)
 
 ## v1.0 · Reproducible proof review
