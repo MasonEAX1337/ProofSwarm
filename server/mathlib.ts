@@ -144,6 +144,10 @@ export async function mathlibReady() {
   }
 }
 export async function checkMathlib(t: Problem, code: string, timeout: number) {
+  const { worker: _worker, ...verdict } = await officialWorker(t, code, timeout)
+  return verdict
+}
+export async function officialWorker(t: Problem, code: string, timeout: number) {
   if (!t.official || !/^[A-Za-z0-9_][A-Za-z0-9_.'-]*$/.test(t.id))
     throw Error('Unknown Mathlib target.')
   const result = await mathlibWorker([t.id], code, timeout, false)
@@ -153,7 +157,7 @@ export async function checkMathlib(t: Problem, code: string, timeout: number) {
       'Mathlib worker unavailable. Check Docker and the pinned installation. ' +
         result.out.slice(-500),
     )
-  return inspectOfficial(t, code, result.code, JSON.parse(line))
+  return { ...inspectOfficial(t, code, result.code, JSON.parse(line)), worker: result.worker }
 }
 
 const helperScript = readFileSync(resolve(dir, 'helper.sh'), 'utf8')
@@ -336,5 +340,5 @@ async function mathlibWorker(
     if (receipt) throw new WorkerMemoryLimit(receipt)
     throw Error('Unexplained worker exit')
   }
-  return result
+  return { ...result, worker: name }
 }

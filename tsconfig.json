@@ -13,6 +13,7 @@
     "erasableSyntaxOnly": true
   },
   "include": [
+    "benchmarks/campaign",
     "benchmarks/team",
     "benchmarks/forecast",
     "benchmarks/minif2f",

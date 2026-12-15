@@ -56,7 +56,7 @@ const declaration = (l: Claim, kind: 'have' | 'theorem') =>
   ') := by\n' +
   indent(l.proof)
 
-function source(module: string, claim: Claim, deps: Lemma[]) {
+export function source(module: string, claim: Claim, deps: Lemma[]) {
   const name = symbolFor(claim.statement)
   const checks = claim.dependencies.map((id) => {
     const symbol = deps.find((d) => d.id === id)?.symbol
