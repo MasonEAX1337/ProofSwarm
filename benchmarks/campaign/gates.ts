@@ -40,7 +40,7 @@ export function packetHeader(name: string, statement: string, prefix: string) {
   const names = defs.map((x) => x[1]).filter((n) => ids.has(n))
   return names.length ? ['namespace ' + ns, ...names.map((x) => 'def ' + x)].join('\n') : ''
 }
-async function screen(c: Candidate) {
+export function qualifiedPacket(c: Candidate) {
   const t = byId(c.id)!
   assert(!t.official?.reference && directModule(t) === c.module && t.goal === c.statement)
   const header = packetHeader(c.id, c.statement, moduleContext(c.id) ?? '')
@@ -72,6 +72,10 @@ async function screen(c: Candidate) {
     '#print axioms ps_packet',
     '',
   ].join('\n')
+  return { qualified, parts, names, statement, op, code }
+}
+async function screen(c: Candidate) {
+  const { code, op, names, qualified, statement } = qualifiedPacket(c)
   const started = Date.now()
   const worker = await helperWorker(c.module, code, 120000)
   const v = inspectHelper(code, 'ps_packet', worker.code, worker.out)

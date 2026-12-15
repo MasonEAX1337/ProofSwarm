@@ -58,6 +58,7 @@ on:
       - 'server/campaign/**'
       - 'benchmarks/campaign/**'
       - 'tests/campaign.test.ts'
+      - 'tests/transfer.test.ts'
       - 'server/mathlib.ts'
       - 'server/lemmas.ts'
       - 'server/knowledge.ts'
@@ -126,6 +127,7 @@ on:
       - 'server/campaign/**'
       - 'benchmarks/campaign/**'
       - 'tests/campaign.test.ts'
+      - 'tests/transfer.test.ts'
       - 'server/mathlib.ts'
       - 'server/lemmas.ts'
       - 'server/knowledge.ts'
@@ -166,7 +168,9 @@ jobs:
       - name: Repair and independently recheck a workspace proof without model access
         run: npm run workspace:check
       - name: Rehearse a campaign on pinned controls without model access
-        run: npm run campaign -- rehearse --preset first
+        run: |
+          npm run campaign -- rehearse --preset first
+          node --test tests/transfer.test.ts
       - name: Validate the pinned miniF2F subset and sandbox controls without solving held-out tasks
         run: |
           npm run panel -- fetch

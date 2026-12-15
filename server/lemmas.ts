@@ -194,6 +194,7 @@ export async function proveHelper(
   claim: Claim,
   library: Lemma[],
   timeout = 300000,
+  observeWorker?: (name: string) => void,
 ) {
   const module = directModule(target)
   const clean = {
@@ -211,6 +212,7 @@ export async function proveHelper(
     throw Error('Invalid dependency list')
   const code = source(module, clean, deps)
   const result = await helperWorker(module, code, timeout)
+  observeWorker?.(result.worker)
   const inspected = inspectHelper(code, symbol, result.code, result.out)
   if (!inspected.ok) return inspected
   const lemma: Lemma = {
