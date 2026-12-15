@@ -46,9 +46,11 @@ See [supported theorems](docs/proof-workspace.md#bring-a-theorem) and [how to au
 
 ## Research
 
+[Autonomous research roadmap](docs/autonomous-research-roadmap.md) · The first milestone is one campaign that selects a pinned theorem, coordinates proof attempts under a shared budget and returns a verified proof or an audited explanation of why it stopped.
+
 ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check their work, and reallocates attempts using a UCB1 scheduler. The research question is whether sharing verified lemmas and failed attempts helps a team solve more theorems under the same attempt limit.
 
-**[Latest research](https://github.com/MasonEAX1337/ProofSwarm/tree/research/controlled-search)** · [Research roadmap](docs/predictive-search-roadmap.md)** · [Research commits](https://github.com/MasonEAX1337/ProofSwarm/commits/research/controlled-search/) · [Research CI checks](https://github.com/MasonEAX1337/ProofSwarm/actions?query=branch%3Aresearch%2Fcontrolled-search) · [Stable release](https://github.com/MasonEAX1337/ProofSwarm/releases/tag/v1.5.0)
+**[Latest research](https://github.com/MasonEAX1337/ProofSwarm/tree/research/controlled-search)** · [Predictive search specification](docs/predictive-search-roadmap.md) · [Research commits](https://github.com/MasonEAX1337/ProofSwarm/commits/research/controlled-search/) · [Research CI checks](https://github.com/MasonEAX1337/ProofSwarm/actions?query=branch%3Aresearch%2Fcontrolled-search) · [Stable release](https://github.com/MasonEAX1337/ProofSwarm/releases/tag/v1.5.0)
 
 ## Proof repair experiments
 
