@@ -37,6 +37,7 @@ export type Probe = {
   eligible: boolean
   graph: boolean
   evidence: string
+  controls?: unknown
   reason?: string
   definitions?: string
   statement?: string
@@ -228,6 +229,18 @@ export class Campaign {
     if (terminal(this.read().status)) throw Error('Campaign already closed.')
     this.log({ command })
   }
+  private freezeClock() {
+    const clock = this.ledger.now
+    const observed = clock(),
+      last = this.ledger.events(id).at(-1)!.time
+    // The incident is anchored to the last known time. Never append a backdated row.
+    this.ledger.now = () => last
+    try {
+      return this.close('interrupted', 'Clock regressed by ' + (last - observed) + ' ms. Frozen.')
+    } finally {
+      this.ledger.now = clock
+    }
+  }
   private close(state: Status, reason: string) {
     if (
       (state === 'verified_in_budget' || state === 'stopped_with_evidence') &&
@@ -268,7 +281,9 @@ export class Campaign {
   private async dispatch(r: Report, choice: ReturnType<typeof decide>) {
     const { tasks, minSeconds, protectedCalls } = choice
     this.io.checkpoint?.('before_dispatch')
-    const left = this.read().remaining
+    const latest = this.read()
+    if (latest.requested) return
+    const left = latest.remaining
     if (
       left.calls < tasks.length + protectedCalls ||
       (left.tokens ?? 0) < (tasks.length + protectedCalls) * reserve ||
@@ -294,7 +309,7 @@ export class Campaign {
     })
     this.io.checkpoint?.('reserved')
     const now = this.ledger.now
-    const answers = await Promise.all(
+    const answers = await Promise.allSettled(
       tasks.map(async (task) => {
         const started = now()
         let answer: Reply
@@ -313,10 +328,14 @@ export class Campaign {
         return attempt
       }),
     )
+    const settled = answers.map((x) => {
+      if (x.status === 'rejected') throw x.reason
+      return x.value
+    })
     this.io.checkpoint?.('persisted')
     this.ledger.settle(
       ticket,
-      answers.map((attempt) => ({ tokens: attempt.tokens, evidence: { attempt } })),
+      settled.map((attempt) => ({ tokens: attempt.tokens, evidence: { attempt } })),
     )
     this.io.checkpoint?.('settled')
   }
@@ -340,8 +359,7 @@ export class Campaign {
     try {
       const first = this.read()
       if (terminal(first.status)) return first
-      if (now() < this.ledger.events(id).at(-1)!.time)
-        return { ...first, status: 'interrupted', reason: 'Clock regressed. Frozen.' }
+      if (now() < this.ledger.events(id).at(-1)!.time) return this.freezeClock()
       if (first.status === 'paused' && first.requested !== 'stop') this.log({ command: 'resume' })
       this.log({ state: 'running', reason: 'Checking eligibility and remaining allowance' })
       while (true) {
@@ -471,8 +489,7 @@ export class Campaign {
       if (e instanceof Crashed) throw e
       const r = this.read()
       if (terminal(r.status)) return r
-      if (now() < this.ledger.events(id).at(-1)!.time)
-        return { ...r, status: 'interrupted', reason: 'Clock regressed. Frozen.' }
+      if (now() < this.ledger.events(id).at(-1)!.time) return this.freezeClock()
       return this.close(
         r.pending ? 'interrupted' : 'invalid_run',
         'Verifier or accounting fault. Inspect local evidence before any new experiment.',

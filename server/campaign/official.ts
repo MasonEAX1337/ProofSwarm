@@ -107,17 +107,24 @@ export const probe: IO['probe'] = async (c, ms) => {
   const first = await check(!!graph)
   const fallback = graph && !first.ok ? await check(false) : undefined
   const eligible = first.ok || !!fallback?.ok
+  const controls = {
+    incomplete: {
+      worker: incomplete.worker,
+      diagnostic: sha(incomplete.log),
+      source: sha(wrapper(c, 'skip')),
+      result: 'unsolved goals',
+    },
+    first,
+    fallback: fallback ?? null,
+    statement: sha(goal(c)),
+    module: sha(c.module),
+    definitions: sha(''),
+  }
   return {
     eligible,
     graph: !!graph && first.ok,
-    evidence: hash([
-      incomplete.worker,
-      sha(incomplete.log),
-      first,
-      fallback,
-      sha(goal(c)),
-      sha(''),
-    ]),
+    controls,
+    evidence: hash(controls),
     reason: !eligible
       ? 'Statement requires unresolved context'
       : first.ok && graph

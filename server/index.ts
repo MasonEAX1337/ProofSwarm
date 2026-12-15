@@ -1,3 +1,6 @@
+import { service, prepare } from './campaign/service.ts'
+import { saved } from './campaign/store.ts'
+import { authorization } from './campaign/access.ts'
 import { Searches } from './workspace/jobs.ts'
 import { workspaceService } from './workspace/service.ts'
 import { buildQueue, queueOrder } from './forecast/queue.ts'
@@ -50,9 +53,18 @@ let [lean, codex, docker, mathlib] = await Promise.all([
   verifierReady(),
   mathlibReady(),
 ])
+const campaign = service(ledger)
 let busy = false
-async function runAll(selected: Run[]) {
+function claimRunner() {
+  campaign.lock.acquire('dashboard')
   busy = true
+}
+function releaseRunner() {
+  campaign.lock.release()
+  busy = false
+}
+async function runAll(selected: Run[]) {
+  claimRunner()
   try {
     let pending = selected.filter((r) => r.status !== 'Stopped')
     while (pending.length) {
@@ -106,7 +118,7 @@ async function runAll(selected: Run[]) {
         save(r)
       }
   } finally {
-    busy = false
+    releaseRunner()
   }
 }
 const enginesKeys = Object.keys(engines) as (keyof typeof engines)[]
@@ -136,20 +148,103 @@ app.use('/api', (req, res, next) => {
     return res.sendStatus(403)
   next()
 })
+app.use('/api/campaigns', (req, res, next) => {
+  const origin = req.header('origin')
+  if (
+    req.method !== 'GET' &&
+    ((origin && origin !== req.protocol + '://' + req.get('host')) ||
+      (req.header('sec-fetch-site') &&
+        !['same-origin', 'none'].includes(req.header('sec-fetch-site')!)))
+  )
+    return res.sendStatus(403)
+  next()
+})
+const failure = 'Campaign evidence unavailable or invalid. Inspect the local ledger.'
+app.get('/api/campaigns', (_req, res) => {
+  try {
+    res.json({ run: campaign.read(), owner: campaign.lock.owner() ?? null })
+  } catch {
+    res.status(409).json({ error: failure })
+  }
+})
+app.post('/api/campaigns/preview', (req, res) => {
+  if (
+    !z
+      .object({ preset: z.literal('first') })
+      .strict()
+      .safeParse(req.body).success
+  )
+    return res.sendStatus(400)
+  try {
+    res.json(prepare().plan)
+  } catch {
+    res
+      .status(409)
+      .json({
+        error: 'Install the pinned catalogue and reconcile the exposure register before preview.',
+      })
+  }
+})
+app.post('/api/campaigns', async (req, res) => {
+  try {
+    if (campaign.lock.owner() || campaign.read() || !mathlib || !codex) throw Error()
+    const plan = saved(req.body.digest)
+    const consent = authorization(req.body, plan)
+    await campaign.advance({ consent, plan }, () => res.status(202).json({ id: 'first' }))
+  } catch {
+    if (!res.headersSent)
+      res
+        .status(409)
+        .json({
+          error: 'Cannot start. Check the runner, login, one-time allowance and sealed preview.',
+        })
+  }
+})
+app.get('/api/campaigns/first/export', (_req, res) => {
+  try {
+    campaign.audit()
+    res.json(campaign.read())
+  } catch {
+    res.status(409).json({ error: failure })
+  }
+})
+app.post('/api/campaigns/first/:action', async (req, res) => {
+  if (!z.object({}).strict().safeParse(req.body).success) return res.sendStatus(400)
+  try {
+    const action = req.params.action
+    if (action === 'pause' || action === 'stop') return res.json(await campaign.control(action))
+    if (action === 'resume') {
+      if (!campaign.read() || campaign.read()?.ended) throw Error()
+      await campaign.advance(undefined, () => res.status(202).json({ id: 'first' }))
+      return
+    }
+    if (action === 'replay') return res.json(await campaign.replay())
+    return res.sendStatus(404)
+  } catch {
+    if (!res.headersSent)
+      res.status(409).json({ error: 'Action unavailable. Check the latest state and local audit.' })
+  }
+})
+app.use('/api', (req, res, next) => {
+  const owner = campaign.lock.owner()
+  if (req.method !== 'GET' && owner && owner !== 'dashboard')
+    return res.status(409).json({ error: 'The campaign has exclusive use of the runner.' })
+  next()
+})
 const workspace = workspaceService()
 let workspaceStage: string | undefined
 for (const mode of ['repair', 'writer'] as const) {
   app.post('/api/workspace/' + mode, async (req, res) => {
     if (busy)
       return res.status(409).json({ error: 'Another run is active. Wait for it to finish.' })
-    busy = true
+    claimRunner()
     try {
       const result = await workspace(mode, req.body, (message) => {
         workspaceStage = message
       })
       res.json(result)
     } finally {
-      busy = false
+      releaseRunner()
       workspaceStage = undefined
     }
   })
@@ -158,7 +253,7 @@ mkdirSync('.data/workspace', { recursive: true, mode: 0o700 })
 const searches = new Searches(new BudgetLedger('.data/workspace/allowances.sqlite'))
 function launchSearch(id: string) {
   if (busy || searches.read(id).job.state !== 'paused') throw Error('Cannot start search.')
-  busy = true
+  claimRunner()
   void searches
     .drive(id, (message) => {
       workspaceStage = message
@@ -167,7 +262,7 @@ function launchSearch(id: string) {
       console.error('Workspace search halted. Check the local allowance database.')
     })
     .finally(() => {
-      busy = false
+      releaseRunner()
       workspaceStage = undefined
     })
 }
@@ -179,14 +274,12 @@ app.post('/api/workspace/jobs', (req, res) => {
     launchSearch(id)
     res.json(searches.read(id))
   } catch (error) {
-    res
-      .status(400)
-      .json({
-        error:
-          error instanceof z.ZodError
-            ? 'Invalid search plan. Check your drafts and allowances.'
-            : (error as Error).message,
-      })
+    res.status(400).json({
+      error:
+        error instanceof z.ZodError
+          ? 'Invalid search plan. Check your drafts and allowances.'
+          : (error as Error).message,
+    })
   }
 })
 app.get('/api/workspace/jobs/:id', (req, res) => {
@@ -218,7 +311,7 @@ app.get('/api/state', (_req, res) =>
     codex,
     model,
     problems: [...problems, ...official],
-    busy,
+    busy: busy || !!campaign.lock.owner(),
     workspaceStage,
     docker,
     mathlib,

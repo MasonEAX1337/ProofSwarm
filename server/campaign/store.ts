@@ -28,15 +28,16 @@ export function savePreview(plan: Manifest, pool?: unknown) {
   return path
 }
 export const read = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
+export const readPool = (digest: string) => {
+  assert.match(digest, /^[a-f0-9]{64}$/)
+  return read(join(root, 'previews', digest + '.pool.json'))
+}
 export function saved(digest: string): Manifest {
   assert.match(digest, /^[a-f0-9]{64}$/)
   const plan = read(manifestPath(digest))
   validate(plan)
   assert.equal(plan.digest, digest)
-  assert.equal(
-    hash(read(join(root, 'previews', plan.inventoryHash + '.pool.json'))),
-    plan.inventoryHash,
-  )
+  assert.equal(hash(readPool(plan.inventoryHash)), plan.inventoryHash)
   return plan
 }
 

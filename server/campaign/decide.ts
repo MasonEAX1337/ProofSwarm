@@ -184,11 +184,11 @@ export function decide(r: Report): Choice {
       prior &&
       r.attempts.filter((x) => x.error === 'format' && x.issue).length === 1 &&
       !r.attempts.some((x) => x.role === 'format') &&
-      fits(2, 630)
+      fits(2, 810)
     )
       return {
         tasks: [task(r, 'goal', 'format', 0, [], facts)],
-        minSeconds: 630,
+        minSeconds: 810,
         protectedCalls: 1,
         reason: 'Correct one malformed response while protecting the final slot.',
         alternative: 'Close without a valid submission.',

@@ -1,7 +1,8 @@
+import { fresh, leanFailure } from '../../server/campaign/official.ts'
 import assert from 'node:assert/strict'
 import { byId } from '../../server/official.ts'
 import { checkMathlib } from '../../server/mathlib.ts'
-import { packageAccepted, readCertificate, recheck } from '../../server/evaluation.ts'
+import { packageAccepted, readCertificate } from '../../server/evaluation.ts'
 import { sha } from '../../verifier/official/pins.ts'
 
 // A known control only. These bytes are never available to the campaign policy.
@@ -40,8 +41,11 @@ export async function rehearse() {
   assert(accepted.ok, accepted.log)
   const cert = packageAccepted(target.id, code, accepted.receipt)
   assert.throws(() => readCertificate({ ...cert, code: code + ' ' }))
-  const replay = await recheck(cert)
-  assert.equal(replay.sha256, sha(code))
+  const replay = await fresh(target.id, code, 180000)
+  assert(replay.ok && sha(replay.code) === cert.sha256)
+  const negative = await fresh(target.id, wrap('skip'), 180000)
+  assert(!negative.ok && leanFailure(negative.log) && negative.log.includes('unsolved goals'))
+  assert.notEqual(negative.worker, replay.worker)
   return {
     control: target.id,
     sha256: sha(code),

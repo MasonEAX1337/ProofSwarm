@@ -1,3 +1,4 @@
+import { Waypoints } from 'lucide-react'
 import { ForecastPage } from './Forecast.tsx'
 import { StudyProgress } from './StudyStatus.tsx'
 import { useEffect, useState } from 'react'
@@ -17,18 +18,29 @@ import {
 import '@fontsource-variable/inter'
 import './style.css'
 import { Workspace } from './Workspace.tsx'
+import { CampaignPage } from './Campaign.tsx'
 import type { State, Run, Attempt, Problem } from '../shared.ts'
 import { api, Select, Modal } from './common.tsx'
 import { demoRuns, demoGraph } from './demo.ts'
 import { Overview } from './Overview.tsx'
 import { Detail, Experiments, NewRun, Problems, type Selection } from './Research.tsx'
 
-const tabs = ['Overview', 'Problems', 'Experiments', 'Proof library', 'Forecast', 'Workspace']
+const tabs = [
+  'Overview',
+  'Problems',
+  'Experiments',
+  'Proof library',
+  'Forecast',
+  'Workspace',
+  'Campaign',
+]
 const getTab = () =>
-  Math.max(
-    0,
-    tabs.findIndex((t) => t.toLowerCase().replace(' ', '-') === location.hash.slice(1)),
-  )
+  !location.hash
+    ? 6
+    : Math.max(
+        0,
+        tabs.findIndex((t) => t.toLowerCase().replace(' ', '-') === location.hash.slice(1)),
+      )
 function App() {
   const [tab, navigate] = useState(getTab),
     [session, change] = useState(localStorage.getItem('session') || 'demo')
@@ -104,7 +116,7 @@ function App() {
     <>
       <header>
         <div className="bar">
-          <a className="brand" href="#overview">
+          <a className="brand" href="#campaign">
             <svg
               width="42"
               height="36"
@@ -121,19 +133,22 @@ function App() {
             ProofSwarm
           </a>
           <nav>
-            {[House, FileText, FlaskConical, Layers, Activity, CodeXml].map((Icon, i) => (
-              <a
-                key={i}
-                aria-current={tab === i ? 'page' : undefined}
-                href={'#' + tabs[i].toLowerCase().replace(' ', '-')}
-              >
-                <Icon />
-                {tabs[i]}
-              </a>
-            ))}
+            {[6, 0, 1, 2, 3, 4, 5].map((i) => {
+              const Icon = [House, FileText, FlaskConical, Layers, Activity, CodeXml, Waypoints][i]
+              return (
+                <a
+                  key={i}
+                  aria-current={tab === i ? 'page' : undefined}
+                  href={'#' + tabs[i].toLowerCase().replace(' ', '-')}
+                >
+                  <Icon />
+                  {tabs[i]}
+                </a>
+              )
+            })}
           </nav>
           <div className="runner">
-            <i className={(tab === 5 ? state.mathlib : state.lean) ? '' : 'off'} />
+            <i className={(tab >= 5 ? state.mathlib : state.lean) ? '' : 'off'} />
             Local runner
           </div>
           <button aria-label="Settings" onClick={() => show('settings')}>
@@ -150,7 +165,8 @@ function App() {
             create={() => create()}
           />
         </div>
-        {tab !== 5 && (
+        {tab === 6 && <CampaignPage state={state} settings={() => show('settings')} />}
+        {tab < 5 && (
           <div className="pageHead">
             <h1>{tab ? tabs[tab] : 'Research overview'}</h1>
             <div className="actions">
@@ -182,7 +198,7 @@ function App() {
             </button>
           </div>
         )}
-        {tab === 5 ? null : tab === 4 ? (
+        {tab >= 5 ? null : tab === 4 ? (
           <ForecastPage {...{ state, action, refresh }} />
         ) : tab === 0 ? (
           <Overview

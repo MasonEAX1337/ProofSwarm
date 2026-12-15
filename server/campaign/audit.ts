@@ -87,6 +87,7 @@ export function audit(ledger: BudgetLedger, report: Report) {
       const d = row.detail
       if (d.probe) {
         const p = d.probe as Report['probes'][number]
+        if (!fixture) assert(p.controls && hash(p.controls) === p.evidence)
         assert(
           !selection &&
             p.id === plan.candidates[before.probes.length].id &&
@@ -211,6 +212,20 @@ export function audit(ledger: BudgetLedger, report: Report) {
     }
   }
   if (complete) {
+    if (!fixture) {
+      const unique = new Set<string>()
+      for (const a of r.attempts) {
+        assert(
+          a.thread &&
+            a.turn &&
+            a.observedModel === plan.environment.model &&
+            a.observedEffort === plan.effort,
+        )
+        assert(!unique.has(a.thread) && !unique.has(a.turn))
+        unique.add(a.thread)
+        unique.add(a.turn)
+      }
+    }
     assert(
       selection &&
         !ticket &&

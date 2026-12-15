@@ -6,7 +6,7 @@ import { authorization } from './access.ts'
 import { check, probe, fresh } from './official.ts'
 import { category } from './decide.ts'
 import { inventory, environment, seal, preview, id, type Manifest } from './manifest.ts'
-import { inspect, savePreview, saved, sealResult, verifyStored } from './store.ts'
+import { readPool, inspect, savePreview, saved, sealResult, verifyStored } from './store.ts'
 
 // Serialize ordinary dashboard jobs and campaign work across server and CLI processes.
 export function runner(ledger: BudgetLedger) {
@@ -77,7 +77,7 @@ export function service(ledger: BudgetLedger) {
     assert.deepEqual(preview(), plan, 'Preview changed')
     new Campaign(ledger, offline()).create(plan)
   }
-  async function advance(input?: { consent: unknown; plan: Manifest }) {
+  async function advance(input?: { consent: unknown; plan: Manifest }, onBound?: () => void) {
     return lock.run('campaign', async () => {
       if (input) {
         assert(await signedIn(), 'ChatGPT login required')
@@ -92,9 +92,15 @@ export function service(ledger: BudgetLedger) {
       if (r.requested !== 'stop') {
         assert(!process.env.CI && (await signedIn()), 'ChatGPT login required')
         assert.deepEqual(saved(r.plan.digest), r.plan)
+        assert.deepEqual(
+          seal(readPool(r.plan.inventoryHash), r.plan.environment),
+          r.plan,
+          'Implementation or frozen offer set changed',
+        )
         assert.deepEqual(environment(), r.plan.environment, 'Environment changed')
         io.write = (await import('./live.ts')).write
       }
+      onBound?.()
       const done = await new Campaign(ledger, io).drive()
       if (terminal(done.status)) sealResult(ledger, done)
       return read()
