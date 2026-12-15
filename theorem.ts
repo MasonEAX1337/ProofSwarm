@@ -78,9 +78,15 @@ export function declaration(id: Target) {
   const t = describe(id)
   return 'theorem ' + t.symbol + ' ' + t.statement
 }
+// Accept only our own exact type check and axiom commands. Reopening never
+// imports evidence. The worker regenerates both commands from the statement.
+export function auditSuffix(id: Target) {
+  const { proposition, symbol } = describe(id)
+  return '\n\nexample : ' + proposition + ' := @' + symbol + '\n#print axioms ' + symbol
+}
 export function parseTheorem(raw: string): Submission {
   let source = raw.replaceAll('\r\n', '\n').trim()
-  if (source.length > 8000) throw Error('The theorem and tactics exceed the import limit.')
+  if (source.length > 10000) throw Error('The theorem and tactics exceed the import limit.')
   if (/^import Mathlib *\n/.test(source))
     source = source.slice(source.indexOf('\n') + 1).trimStart()
   if (/^import\b/.test(source))
@@ -89,8 +95,10 @@ export function parseTheorem(raw: string): Submission {
   if (!parts)
     throw Error('Paste a one-line theorem declaration, optionally followed by := by and tactics.')
   const id = { declaration: parts[1].trimEnd() }
-  describe(id)
-  const lines = (parts[2] ?? '').trimEnd().replace(/^ *\n/, '').split('\n')
+  const suffix = auditSuffix(id)
+  const submitted = parts[2] ?? ''
+  const tactic = submitted.endsWith(suffix) ? submitted.slice(0, -suffix.length) : submitted
+  const lines = tactic.trimEnd().replace(/^ *\n/, '').split('\n')
   const indent = lines[0].match(/^ */)![0].length
   const proof = lines.map((s) => s.slice(Math.min(indent, s.match(/^ */)![0].length))).join('\n')
   if (proof.length > 6000 || lines.length > 100)

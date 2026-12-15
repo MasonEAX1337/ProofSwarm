@@ -89,3 +89,12 @@ test('restoring drafts preserves corrections but strips all claims of verificati
   last.id.declaration = 'import Other'
   assert.throws(() => decode(JSON.stringify(tamper)))
 })
+
+test('only an export with the exact generated audit suffix is importable as a fresh draft', () => {
+  const file = render('add_swap', 'exact Nat.add_comm a b')
+  const restored = parseTheorem(file)
+  assert.equal(render(restored.id, restored.proof), file)
+  assert.throws(() => parseTheorem(file.replace('#print axioms add_swap', '#print axioms other')))
+  assert.throws(() => parseTheorem(file.replace('example : ∀', 'example : ¬ ∀')))
+  assert.throws(() => parseTheorem(file + '\n#eval 1'))
+})

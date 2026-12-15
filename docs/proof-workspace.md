@@ -36,15 +36,29 @@ theorem swap_products (m n : ℕ) : m * n = n * m := by
 
 Use one declaration line with a simple name, explicit named binders over ℕ, ℤ, ℚ or ℝ and arithmetic or logical expressions using those variables. A hypothesis such as `(h : a ≤ b)` can follow a variable declaration. The only supported import is `Mathlib`. The local parser checks the supported syntax. Lean checks types and whether the goal holds. Omit the proof to try `first | rfl | omega | simp` locally. Whole Lean projects, arbitrary namespaces, definitions and additional imports are outside this workflow.
 
-**Save revision** keeps a checkpoint. **History** compares the current body with any saved checkpoint, restores it, or saves a draft file you can reopen. **Edit as copy** creates a new statement without modifying the old draft. Reloading requires two fresh checks before export. Clearing browser data removes local drafts. Use **Save draft file** before changing browsers. Exported verified files also contain the exact goal check and axiom audit commands.
+**Save revision** keeps a checkpoint. **History** compares the current body with any saved checkpoint, restores it, or saves a draft file you can reopen. **Edit as copy** creates a new statement without modifying the old draft. Reloading requires two fresh checks before export. Clearing browser data removes local drafts. Use **Save draft file** before changing browsers. You can also load a verified export. The importer accepts only the exact generated goal check and axiom audit lines at the end of the theorem. It discards those lines and regenerates both checks from the statement during verification.
 
 ## Budgeted search
 
-Start with the local-only setting. With an optional ChatGPT login you can request one repair per theorem, or try alternative proofs using the latest feedback. The server checks local candidates before reserving model calls. A proposal, incomplete worker, expired allowance or repeated response cannot earn verification. Success odds and expected cost stay unknown.
+Open **Budgeted search** to start from the current theorem. If an earlier record is displayed, select **New search**. Use **Add saved theorem** to include up to 12 drafts in total. Expand a name to review its input. Use the arrows to set the order or remove an entry without deleting the draft. Exact duplicates are rejected.
+
+Start with the local-only setting. With an optional ChatGPT login you can request one repair per theorem, or try alternative proofs using the latest feedback. The server checks all drafts locally in order before reserving any model calls. The whole queue shares one budget. Each new writer call goes to an eligible unsolved draft with the fewest attempts, breaking ties by queue order. A repeated or unusable response retires that draft from the queue. A proposal, incomplete worker, expired allowance or repeated response cannot earn verification. Success odds and expected cost stay unknown.
 
 Choose a wall-clock limit of up to one hour. Model searches require explicit consent and reserve 20,000 tokens before each call. A writer has at most 120 seconds, leaving at least 30 seconds of the allowance for checking at dispatch. The CLI reports actual tokens after a call and can exceed the token limit once. Missing usage, overruns or an interrupted reservation block retries. A pause drains the current step. Paused time and time spent offline count toward the deadline. Reopen **Budgeted search** on the same browser and server to resume manually.
 
 **Export record** downloads the inputs, limits, charges, stop reason, proof bytes, verification receipts and the local ledger digest. It contains private material. **Recheck and review** checks a saved solution again before showing it in the editor. The ledger is in `.data/workspace/allowances.sqlite`. Browser history retains links to the last 20 searches. Deleting a draft does not remove its historical charges or local search records. There is no paid API fallback.
+
+For a zero-call trial, open `theorem same_number (n : ℕ) : n = n` without a proof. Add the unedited **add_swap** and **missing_bound** examples. Leave the local strategy selected and allow time for Mathlib to load. Expect two verified entries. The queue ends **Exhausted** because the false statement remains open. Its failure does not erase the two proofs. Each result lists its own costs. A review keeps newer edits separate.
+
+### Audit a search record
+
+After a search finishes, choose **Export record**. From the same checkout that ran it, pass the downloaded file to the audit command.
+
+```sh
+npm run search:audit -- "$HOME/Downloads/search-<id>.json"
+```
+
+Replace `<id>` with the identifier in the filename. The tool compares the entire record with the local ledger, including the ordered inputs, call and token charges, deadlines and final proof bytes. It then verifies every successful entry again in two fresh workers and lists the checked theorem names. An empty list means no proofs were verified. This uses no model calls. Modified records, unfinished searches, changed environments and missing ledgers fail the comparison. Keep the ledger and JSON private. The ledger is a local consistency check. It cannot establish authenticity if someone can replace both copies.
 
 ## Guided demo
 
@@ -69,7 +83,7 @@ npm test
 npm run workspace:check
 ```
 
-The last command uses only the pinned verifier. It checks the real positive case, independently recompiles the export, and requires the negative case to remain unverified. To recheck a file downloaded from the first example, run this from the repository root with the file path supplied below. Only the exact bytes of the bundled repaired example are accepted by this snippet.
+The last command uses only the pinned verifier. It checks the real positive case, independently recompiles the export, requires the negative case to remain unverified, reopens an exported custom theorem and replays a mixed queue. To recheck a file downloaded from the first example, run this from the repository root with the file path supplied below. Only the exact bytes of the bundled repaired example are accepted by this snippet.
 
 ```sh
 node --input-type=module - "$HOME/Downloads/add_swap.lean" <<'JS'

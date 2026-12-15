@@ -133,8 +133,12 @@ export function Workspace({ refresh, state, create, settings }: Props) {
   const [index, select] = useState(0)
   const [pending, setPending] = useState(false)
   const [confirm, ask] = useState(false)
-  const [usage, meter] = useState<{ calls: number; tokens: number | null }>({ calls: 0, tokens: 0 })
+  const [editorUsage, meter] = useState<{ calls: number; tokens: number | null }>({
+    calls: 0,
+    tokens: 0,
+  })
   const { body, undo, result, applied } = draft
+  const usage = result?.searchUsage ?? editorUsage
   const verified = result?.status === 'verified' ? result.verified : undefined
   const ticket = result?.status === 'unverified' ? result.ticket : undefined
   const diagnostic = applied ? undefined : result?.diagnostic
@@ -233,7 +237,8 @@ export function Workspace({ refresh, state, create, settings }: Props) {
           <SearchPanel
             state={state}
             close={() => setSearch(false)}
-            input={{ id, proof: body }}
+            active={active}
+            pages={pages}
             review={(entry, result) => {
               if (declaration(entry.id) === declaration(id) && entry.proof === body)
                 update({ body, undo, result })
@@ -416,6 +421,7 @@ export function Workspace({ refresh, state, create, settings }: Props) {
           <div className="ws-buttons">
             <span>
               <Cpu />
+              {result?.searchUsage ? 'This theorem · ' : editorUsage.calls ? 'Editor · ' : ''}
               {usage.calls
                 ? usage.calls +
                   ' AI call' +
@@ -463,7 +469,7 @@ export function Workspace({ refresh, state, create, settings }: Props) {
               <>
                 <h3>
                   {proposed
-                    ? result?.calls
+                    ? result?.calls || result?.searchUsage?.calls
                       ? 'Review the writer’s repair'
                       : !body.trim()
                         ? 'Use the local proof'
@@ -539,7 +545,10 @@ export function Workspace({ refresh, state, create, settings }: Props) {
               <p>The runner is busy. Wait for the current job to finish.</p>
             )}
             {result && result.elapsedMs > 0 && (
-              <small>{(result.elapsedMs / 1000).toFixed(1)} s elapsed</small>
+              <small>
+                {(result.elapsedMs / 1000).toFixed(1)} s{' '}
+                {result.searchUsage ? 'for fresh recheck' : 'elapsed'}
+              </small>
             )}
           </div>
           <div className="ws-buttons">

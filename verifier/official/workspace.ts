@@ -1,4 +1,7 @@
 import { parseTheorem } from '../../theorem.ts'
+import { BudgetLedger } from '../../server/forecast/ledger.ts'
+import { Searches } from '../../server/workspace/jobs.ts'
+import { auditRecord } from '../../server/workspace/audit.ts'
 // Credential-free product acceptance test, independent of the research panels.
 import assert from 'node:assert/strict'
 import { examples } from '../../workspace.ts'
@@ -55,9 +58,31 @@ assert(
     custom.calls === 0 &&
     custom.verified.proof === 'exact Nat.mul_comm m n',
 )
-const reopen = await workspace('repair', { ...own, proof: custom.verified.proof })
+const reopen = await workspace('repair', parseTheorem(custom.verified.file))
 assert(reopen.status === 'verified' && reopen.verified.file === custom.verified.file)
+const ledger = new BudgetLedger(':memory:')
+const searches = new Searches(ledger)
+const id = searches.create({
+  entries: [
+    { id: 'missing_bound', proof: examples.missing_bound.proof },
+    parseTheorem('theorem same_number (n : ℕ) : n = n'),
+  ],
+  strategy: 'local',
+  calls: 0,
+  tokens: 0,
+  seconds: 600,
+  consent: false,
+})
+await searches.drive(id, console.log)
+const record = JSON.parse(JSON.stringify(searches.read(id)))
+const replay = await auditRecord(searches, record)
+assert.equal(replay.state, 'exhausted')
+assert.equal(replay.calls, 0)
+assert.equal(replay.tokens, 0)
+assert.deepEqual(replay.rechecked, ['same_number'])
+ledger.close()
 console.log({
+  replay,
   reopened: true,
   counterexample: true,
   checks,

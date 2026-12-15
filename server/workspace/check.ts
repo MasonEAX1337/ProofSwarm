@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { sha, versions } from '../../verifier/official/pins.ts'
 import type { Diagnostic, Verified } from '../../workspace.ts'
-import { describe, type Target } from '../../theorem.ts'
+import { auditSuffix, describe, type Target } from '../../theorem.ts'
 import { helperDiagnostic, inspectHelper } from '../lemmas.ts'
 import { contestWorker, theoremNames } from '../mathlib.ts'
 import { InvalidProof, proofBody } from '../proofs.ts'
@@ -18,10 +18,7 @@ export function render(id: Target, proof: string) {
     'import Mathlib',
     '',
     'theorem ' + target.symbol + ' ' + target.statement + ' := by',
-    '  ' + proofBody(proof).replaceAll('\n', '\n  '),
-    '',
-    'example : ' + target.proposition + ' := @' + target.symbol,
-    '#print axioms ' + target.symbol,
+    '  ' + proofBody(proof).replaceAll('\n', '\n  ') + auditSuffix(id),
     '',
   ].join('\n')
 }

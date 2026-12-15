@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Download, Pause, Play, Square } from 'lucide-react'
+import { ArrowUp, ArrowDown, X, Download, Pause, Play, Square } from 'lucide-react'
 import type { SearchReport } from '../server/workspace/jobs.ts'
 import type { State } from '../shared.ts'
 import { describe, declaration, type Submission } from '../theorem.ts'
+import type { Reviewed } from './notebook.ts'
 import type { WorkspaceResult } from '../workspace.ts'
 import { api, download, Modal } from './common.tsx'
 
@@ -20,10 +21,22 @@ function savedIds(): string[] {
 type Props = {
   state: State
   close: () => void
-  input: Submission
-  review: (entry: Submission, result: WorkspaceResult) => void
+  active: string
+  pages: Record<string, { id: Submission['id']; body: string }>
+  review: (entry: Submission, result: Reviewed) => void
 }
-export function SearchPanel({ state, close, input, review }: Props) {
+export function SearchPanel({ state, close, active, pages, review }: Props) {
+  const [order, reorder] = useState([active])
+  const entries = order.map((key) => ({ id: pages[key].id, proof: pages[key].body }))
+  function change(next: string[]) {
+    allow(false)
+    reorder(next)
+  }
+  function move(i: number, offset: number) {
+    const next = [...order]
+    next.splice(i + offset, 0, ...next.splice(i, 1))
+    change(next)
+  }
   const [recent, setRecent] = useState(savedIds)
   const [id, select] = useState(recent[0] ?? '')
   const [report, set] = useState<SearchReport>()
@@ -71,7 +84,7 @@ export function SearchPanel({ state, close, input, review }: Props) {
       const next = action
         ? await api<SearchReport>(path + '/' + id + '/' + action, {})
         : await api<SearchReport>(path, {
-            entries: [input],
+            entries,
             strategy,
             seconds,
             calls: ai ? calls : 0,
@@ -113,7 +126,10 @@ export function SearchPanel({ state, close, input, review }: Props) {
         result.verified.sha256 !== entry.verified!.sha256
       )
         throw Error('The recorded file did not pass a fresh check. The draft is unchanged.')
-      review({ id: entry.id, proof: entry.proof }, { ...result, diagnostic: entry.diagnostic })
+      review(
+        { id: entry.id, proof: entry.proof },
+        { ...result, diagnostic: entry.diagnostic, searchUsage: report!.spent[index] },
+      )
       close()
     } catch (e) {
       fail((e as Error).message)
@@ -170,7 +186,73 @@ export function SearchPanel({ state, close, input, review }: Props) {
             if (canStart) void act()
           }}
         >
-          <pre>{declaration(input.id)}</pre>
+          <div className="ws-queue">
+            <h3>Theorem queue · {order.length} of 12</h3>
+            {order.map((key, i) => {
+              const target = pages[key].id,
+                name = describe(target).symbol
+              return (
+                <div key={key} className="ws-queued">
+                  <span>{i + 1}</span>
+                  <details>
+                    <summary>{name}</summary>
+                    <pre>
+                      {declaration(target) +
+                        ' := by\n  ' +
+                        (pages[key].body || 'Try local tactics')}
+                    </pre>
+                  </details>
+                  <button
+                    type="button"
+                    aria-label={'Move ' + name + ' up'}
+                    disabled={!i || waiting}
+                    onClick={() => move(i, -1)}
+                  >
+                    <ArrowUp />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={'Move ' + name + ' down'}
+                    disabled={i === order.length - 1 || waiting}
+                    onClick={() => move(i, 1)}
+                  >
+                    <ArrowDown />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={'Remove ' + name}
+                    disabled={order.length === 1 || waiting}
+                    onClick={() => change(order.filter((x) => x !== key))}
+                  >
+                    <X />
+                  </button>
+                </div>
+              )
+            })}
+            <select
+              aria-label="Add saved theorem"
+              value=""
+              disabled={waiting || order.length >= Math.min(12, Object.keys(pages).length)}
+              onChange={(e) => change([...order, e.target.value])}
+            >
+              <option value="" disabled>
+                + Add saved theorem
+              </option>
+              {Object.entries(pages)
+                .filter(([key]) => !order.includes(key))
+                .map(([key, draft], i) => (
+                  <option key={key} value={key}>
+                    {describe(draft.id).symbol} · {draft.body.slice(0, 34) || 'New proof'} · {i + 1}
+                  </option>
+                ))}
+            </select>
+            {order.length > 1 && (
+              <p>
+                One shared budget. Local checks run in your order. The writer takes turns across
+                eligible drafts, starting with the fewest attempts.
+              </p>
+            )}
+          </div>
           <label>
             Strategy
             <select
@@ -195,7 +277,10 @@ export function SearchPanel({ state, close, input, review }: Props) {
                 max={3600}
                 required
                 value={seconds || ''}
-                onChange={(e) => setSeconds(Number(e.target.value))}
+                onChange={(e) => {
+                  allow(false)
+                  setSeconds(Number(e.target.value))
+                }}
               />
             </label>
             <label>
@@ -207,7 +292,10 @@ export function SearchPanel({ state, close, input, review }: Props) {
                 max={12}
                 required
                 value={ai ? calls || '' : 0}
-                onChange={(e) => setCalls(Number(e.target.value))}
+                onChange={(e) => {
+                  allow(false)
+                  setCalls(Number(e.target.value))
+                }}
               />
             </label>
             <label>
@@ -219,7 +307,10 @@ export function SearchPanel({ state, close, input, review }: Props) {
                 max={1000000}
                 required
                 value={ai ? tokens || '' : 0}
-                onChange={(e) => setTokens(Number(e.target.value))}
+                onChange={(e) => {
+                  allow(false)
+                  setTokens(Number(e.target.value))
+                }}
               />
             </label>
           </div>
@@ -296,7 +387,12 @@ export function SearchPanel({ state, close, input, review }: Props) {
           )}
           <p>
             {report.calls} calls reserved · {count(report.tokens)} tokens reported ·{' '}
-            {job.caps.seconds} s total. The clock continues while paused.
+            {job.ended !== undefined
+              ? ((job.ended - job.started) / 1000).toFixed(1) +
+                ' s elapsed of ' +
+                job.caps.seconds +
+                ' s allowed.'
+              : job.caps.seconds + ' s allowed. The clock continues while paused.'}
           </p>
           <div className="actions">
             {running && (
@@ -340,9 +436,13 @@ export function SearchPanel({ state, close, input, review }: Props) {
           </div>
           {job.items.map((entry, i) => (
             <div className="ws-entry" key={entry.source}>
-              <strong>{describe(entry.id).symbol}</strong>
+              <strong>
+                {i + 1}. {describe(entry.id).symbol} ·{' '}
+                {entry.verified ? 'Verified twice' : !entry.checked ? 'Pending' : 'Unverified'}
+              </strong>
               <p>
-                {entry.reason} · {entry.attempts} writer attempts
+                {entry.reason} · {report.spent[i].calls} calls · {count(report.spent[i].tokens)}{' '}
+                tokens
               </p>
               {entry.verified && !report.stale && (
                 <button

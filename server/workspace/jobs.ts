@@ -136,10 +136,11 @@ export class Searches {
         ? null
         : charges.reduce((n, c) => n + c.tokens!, 0)
     const now = this.ledger.now()
+    const deadline = job.started + job.caps.seconds * 1000
     const remaining = {
       calls: job.caps.calls - calls,
       tokens: tokens === null ? null : job.caps.tokens - tokens,
-      seconds: Math.max(0, (job.started + job.caps.seconds * 1000 - (job.ended ?? now)) / 1000),
+      seconds: Math.max(0, (deadline - (job.ended ?? now)) / 1000),
     }
     const stale =
       scope !== job.scope ||
@@ -158,11 +159,11 @@ export class Searches {
           job,
           'blocked',
           'Interrupted model attempt. Its reservation remains charged. Review the record.',
-          now,
+          last.time,
         )
       else if (now < last.time)
         finish(job, 'blocked', 'Clock moved backwards. Review the record.', now)
-      else if (!remaining.seconds) finish(job, 'exhausted', noTime, now)
+      else if (!remaining.seconds) finish(job, 'exhausted', noTime, deadline)
       else if (job.state === 'running')
         finish(
           job,
@@ -171,8 +172,23 @@ export class Searches {
           now,
         )
     }
+    if (job.ended !== undefined) remaining.seconds = Math.max(0, (deadline - job.ended) / 1000)
     const action = !job.ended ? next(job) : undefined
+    const spent = job.items.map((_, index) => {
+      const held = rows.filter(
+        (row) => row.kind === 'reserve' && row.request.context.index === index,
+      ).length
+      const paid = charges.filter((charge) => charge.evidence?.index === index)
+      return {
+        calls: held,
+        tokens:
+          paid.length !== held || paid.some((c) => c.tokens === null)
+            ? null
+            : paid.reduce((n, c) => n + c.tokens!, 0),
+      }
+    })
     return {
+      spent,
       job,
       remaining,
       calls,

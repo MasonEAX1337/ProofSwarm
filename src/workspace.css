@@ -728,3 +728,61 @@ form .ws-consent {
     width: 190px;
   }
 }
+.ws-queue {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.ws-queued {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) repeat(3, 32px);
+  gap: 6px;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 9px;
+}
+.ws-queued > span {
+  color: var(--soft);
+  font-size: 13px;
+}
+.ws-queued details {
+  padding: 0;
+  background: none;
+  border: none;
+}
+.ws-queued summary {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 15px;
+}
+.ws-queued pre {
+  padding: 8px;
+}
+.ws-queued button {
+  height: 32px;
+}
+.ws-queued button:enabled:hover {
+  background: var(--surface);
+  border-radius: 6px;
+}
+.ws-queue select {
+  font-weight: 600;
+  color: var(--lav);
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.ws-queue button svg {
+  width: 17px;
+  height: 17px;
+}
+@media (max-width: 520px) {
+  .ws-queued {
+    grid-template-columns: 14px minmax(0, 1fr) repeat(3, 26px);
+    gap: 3px;
+    padding: 5px;
+  }
+  .ws-queued summary {
+    font-size: 13px;
+  }
+}

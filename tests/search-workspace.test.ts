@@ -1,3 +1,4 @@
+import { auditRecord } from '../server/workspace/audit.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -143,4 +144,81 @@ test('local-only success and exhaustion require neither login nor model', async 
     assert.equal(report.calls, 0)
     assert.equal(report.tokens, 0)
   }
+})
+
+test('queue screens all entries locally before rotating eligible writers under one budget', async () => {
+  const h = harness()
+  const entries = [
+    item,
+    { id: 'missing_bound', proof: 'rfl' },
+    { id: { declaration: 'theorem other (a b : ℕ) : a + b = b + a' }, proof: 'rfl' },
+  ]
+  const id = h.jobs.create({ ...plan, entries, calls: 3 })
+  const write = h.deps.write
+  h.deps.write = async (...args) => {
+    assert(h.checks.length >= 3)
+    return write(...args)
+  }
+  await h.jobs.drive(id)
+  const r = h.jobs.read(id)
+  assert.equal(r.calls, 3)
+  assert.equal(r.tokens, 450)
+  assert.deepEqual(r.spent, [
+    { calls: 2, tokens: 300 },
+    { calls: 0, tokens: 0 },
+    { calls: 1, tokens: 150 },
+  ])
+  assert.deepEqual(
+    r.job.items.map((x) => !!x.verified),
+    [true, false, true],
+  )
+  assert.deepEqual(
+    r.receipts.flatMap((x) => (x.kind === 'reserve' ? [x.request.context.index] : [])),
+    [0, 2, 0],
+  )
+  const copy = JSON.parse(JSON.stringify(r))
+  const audited = await auditRecord(h.jobs, copy, h.deps.worker)
+  assert.deepEqual(audited.rechecked, ['add_swap', 'other'])
+  const checks = h.checks.length
+  copy.tokens = 0
+  await assert.rejects(auditRecord(h.jobs, copy, h.deps.worker))
+  copy.tokens = r.tokens
+  copy.job.items[0].verified.file += 'sorry'
+  await assert.rejects(auditRecord(h.jobs, copy, h.deps.worker))
+  assert.equal(h.checks.length, checks)
+})
+test('a mixed queue stops at the global cap and cancels between local steps', async () => {
+  const h = harness()
+  const entries = [item, { id: { declaration: 'theorem alt (n : ℕ) : n = n' }, proof: 'skip' }]
+  const id = h.jobs.create({ ...plan, entries, calls: 1 })
+  await h.jobs.drive(id)
+  assert.equal(h.jobs.read(id).calls, 1)
+  assert.equal(h.jobs.read(id).job.state, 'exhausted')
+  assert.equal(h.jobs.read(id).job.items[1].attempts, 0)
+  const stop = h.jobs.create({ ...plan, entries })
+  const worker = h.deps.worker
+  h.deps.worker = async (...args) => {
+    h.jobs.control(stop, 'stop')
+    return worker(...args)
+  }
+  await h.jobs.drive(stop)
+  const r = h.jobs.read(stop)
+  assert.equal(r.job.state, 'stopped')
+  assert.equal(r.calls, 0)
+  assert(!r.job.items[1].checked)
+  await assert.rejects(h.jobs.drive(stop))
+})
+
+test('an expired idle search exports a stable record for a later audit', async () => {
+  const h = harness()
+  const id = h.jobs.create(plan)
+  await assert.rejects(
+    auditRecord(h.jobs, JSON.parse(JSON.stringify(h.jobs.read(id))), h.deps.worker),
+  )
+  h.advance(121000)
+  const copy = JSON.parse(JSON.stringify(h.jobs.read(id)))
+  h.advance(30000)
+  const report = await auditRecord(h.jobs, copy, h.deps.worker)
+  assert.equal(report.state, 'exhausted')
+  assert.equal(report.calls, 0)
 })

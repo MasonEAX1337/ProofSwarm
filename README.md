@@ -3,7 +3,7 @@
 [![Check proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=codex%2Fv1.5-workspace)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml?query=branch%3Acodex%2Fv1.5-workspace)
 [![Check official Mathlib targets](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=codex%2Fv1.5-workspace)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml?query=branch%3Acodex%2Fv1.5-workspace)
 
-**Proof workspace · [Product guide](docs/proof-workspace.md)**
+**Proof workspace · v1.5.0-rc.1 · [Product guide](docs/proof-workspace.md)**
 
 Bring a standalone arithmetic theorem to Lean, repair a broken Mathlib reference, inspect the diff and export the checked file. The local workflow requires no model account or research data.
 
@@ -35,6 +35,12 @@ npm run demo:check -- "$HOME/Downloads/rectangle_area.lean"
 ```
 
 Expect `'rectangle_area' does not depend on any axioms`. The tool compares the exact bytes before starting a fresh worker. **Save timing** downloads local demo steps and elapsed time, including the first export request. These timings contain no proof text and stay on this device.
+
+## Search your saved theorems
+
+Choose **New theorem** to import your own draft or a verified export. **History** lets you compare and restore versions. **Budgeted search** runs up to 12 drafts under one allowance. Local checks come first. The optional ChatGPT writer requires explicit consent. Recheck any successful proof before applying it, even if the queue only partly succeeded.
+
+See [supported theorems](docs/proof-workspace.md#bring-a-theorem) and [how to audit a search record](docs/proof-workspace.md#audit-a-search-record).
 
 ## Research
 

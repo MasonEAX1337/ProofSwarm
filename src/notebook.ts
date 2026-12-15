@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { describe, type Submission, type Target } from '../theorem.ts'
+import { declaration, describe, type Submission, type Target } from '../theorem.ts'
 import { examples, type Example, type WorkspaceResult } from '../workspace.ts'
 
-export type Draft = { body: string; undo?: string; result?: WorkspaceResult; applied?: boolean }
+export type Reviewed = WorkspaceResult & { searchUsage?: { calls: number; tokens: number | null } }
+export type Draft = { body: string; undo?: string; result?: Reviewed; applied?: boolean }
 type Page = Draft & { id: Target; initial: string; versions: string[] }
 type Book = { active: string; pages: Record<string, Page> }
 const key = 'proofswarm.notebook.1'
@@ -97,9 +98,24 @@ export function useNotebook() {
     const history = checkpoint ? remember(remember(versions, current.body), next.body) : versions
     save({ active, pages: { ...pages, [active]: { id, initial, versions: history, ...next } } })
   }
-  function open(input: Submission, result?: WorkspaceResult) {
+  function open(input: Submission, result?: Reviewed) {
+    // Never overwrite newer work when a job finishes in the background.
+    if (result) {
+      const match = Object.keys(pages).find(
+        (key) =>
+          declaration(pages[key].id) === declaration(input.id) && pages[key].body === input.proof,
+      )
+      if (match) {
+        save({
+          active: match,
+          pages: { ...pages, [match]: { ...pages[match], result, applied: false } },
+        })
+        return match
+      }
+    }
     const key = 'draft-' + crypto.randomUUID()
-    save({ active: key, pages: { ...pages, [key]: { ...page(input), result } } })
+    const copy = { id: { declaration: declaration(input.id) }, proof: input.proof }
+    save({ active: key, pages: { ...pages, [key]: { ...page(copy), result } } })
     return key
   }
   function remove() {
