@@ -3,6 +3,7 @@ import { StudyProgress } from './StudyStatus.tsx'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  CodeXml,
   House,
   FileText,
   FlaskConical,
@@ -15,13 +16,14 @@ import {
 } from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
+import { Workspace } from './Workspace.tsx'
 import type { State, Run, Attempt, Problem } from '../shared.ts'
 import { api, Select, Modal } from './common.tsx'
 import { demoRuns, demoGraph } from './demo.ts'
 import { Overview } from './Overview.tsx'
 import { Detail, Experiments, NewRun, Problems, type Selection } from './Research.tsx'
 
-const tabs = ['Overview', 'Problems', 'Experiments', 'Proof library', 'Forecast']
+const tabs = ['Overview', 'Problems', 'Experiments', 'Proof library', 'Forecast', 'Workspace']
 const getTab = () =>
   Math.max(
     0,
@@ -119,7 +121,7 @@ function App() {
             ProofSwarm
           </a>
           <nav>
-            {[House, FileText, FlaskConical, Layers, Activity].map((Icon, i) => (
+            {[House, FileText, FlaskConical, Layers, Activity, CodeXml].map((Icon, i) => (
               <a
                 key={i}
                 aria-current={tab === i ? 'page' : undefined}
@@ -131,7 +133,7 @@ function App() {
             ))}
           </nav>
           <div className="runner">
-            <i className={state.lean ? '' : 'off'} />
+            <i className={(tab === 5 ? state.mathlib : state.lean) ? '' : 'off'} />
             Local runner
           </div>
           <button aria-label="Settings" onClick={() => show('settings')}>
@@ -140,28 +142,38 @@ function App() {
         </div>
       </header>
       <main>
-        <div className="pageHead">
-          <h1>{tab ? tabs[tab] : 'Research overview'}</h1>
-          <div className="actions">
-            {tab !== 1 && tab !== 4 && (
-              <Select
-                label="Session"
-                options={{
-                  demo: 'Demo session',
-                  benchmark: 'Benchmark',
-                  repairs: 'Repair study',
-                  local: 'Local session',
-                }}
-                value={session}
-                onChange={switchSession}
-              />
-            )}
-            <button className="primary" onClick={() => create()}>
-              <Plus />
-              New run
-            </button>
-          </div>
+        <div hidden={tab !== 5}>
+          <Workspace
+            refresh={refresh}
+            state={state}
+            settings={() => show('settings')}
+            create={() => create()}
+          />
         </div>
+        {tab !== 5 && (
+          <div className="pageHead">
+            <h1>{tab ? tabs[tab] : 'Research overview'}</h1>
+            <div className="actions">
+              {tab !== 1 && tab !== 4 && (
+                <Select
+                  label="Session"
+                  options={{
+                    demo: 'Demo session',
+                    benchmark: 'Benchmark',
+                    repairs: 'Repair study',
+                    local: 'Local session',
+                  }}
+                  value={session}
+                  onChange={switchSession}
+                />
+              )}
+              <button className="primary" onClick={() => create()}>
+                <Plus />
+                New run
+              </button>
+            </div>
+          </div>
+        )}
         {error && (
           <div className="notice actions">
             {error}
@@ -170,7 +182,7 @@ function App() {
             </button>
           </div>
         )}
-        {tab === 4 ? (
+        {tab === 5 ? null : tab === 4 ? (
           <ForecastPage {...{ state, action, refresh }} />
         ) : tab === 0 ? (
           <Overview
@@ -259,6 +271,7 @@ function App() {
               ? { ...state, problems: [...state.problems, extra] }
               : state
           }
+          wholeProof={tab === 5}
           initial={dialog.slice(4)}
           close={() => show('')}
           launch={async (data) => {

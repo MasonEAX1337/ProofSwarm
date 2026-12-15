@@ -1,7 +1,15 @@
 # ProofSwarm
 
-[![Check proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=research%2Fcontrolled-search)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml?query=branch%3Aresearch%2Fcontrolled-search)
-[![Check official Mathlib targets](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=research%2Fcontrolled-search)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml?query=branch%3Aresearch%2Fcontrolled-search)
+[![Check proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=codex%2Fv1.1-proof-workspace)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml?query=branch%3Acodex%2Fv1.1-proof-workspace)
+[![Check official Mathlib targets](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=codex%2Fv1.1-proof-workspace)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml?query=branch%3Acodex%2Fv1.1-proof-workspace)
+
+**v1.1.0-rc.1 · [Proof workspace](docs/proof-workspace.md)**
+
+Repair a broken Mathlib proof in the dashboard. Start with **Addition commutes**, select **Repair** and review the actual Lean error and proposed change. Apply the verified edit, export the file, or restore the original. Both bundled examples work without a model account.
+
+With the [pinned Mathlib verifier](docs/mathlib.md#run-the-checker) installed, run `npm run dev` and open [Workspace](http://127.0.0.1:3000/#workspace). Run `npm run workspace:check` to reproduce the successful repair and the missing-hypothesis control.
+
+## Research
 
 ProofSwarm runs competing proof strategies in parallel, uses Lean 4 to check their work, and reallocates attempts using a UCB1 scheduler. The research question is whether sharing verified lemmas and failed attempts helps a team solve more theorems under the same attempt limit.
 

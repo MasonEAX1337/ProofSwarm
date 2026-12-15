@@ -1,0 +1,443 @@
+import { useState } from 'react'
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  CircleAlert,
+  CircleCheck,
+  CodeXml,
+  Cpu,
+  Download,
+  File,
+  LoaderCircle,
+  LockKeyhole,
+  Undo2,
+  Wrench,
+} from 'lucide-react'
+import type { State } from '../shared.ts'
+import {
+  examples,
+  statement,
+  writerSeconds,
+  type Example,
+  type WorkspaceResult,
+} from '../workspace.ts'
+import { api, download, Modal } from './common.tsx'
+import './workspace.css'
+
+type Draft = {
+  body: string
+  undo?: string
+  result?: WorkspaceResult
+  applied?: boolean
+}
+type Props = {
+  refresh: () => Promise<void>
+  state: State
+  create: () => void
+  settings: () => void
+}
+
+function Editor({
+  id,
+  body,
+  readOnly,
+  change,
+  line,
+  unknown,
+}: {
+  id: Example
+  body: string
+  readOnly: boolean
+  change: (s: string) => void
+  line?: number
+  unknown?: string
+}) {
+  const lines = body.split('\n')
+  return (
+    <div className="ws-editor">
+      <div className="ws-fixed">
+        <div data-line="1">
+          <span>import</span> Mathlib
+        </div>
+        <div data-line="2" />
+        <div data-line="3">
+          <span>theorem</span> {id} {statement(id)} := <span>by</span>
+        </div>
+      </div>
+      <div className="ws-body">
+        <div className="ws-mirror" aria-hidden="true">
+          {lines.map((row, i) => (
+            <div data-line={i + 4} className={line === i + 4 ? 'ws-fail' : ''} key={i}>
+              {row
+                .split(/(\s+)/)
+                .map((word, j) =>
+                  line === i + 4 && unknown === word ? (
+                    <u key={j}>{word}</u>
+                  ) : /^(exact|apply|rw|have|intro|simp|rfl)$/.test(word) ? (
+                    <span key={j}>{word}</span>
+                  ) : (
+                    word
+                  ),
+                )}
+            </div>
+          ))}
+        </div>
+        <textarea
+          aria-label="Proof body"
+          aria-describedby="ws-diagnostic"
+          maxLength={6000}
+          readOnly={readOnly}
+          wrap="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          value={body}
+          onChange={(e) => change(e.target.value)}
+        />
+      </div>
+    </div>
+  )
+}
+
+function Diff({ before, after }: { before: string; after: string }) {
+  const oldLines = before.split('\n'),
+    newLines = after.split('\n')
+  let start = 0,
+    end = 0
+  const n = Math.min(oldLines.length, newLines.length)
+  while (start < n && oldLines[start] === newLines[start]) start++
+  while (end < n - start && oldLines.at(-1 - end) === newLines.at(-1 - end)) end++
+  return (
+    <div className="ws-diff" aria-label="Proposed changes">
+      {[oldLines, newLines].map((lines, i) =>
+        lines.slice(start, lines.length - end).map((text, j) => (
+          <pre key={i + '-' + j} className={i ? 'ws-added' : 'ws-removed'}>
+            <b>{i ? '+' : '−'}</b>
+            <code>{text}</code>
+          </pre>
+        )),
+      )}
+    </div>
+  )
+}
+
+export function Workspace({ refresh, state, create, settings }: Props) {
+  const [id, choose] = useState<Example>('add_swap')
+  const [drafts, save] = useState<Partial<Record<Example, Draft>>>({})
+  const [pending, setPending] = useState(false)
+  const [confirm, ask] = useState(false)
+  const [usage, meter] = useState<{ calls: number; tokens: number | null }>({ calls: 0, tokens: 0 })
+  const draft: Draft = drafts[id] ?? { body: examples[id].proof }
+  const { body, undo, result, applied } = draft
+  const update = (next: Draft) => save((previous) => ({ ...previous, [id]: next }))
+  const verified = result?.status === 'verified' ? result.verified : undefined
+  const ticket = result?.status === 'unverified' ? result.ticket : undefined
+  const diagnostic = applied ? undefined : result?.diagnostic
+  // The server checks the trimmed body. Preserve the untouched text for undo.
+  const line = diagnostic && diagnostic.line + (body.match(/^\s*/)?.[0].split('\n').length ?? 1) - 1
+  const proposed = verified && !!diagnostic
+  const ready = verified && !proposed && body.trim() === verified.proof
+  const connected = state.codex && !state.authIssue
+  const blocked = pending || state.busy || !state.mathlib
+  async function run(consent?: string) {
+    if (blocked) return
+    ask(false)
+    setPending(true)
+    update({ body, undo })
+    try {
+      const response = await api<WorkspaceResult>('workspace/' + (consent ? 'writer' : 'repair'), {
+        id,
+        proof: body,
+        ...(consent ? { ticket: consent, confirmOneCall: true } : {}),
+      })
+      if (response.calls)
+        meter((previous) => ({
+          calls: previous.calls + response.calls,
+          tokens:
+            previous.tokens === null || response.tokens === null
+              ? null
+              : previous.tokens + response.tokens,
+        }))
+      await refresh().catch(() => {})
+      update({ body, undo, result: response })
+    } catch (error) {
+      if (consent) meter((previous) => ({ calls: previous.calls + 1, tokens: null }))
+      update({
+        body,
+        undo,
+        result: {
+          status: 'unverified',
+          reason: consent
+            ? 'Connection lost. The call may have started. Check usage before retrying.'
+            : (error as Error).message,
+          calls: consent ? 1 : 0,
+          tokens: consent ? null : 0,
+          elapsedMs: 0,
+        },
+      })
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <div className="workspace">
+      <div className="ws-top">
+        <h1>Proof workspace</h1>
+        <div className="actions">
+          <div className="select">
+            <File />
+            <select
+              aria-label="Example"
+              value={id}
+              disabled={pending}
+              onChange={(e) => choose(e.target.value as Example)}
+            >
+              {Object.entries(examples).map(([key, v]) => (
+                <option value={key} key={key}>
+                  {v.title}
+                </option>
+              ))}
+            </select>
+            <ChevronDown />
+          </div>
+          <button
+            className="outline"
+            disabled={pending}
+            onClick={() =>
+              update({ body: examples[id].proof, undo: body === examples[id].proof ? undo : body })
+            }
+          >
+            <Undo2 />
+            Reset
+          </button>
+        </div>
+      </div>
+      <div className="ws-panes">
+        <section className="panel ws-pane">
+          <div className="ws-head">
+            <h2>
+              <CodeXml />
+              Proof editor
+            </h2>
+            <span>
+              <LockKeyhole />
+              Pinned statement
+            </span>
+          </div>
+          <Editor
+            key={id}
+            id={id}
+            body={body}
+            readOnly={pending}
+            line={line}
+            unknown={diagnostic?.message.match(/`([^`]+)`/)?.[1]}
+            change={(value) => update({ body: value, undo })}
+          />
+          <div id="ws-diagnostic" className="ws-diagnostic">
+            <h3>
+              {diagnostic ? (
+                <CircleAlert className="ws-red" />
+              ) : ready ? (
+                <CircleCheck className="ws-green" />
+              ) : null}
+              Lean diagnostic
+            </h3>
+            {diagnostic ? (
+              <div className="ws-error">
+                <span>Line {line}</span>
+                <code>{diagnostic.message}</code>
+              </div>
+            ) : (
+              <p>
+                {pending
+                  ? 'Running isolated Lean checks…'
+                  : ready
+                    ? 'No errors in the verified proof.'
+                    : 'Edit the tactic body or select Repair to check the example as written.'}
+              </p>
+            )}
+          </div>
+          <div className="ws-buttons">
+            <span>
+              <Cpu />
+              {usage.calls
+                ? usage.calls +
+                  ' AI call' +
+                  (usage.calls === 1 ? '' : 's') +
+                  ' · ' +
+                  (usage.tokens === null
+                    ? 'Usage unknown'
+                    : usage.tokens.toLocaleString() + ' tokens')
+                : 'Local only · 0 AI calls'}
+            </span>
+            <button className="primary" disabled={blocked || !body.trim()} onClick={() => run()}>
+              {pending ? <LoaderCircle className="ws-spin" /> : <Wrench />}
+              {pending ? 'Checking…' : 'Repair'}
+            </button>
+          </div>
+        </section>
+        <section className="panel ws-pane" aria-live="polite">
+          <div className="ws-head">
+            <h2>
+              <Wrench />
+              Repair preview
+            </h2>
+            {verified ? (
+              <span className="ws-green">
+                <CircleCheck />
+                Verified twice
+              </span>
+            ) : result ? (
+              <span className="ws-red">Unverified</span>
+            ) : null}
+          </div>
+          <div className="ws-preview">
+            {pending ? (
+              <>
+                <h3>{state.workspaceStage || 'Starting Lean…'}</h3>
+                <p>
+                  The first Mathlib load can take a few minutes. Your draft will stay unchanged.
+                </p>
+              </>
+            ) : verified ? (
+              <>
+                <h3>
+                  {proposed
+                    ? result?.calls
+                      ? 'Review the writer’s repair'
+                      : 'Replace the unknown reference'
+                    : applied
+                      ? 'Repair applied'
+                      : 'Proof verified'}
+                </h3>
+                {(proposed || applied) && (
+                  <Diff before={applied ? undo! : body} after={verified.proof} />
+                )}
+                <div className="ws-pass">
+                  <CircleCheck className="ws-green" />
+                  Full theorem passed in two isolated Lean workers.
+                </div>
+                {ready && (
+                  <details>
+                    <summary>Verification details</summary>
+                    <p>{verified.audit}</p>
+                    <p>Mathlib · {verified.mathlib}</p>
+                    <p>File SHA-256 · {verified.sha256}</p>
+                  </details>
+                )}
+              </>
+            ) : result?.status === 'unverified' ? (
+              <>
+                <h3>No verified repair</h3>
+                <p>{result.reason}</p>
+                {ticket && (
+                  <div className="ws-fallback">
+                    <h3>Optional Codex repair</h3>
+                    <p>
+                      One ChatGPT call · {writerSeconds} seconds for generation. Tokens are counted
+                      after the call, with no hard token cap.
+                    </p>
+                    {connected ? (
+                      <button className="outline" disabled={blocked} onClick={() => ask(true)}>
+                        Review writer request
+                      </button>
+                    ) : (
+                      <button onClick={settings}>
+                        Check ChatGPT sign-in <ArrowRight />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : !state.mathlib ? (
+              <>
+                <h3>Set up Mathlib</h3>
+                <p>
+                  Start Docker, run <code>npm run mathlib:setup</code> and{' '}
+                  <code>npm run mathlib:build</code>, then refresh connections.
+                </p>
+                <button onClick={settings}>
+                  Open settings <ArrowRight />
+                </button>
+              </>
+            ) : (
+              <>
+                <h3>Check a theorem reference</h3>
+                <p>
+                  {id === 'add_swap'
+                    ? 'The example contains a misspelled theorem name. Try Repair to find a replacement in Mathlib.'
+                    : 'This statement is missing a bound on a and b. Try Repair to see why changing a name alone cannot prove it.'}
+                </p>
+                <p>You’ll see the proposed edit here before you apply it.</p>
+              </>
+            )}
+            {!result && !pending && state.busy && (
+              <p>The runner is busy. Wait for the current job to finish.</p>
+            )}
+            {result && result.elapsedMs > 0 && (
+              <small>{(result.elapsedMs / 1000).toFixed(1)} s elapsed</small>
+            )}
+          </div>
+          <div className="ws-buttons">
+            {undo !== undefined && !proposed && (
+              <button disabled={pending} onClick={() => update({ body: undo })}>
+                <Undo2 />
+                Restore original
+              </button>
+            )}
+            <button
+              className="outline"
+              disabled={!ready}
+              onClick={() => ready && download(id + '.lean', verified.file)}
+            >
+              <Download />
+              Export .lean
+            </button>
+            {!ready && (
+              <button
+                className="primary"
+                disabled={!proposed}
+                onClick={() =>
+                  proposed && update({ ...draft, body: verified.proof, undo: body, applied: true })
+                }
+              >
+                <Check />
+                Apply repair
+              </button>
+            )}
+          </div>
+        </section>
+      </div>
+      <div className="panel ws-strip">
+        <span>Lean 4.33.1　·　Mathlib</span>
+        <button onClick={create}>
+          <ArrowRight /> Start a whole-proof run
+        </button>
+      </div>
+      {confirm && ticket && (
+        <Modal title="Send one repair to Codex?" close={() => ask(false)}>
+          <p>
+            Send this theorem, draft and Lean diagnostic to {state.model} through your ChatGPT
+            login. No API fallback or automatic retry.
+          </p>
+          <p>
+            One call at medium effort, up to {writerSeconds} seconds plus local verification. Token
+            usage is reported afterward and has no hard cap.
+          </p>
+          <div className="actions">
+            <button className="outline" onClick={() => ask(false)}>
+              Cancel
+            </button>
+            <button
+              className="primary"
+              disabled={blocked || !connected}
+              onClick={() => run(ticket)}
+            >
+              Use 1 AI call
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}

@@ -340,26 +340,31 @@ export function Experiments({
 }
 
 type NewProps = {
+  wholeProof?: boolean
   state: State
   initial: string
   launch: (data: object) => Promise<void>
   close: () => void
 }
-export function NewRun({ state, initial, launch, close }: NewProps) {
+export function NewRun({ state, initial, launch, close, wholeProof }: NewProps) {
   const starting = state.problems.find((p) => p.id === initial)
-  const [policy, setPolicy] = useState(starting?.official ? 'single' : 'adaptive'),
+  const [policy, setPolicy] = useState(wholeProof || starting?.official ? 'single' : 'adaptive'),
     [problem, setProblem] = useState(initial || (state.docker ? 'PS105' : state.problems[0].id)),
     [engine, setEngine] = useState(
-      starting?.official
-        ? starting.official.reference
-          ? 'reference'
-          : 'proof'
-        : state.docker && !initial
-          ? 'repair'
-          : 'local',
+      wholeProof
+        ? 'proof'
+        : starting?.official
+          ? starting.official.reference
+            ? 'reference'
+            : 'proof'
+          : state.docker && !initial
+            ? 'repair'
+            : 'local',
     )
   const [agents, count] = useState(3),
-    [budget, change] = useState(starting?.official ? (starting.official.reference ? 1 : 2) : 9),
+    [budget, change] = useState(
+      wholeProof ? 1 : starting?.official ? (starting.official.reference ? 1 : 2) : 9,
+    ),
     [minutes, limit] = useState(10),
     [tokenLimit, setTokens] = useState(250000),
     [mode, setMode] = useState('shadow'),
