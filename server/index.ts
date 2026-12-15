@@ -1,3 +1,4 @@
+import { Searches } from './workspace/jobs.ts'
 import { workspaceService } from './workspace/service.ts'
 import { buildQueue, queueOrder } from './forecast/queue.ts'
 import { Guard, control, guardInput, launchAssessment } from './forecast/guard.ts'
@@ -121,6 +122,7 @@ const config = z.object({
 })
 const app = express()
 app.disable('x-powered-by')
+app.use('/api/workspace/jobs', express.json({ limit: '480kb' }))
 app.use('/api/workspace', express.json({ limit: '40kb' }))
 app.use(express.json({ limit: '8kb' }))
 app.use('/api', (req, res, next) => {
@@ -152,6 +154,63 @@ for (const mode of ['repair', 'writer'] as const) {
     }
   })
 }
+mkdirSync('.data/workspace', { recursive: true, mode: 0o700 })
+const searches = new Searches(new BudgetLedger('.data/workspace/allowances.sqlite'))
+function launchSearch(id: string) {
+  if (busy || searches.read(id).job.state !== 'paused') throw Error('Cannot start search.')
+  busy = true
+  void searches
+    .drive(id, (message) => {
+      workspaceStage = message
+    })
+    .catch(() => {
+      console.error('Workspace search halted. Check the local allowance database.')
+    })
+    .finally(() => {
+      busy = false
+      workspaceStage = undefined
+    })
+}
+app.post('/api/workspace/jobs', (req, res) => {
+  if (busy || !mathlib)
+    return res.status(409).json({ error: 'The runner is busy or Mathlib is unavailable.' })
+  try {
+    const id = searches.create(req.body)
+    launchSearch(id)
+    res.json(searches.read(id))
+  } catch (error) {
+    res
+      .status(400)
+      .json({
+        error:
+          error instanceof z.ZodError
+            ? 'Invalid search plan. Check your drafts and allowances.'
+            : (error as Error).message,
+      })
+  }
+})
+app.get('/api/workspace/jobs/:id', (req, res) => {
+  try {
+    res.json(searches.read(req.params.id))
+  } catch {
+    res
+      .status(404)
+      .json({ error: 'Local search unavailable. Check the runner and allowance database.' })
+  }
+})
+app.post('/api/workspace/jobs/:id/:action', (req, res) => {
+  const { id, action } = req.params
+  try {
+    if (action === 'resume' && mathlib) launchSearch(id)
+    else if (action === 'pause' || action === 'stop') searches.control(id, action)
+    else throw Error()
+    res.json(searches.read(id))
+  } catch {
+    res
+      .status(409)
+      .json({ error: 'This action is unavailable. Check the job status and local runner.' })
+  }
+})
 app.get('/api/state', (_req, res) =>
   res.json({
     runs,

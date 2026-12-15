@@ -1,6 +1,8 @@
+import { SearchPanel } from './SearchPanel.tsx'
 import { useState } from 'react'
 import {
   ArrowRight,
+  Gauge,
   Check,
   ChevronDown,
   CircleAlert,
@@ -121,6 +123,7 @@ export function Workspace({ refresh, state, create, settings }: Props) {
   const { current: draft, pages, active, choose, open, update, remove, warning } = useNotebook()
   const { id } = draft
   const [importText, showImport] = useState<string>()
+  const [search, setSearch] = useState(false)
   const [history, showHistory] = useState(false)
   const [index, select] = useState(0)
   const [pending, setPending] = useState(false)
@@ -214,6 +217,22 @@ export function Workspace({ refresh, state, create, settings }: Props) {
         </div>
       </div>
       <div className="ws-tools">
+        <button disabled={pending} onClick={() => setSearch(true)}>
+          <Gauge />
+          Budgeted search
+        </button>
+        {search && (
+          <SearchPanel
+            state={state}
+            close={() => setSearch(false)}
+            input={{ id, proof: body }}
+            review={(entry, result) => {
+              if (declaration(entry.id) === declaration(id) && entry.proof === body)
+                update({ body, undo, result })
+              else open(entry, result)
+            }}
+          />
+        )}
         <span>{warning || 'Saved in this browser'}</span>
         {typeof id !== 'string' && (
           <button

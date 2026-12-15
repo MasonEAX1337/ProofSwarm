@@ -169,7 +169,9 @@ export const contestWorkerHash = sha(contestScript)
 
 // Only the fixed theorem-name inventory needs a larger stdout buffer.
 // User submissions and all verdicts still go through execute's normal cap.
-export async function theoremNames() {
+export async function theoremNames(timeout = 180000) {
+  if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 180000)
+    throw Error('Invalid inventory timeout')
   assertPinned()
   const code = readFileSync(new URL('../benchmarks/minif2f/premises.lean', import.meta.url), 'utf8')
   const name = 'proofswarm-' + randomUUID()
@@ -194,7 +196,7 @@ export async function theoremNames() {
             PATH: process.env.PATH,
             DOCKER_HOST: process.env.DOCKER_HOST,
           },
-          timeout: 180000,
+          timeout,
           maxBuffer: 32 * 2 ** 20,
           killSignal: 'SIGKILL',
         },

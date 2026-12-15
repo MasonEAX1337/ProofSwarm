@@ -8,7 +8,7 @@ import { contestWorker } from '../mathlib.ts'
 import { InvalidProof, attemptSchema, classifySubmission, proofBody } from '../proofs.ts'
 import { checkProof, findRepair, render, type Stage, type Worker } from './check.ts'
 
-import { describe, starter } from '../../theorem.ts'
+import { describe, starter, type Target } from '../../theorem.ts'
 export const submission = z
   .object({
     id: z.union([
@@ -29,7 +29,7 @@ type Dependencies = {
   connected: typeof signedIn
   write: typeof requestJSON
 }
-const live: Dependencies = {
+export const live: Dependencies = {
   worker: contestWorker,
   find: findRepair,
   connected: signedIn,
@@ -68,9 +68,8 @@ export function workspaceService(deps = live) {
           'Select a bundled example and send only its tactic body, up to 6,000 characters. A writer request also needs explicit confirmation.',
         )
       const { id } = data.data
-      let target
       try {
-        target = describe(id)
+        describe(id)
       } catch (e) {
         return stopped((e as Error).message)
       }
@@ -87,22 +86,10 @@ export function workspaceService(deps = live) {
         diagnostic = ticket.diagnostic
         if (!(await deps.connected()))
           return stopped('Sign in to Codex with ChatGPT and refresh Settings. No call was made.')
-        const packet = {
-          lean: versions.toolchain,
-          imports: ['Mathlib'],
-          theorem: target.symbol + ' ' + target.statement,
-          previous: { proof, diagnostic: diagnostic.message },
-        }
         stage('Requesting one Codex repair')
         calls = 1
         tokens = null
-        const reply = await deps.write(
-          guideAttempt(writer, target.statement) + '\n' + JSON.stringify(packet),
-          attemptSchema,
-          model,
-          writerSeconds * 1000,
-          'medium',
-        )
+        const reply = await generate(deps.write, id, proof, diagnostic, writerSeconds * 1000)
         tokens = reply.metadata.tokens ?? null
         if (!tokens) return stopped('The writer did not report usage. No retry was made.')
         const parsed = classifySubmission(reply.response, true)
@@ -152,4 +139,31 @@ export function workspaceService(deps = live) {
       )
     }
   }
+}
+
+export function generate(
+  write: typeof requestJSON,
+  id: Target,
+  proof: string,
+  diagnostic: Diagnostic,
+  ms: number,
+  alternative = false,
+) {
+  const target = describe(id)
+  const packet = {
+    lean: versions.toolchain,
+    imports: ['Mathlib'],
+    theorem: target.symbol + ' ' + target.statement,
+    previous: { proof, diagnostic: diagnostic.message },
+    strategy: alternative
+      ? 'Use a different argument and replace the whole proof.'
+      : 'Repair the failing step.',
+  }
+  return write(
+    guideAttempt(writer, target.statement) + '\n' + JSON.stringify(packet),
+    attemptSchema,
+    model,
+    ms,
+    'medium',
+  )
 }

@@ -602,3 +602,72 @@
     flex-basis: 100%;
   }
 }
+.ws-limits {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.ws-limits input {
+  width: 100%;
+  padding: 0 10px;
+}
+form .ws-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  line-height: 1.5;
+}
+.ws-consent input {
+  margin: 2px 0 0;
+  flex: none;
+  min-height: 0;
+  width: 19px;
+  height: 19px;
+  accent-color: var(--lav);
+}
+.ws-totals {
+  font-size: 14px;
+  color: var(--soft);
+  border-block: 1px solid var(--line);
+  padding: 14px 0;
+}
+.ws-totals strong {
+  display: block;
+  font-size: 20px;
+  color: var(--ink);
+}
+.ws-entry {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+}
+.ws-entry button {
+  color: var(--lav);
+}
+.ws-job-head {
+  display: flex;
+  justify-content: space-between;
+}
+.ws-job-picker select {
+  flex: 1;
+  min-width: 160px;
+}
+.modalBody .ws-alert {
+  color: var(--ws-coral);
+}
+@media (max-width: 500px) {
+  .ws-totals {
+    font-size: 12px;
+  }
+  .ws-totals strong {
+    font-size: 16px;
+  }
+  .ws-limits {
+    gap: 6px;
+  }
+  .ws-limits input {
+    padding: 0 4px;
+  }
+}

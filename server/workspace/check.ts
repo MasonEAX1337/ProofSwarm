@@ -100,17 +100,16 @@ export async function findRepair(
   diagnostic: Diagnostic,
   name: string,
   stage: Stage,
+  worker: Worker = contestWorker,
+  inventoryTimeout = 180000,
 ) {
   const original = render(id, proof)
   stage('Looking up Mathlib theorems')
-  inventory ??= catalog(await theoremNames())
+  inventory ??= catalog(await theoremNames(inventoryTimeout))
   const [names] = rank(inventory, [{ name, statement: describe(id).statement }])
   if (!names.length) return null
   stage('Checking candidate signatures')
-  const suggestions = shortlist(
-    names,
-    signatures(names, await contestWorker(checks(names), 180000)),
-  )
+  const suggestions = shortlist(names, signatures(names, await worker(checks(names), 180000)))
   if (!suggestions.length) return null
   stage('Testing references in the failing step')
   const q = fitQuery({
@@ -123,5 +122,5 @@ export async function findRepair(
     source: sha(original),
     suggestions,
   })
-  return proposal(q, parse(q, await contestWorker(q.code, 180000)))
+  return proposal(q, parse(q, await worker(q.code, 180000)))
 }

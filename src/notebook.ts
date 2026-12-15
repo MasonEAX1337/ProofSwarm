@@ -97,9 +97,9 @@ export function useNotebook() {
     const history = checkpoint ? remember(remember(versions, current.body), next.body) : versions
     save({ active, pages: { ...pages, [active]: { id, initial, versions: history, ...next } } })
   }
-  function open(input: Submission) {
+  function open(input: Submission, result?: WorkspaceResult) {
     const key = 'draft-' + crypto.randomUUID()
-    save({ active: key, pages: { ...pages, [key]: page(input) } })
+    save({ active: key, pages: { ...pages, [key]: { ...page(input), result } } })
   }
   function remove() {
     if (typeof current.id === 'string') return
