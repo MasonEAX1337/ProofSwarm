@@ -15,6 +15,8 @@ on:
       - 'benchmarks/minif2f/phase11.ts'
       - 'benchmarks/minif2f/phase12.ts'
       - 'benchmarks/minif2f/phase13.ts'
+      - 'benchmarks/minif2f/phase14.ts'
+      - 'benchmarks/minif2f/hybrid-*.ts'
       - 'benchmarks/minif2f/diagnostic-*.ts'
       - 'benchmarks/minif2f/targeted*.ts'
       - 'benchmarks/minif2f/locate.lean'
@@ -66,6 +68,8 @@ on:
       - 'benchmarks/minif2f/phase11.ts'
       - 'benchmarks/minif2f/phase12.ts'
       - 'benchmarks/minif2f/phase13.ts'
+      - 'benchmarks/minif2f/phase14.ts'
+      - 'benchmarks/minif2f/hybrid-*.ts'
       - 'benchmarks/minif2f/diagnostic-*.ts'
       - 'benchmarks/minif2f/targeted*.ts'
       - 'benchmarks/minif2f/locate.lean'
@@ -153,6 +157,7 @@ jobs:
           node benchmarks/minif2f/phase12.ts rehearse
           node benchmarks/minif2f/diagnostic-controls.ts
           node benchmarks/minif2f/phase13.ts rehearse
+          node benchmarks/minif2f/phase14.ts rehearse
       - name: Verify a reference with two dependent helpers and deletion controls
         run: node verifier/official/helpers.ts
       - name: Check blinded batch replay on the known reference

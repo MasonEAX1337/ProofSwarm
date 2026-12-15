@@ -174,7 +174,7 @@ export function compare(rows: Pair[], screenMs: number, stop: string) {
 export function auditRepair(
   observe: ReturnType<typeof observations>,
   slot: Slot,
-  c: Case,
+  c: Case | Pick<Case, 'task'>,
   a: Arm,
   charge: Charge,
   begin: number,
@@ -186,6 +186,7 @@ export function auditRepair(
   const issue = checkSubmission(e)
   assert.equal(!!issue, item.status === 'invalid')
   if (a === 'targeted' && e.proof) {
+    assert('gap' in c, 'Targeted response without a bound edit')
     const raw = classifySubmission(JSON.stringify({ proof: e.fragment, note: e.note }), true)
     assert(
       raw.ok && raw.tactic === e.fragment && splice(c.task, c.proof, c.gap, raw.tactic) === e.proof,
