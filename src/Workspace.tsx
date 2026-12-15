@@ -9,28 +9,23 @@ import {
   Cpu,
   Download,
   File,
+  FilePlus2,
+  History,
+  Save,
+  SquarePen,
   LoaderCircle,
   LockKeyhole,
   Undo2,
   Wrench,
 } from 'lucide-react'
 import type { State } from '../shared.ts'
-import {
-  examples,
-  statement,
-  writerSeconds,
-  type Example,
-  type WorkspaceResult,
-} from '../workspace.ts'
+import { examples, writerSeconds, type WorkspaceResult } from '../workspace.ts'
 import { api, download, Modal } from './common.tsx'
 import './workspace.css'
 
-type Draft = {
-  body: string
-  undo?: string
-  result?: WorkspaceResult
-  applied?: boolean
-}
+import { useNotebook } from './notebook.ts'
+import { ImportTheorem } from './ImportTheorem.tsx'
+import { declaration, describe, type Target } from '../theorem.ts'
 type Props = {
   refresh: () => Promise<void>
   state: State
@@ -46,13 +41,14 @@ function Editor({
   line,
   unknown,
 }: {
-  id: Example
+  id: Target
   body: string
   readOnly: boolean
   change: (s: string) => void
   line?: number
   unknown?: string
 }) {
+  const target = describe(id)
   const lines = body.split('\n')
   return (
     <div className="ws-editor">
@@ -62,7 +58,7 @@ function Editor({
         </div>
         <div data-line="2" />
         <div data-line="3">
-          <span>theorem</span> {id} {statement(id)} := <span>by</span>
+          <span>theorem</span> {target.symbol} {target.statement} := <span>by</span>
         </div>
       </div>
       <div className="ws-body">
@@ -122,20 +118,21 @@ function Diff({ before, after }: { before: string; after: string }) {
 }
 
 export function Workspace({ refresh, state, create, settings }: Props) {
-  const [id, choose] = useState<Example>('add_swap')
-  const [drafts, save] = useState<Partial<Record<Example, Draft>>>({})
+  const { current: draft, pages, active, choose, open, update, remove, warning } = useNotebook()
+  const { id } = draft
+  const [importText, showImport] = useState<string>()
+  const [history, showHistory] = useState(false)
+  const [index, select] = useState(0)
   const [pending, setPending] = useState(false)
   const [confirm, ask] = useState(false)
   const [usage, meter] = useState<{ calls: number; tokens: number | null }>({ calls: 0, tokens: 0 })
-  const draft: Draft = drafts[id] ?? { body: examples[id].proof }
   const { body, undo, result, applied } = draft
-  const update = (next: Draft) => save((previous) => ({ ...previous, [id]: next }))
   const verified = result?.status === 'verified' ? result.verified : undefined
   const ticket = result?.status === 'unverified' ? result.ticket : undefined
   const diagnostic = applied ? undefined : result?.diagnostic
   // The server checks the trimmed body. Preserve the untouched text for undo.
   const line = diagnostic && diagnostic.line + (body.match(/^\s*/)?.[0].split('\n').length ?? 1) - 1
-  const proposed = verified && !!diagnostic
+  const proposed = verified && !applied && body.trim() !== verified.proof
   const ready = verified && !proposed && body.trim() === verified.proof
   const connected = state.codex && !state.authIssue
   const blocked = pending || state.busy || !state.mathlib
@@ -184,17 +181,21 @@ export function Workspace({ refresh, state, create, settings }: Props) {
       <div className="ws-top">
         <h1>Proof workspace</h1>
         <div className="actions">
+          <button className="primary" disabled={pending} onClick={() => showImport('')}>
+            <FilePlus2 />
+            New theorem
+          </button>
           <div className="select">
             <File />
             <select
               aria-label="Example"
-              value={id}
+              value={active}
               disabled={pending}
-              onChange={(e) => choose(e.target.value as Example)}
+              onChange={(e) => choose(e.target.value)}
             >
-              {Object.entries(examples).map(([key, v]) => (
+              {Object.entries(pages).map(([key, v]) => (
                 <option value={key} key={key}>
-                  {v.title}
+                  {typeof v.id === 'string' ? examples[v.id].title : describe(v.id).symbol}
                 </option>
               ))}
             </select>
@@ -204,7 +205,7 @@ export function Workspace({ refresh, state, create, settings }: Props) {
             className="outline"
             disabled={pending}
             onClick={() =>
-              update({ body: examples[id].proof, undo: body === examples[id].proof ? undo : body })
+              update({ body: draft.initial, undo: body === draft.initial ? undo : body }, true)
             }
           >
             <Undo2 />
@@ -212,6 +213,114 @@ export function Workspace({ refresh, state, create, settings }: Props) {
           </button>
         </div>
       </div>
+      <div className="ws-tools">
+        <span>{warning || 'Saved in this browser'}</span>
+        {typeof id !== 'string' && (
+          <button
+            disabled={pending}
+            onClick={() =>
+              showImport(declaration(id) + ' := by\n  ' + body.replaceAll('\n', '\n  '))
+            }
+          >
+            <SquarePen />
+            Edit as copy
+          </button>
+        )}
+        <button
+          disabled={pending || draft.versions.at(-1) === body}
+          onClick={() => update({ body, undo, applied, result }, true)}
+        >
+          <Save />
+          Save revision
+        </button>
+        <button
+          disabled={pending}
+          onClick={() => {
+            select(Math.max(0, draft.versions.length - (draft.versions.at(-1) === body ? 2 : 1)))
+            showHistory(true)
+          }}
+        >
+          <History />
+          History ({draft.versions.length})
+        </button>
+      </div>
+      {importText !== undefined && (
+        <ImportTheorem
+          initial={importText}
+          close={() => showImport(undefined)}
+          open={(input) => {
+            open(input)
+            showImport(undefined)
+          }}
+        />
+      )}
+      {history && (
+        <Modal title="Revision history" close={() => showHistory(false)} wide>
+          <pre>{declaration(id)}</pre>
+          <label>
+            Compare current draft with
+            <select
+              aria-label="Revision"
+              value={index}
+              onChange={(e) => select(Number(e.target.value))}
+            >
+              {draft.versions.map((_, i) => (
+                <option key={i} value={i}>
+                  Revision {i + 1}
+                </option>
+              ))}
+            </select>
+          </label>
+          {body !== draft.versions[index] ? (
+            <Diff before={body} after={draft.versions[index]} />
+          ) : (
+            <p>Matches the current draft.</p>
+          )}
+          <p>
+            Up to 30 revisions per theorem in this browser. Restoring a revision clears the
+            verification.
+          </p>
+          <div className="actions">
+            <button
+              className="primary"
+              disabled={body === draft.versions[index]}
+              onClick={() => {
+                update({ body: draft.versions[index], undo: body }, true)
+                showHistory(false)
+              }}
+            >
+              Restore revision
+            </button>
+            <button
+              className="outline"
+              onClick={() =>
+                download(
+                  describe(id).symbol + '-draft.lean',
+                  'import Mathlib\n\n' +
+                    declaration(id) +
+                    ' := by\n  ' +
+                    body.replaceAll('\n', '\n  ') +
+                    '\n',
+                )
+              }
+            >
+              Save draft file
+            </button>
+            {typeof id !== 'string' && (
+              <button
+                onClick={() => {
+                  if (window.confirm('Delete this draft and its revisions from this browser?')) {
+                    remove()
+                    showHistory(false)
+                  }
+                }}
+              >
+                Delete draft
+              </button>
+            )}
+          </div>
+        </Modal>
+      )}
       <div className="ws-panes">
         <section className="panel ws-pane">
           <div className="ws-head">
@@ -225,7 +334,7 @@ export function Workspace({ refresh, state, create, settings }: Props) {
             </span>
           </div>
           <Editor
-            key={id}
+            key={active}
             id={id}
             body={body}
             readOnly={pending}
@@ -270,7 +379,11 @@ export function Workspace({ refresh, state, create, settings }: Props) {
                     : usage.tokens.toLocaleString() + ' tokens')
                 : 'Local only · 0 AI calls'}
             </span>
-            <button className="primary" disabled={blocked || !body.trim()} onClick={() => run()}>
+            <button
+              className="primary"
+              disabled={blocked || (!body.trim() && typeof id === 'string')}
+              onClick={() => run()}
+            >
               {pending ? <LoaderCircle className="ws-spin" /> : <Wrench />}
               {pending ? 'Checking…' : 'Repair'}
             </button>
@@ -305,7 +418,9 @@ export function Workspace({ refresh, state, create, settings }: Props) {
                   {proposed
                     ? result?.calls
                       ? 'Review the writer’s repair'
-                      : 'Replace the unknown reference'
+                      : !body.trim()
+                        ? 'Use the local proof'
+                        : 'Replace the unknown reference'
                     : applied
                       ? 'Repair applied'
                       : 'Proof verified'}
@@ -364,9 +479,11 @@ export function Workspace({ refresh, state, create, settings }: Props) {
               <>
                 <h3>Check a theorem reference</h3>
                 <p>
-                  {id === 'add_swap'
-                    ? 'The example contains a misspelled theorem name. Try Repair to find a replacement in Mathlib.'
-                    : 'This statement is missing a bound on a and b. Try Repair to see why changing a name alone cannot prove it.'}
+                  {typeof id !== 'string'
+                    ? 'Check your proof in the pinned Mathlib environment. Leaving it blank tries local tactics.'
+                    : id === 'add_swap'
+                      ? 'The example contains a misspelled theorem name. Try Repair to find a replacement in Mathlib.'
+                      : 'This statement is missing a bound on a and b. Try Repair to see why changing a name alone cannot prove it.'}
                 </p>
                 <p>You’ll see the proposed edit here before you apply it.</p>
               </>
@@ -388,7 +505,7 @@ export function Workspace({ refresh, state, create, settings }: Props) {
             <button
               className="outline"
               disabled={!ready}
-              onClick={() => ready && download(id + '.lean', verified.file)}
+              onClick={() => ready && download(describe(id).symbol + '.lean', verified.file)}
             >
               <Download />
               Export .lean
@@ -398,7 +515,8 @@ export function Workspace({ refresh, state, create, settings }: Props) {
                 className="primary"
                 disabled={!proposed}
                 onClick={() =>
-                  proposed && update({ ...draft, body: verified.proof, undo: body, applied: true })
+                  proposed &&
+                  update({ body: verified.proof, undo: body, applied: true, result }, true)
                 }
               >
                 <Check />

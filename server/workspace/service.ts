@@ -1,20 +1,24 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { sha, versions } from '../../verifier/official/pins.ts'
-import {
-  examples,
-  statement,
-  writerSeconds,
-  type Diagnostic,
-  type WorkspaceResult,
-} from '../../workspace.ts'
+import { examples, writerSeconds, type Diagnostic, type WorkspaceResult } from '../../workspace.ts'
 import { InferenceFault, model, requestJSON, signedIn, writer } from '../adapters.ts'
 import { guideAttempt } from '../attempt.ts'
 import { contestWorker } from '../mathlib.ts'
 import { InvalidProof, attemptSchema, classifySubmission, proofBody } from '../proofs.ts'
 import { checkProof, findRepair, render, type Stage, type Worker } from './check.ts'
 
-const draft = z.object({ id: z.enum(examplesKeys()), proof: z.string().max(6000) }).strict()
+import { describe, starter } from '../../theorem.ts'
+export const submission = z
+  .object({
+    id: z.union([
+      z.enum(examplesKeys()),
+      z.object({ declaration: z.string().min(1).max(1000) }).strict(),
+    ]),
+    proof: z.string().max(6000),
+  })
+  .strict()
+const draft = submission
 function examplesKeys() {
   return Object.keys(examples) as (keyof typeof examples)[]
 }
@@ -64,7 +68,15 @@ export function workspaceService(deps = live) {
           'Select a bundled example and send only its tactic body, up to 6,000 characters. A writer request also needs explicit confirmation.',
         )
       const { id } = data.data
-      const proof = proofBody(data.data.proof)
+      let target
+      try {
+        target = describe(id)
+      } catch (e) {
+        return stopped((e as Error).message)
+      }
+      const proof = proofBody(
+        typeof id !== 'string' && !data.data.proof.trim() ? starter : data.data.proof,
+      )
       const source = sha(render(id, proof))
       let edit: string | null
       if ('ticket' in data.data && typeof data.data.ticket === 'string') {
@@ -78,14 +90,14 @@ export function workspaceService(deps = live) {
         const packet = {
           lean: versions.toolchain,
           imports: ['Mathlib'],
-          theorem: id + ' ' + statement(id),
+          theorem: target.symbol + ' ' + target.statement,
           previous: { proof, diagnostic: diagnostic.message },
         }
         stage('Requesting one Codex repair')
         calls = 1
         tokens = null
         const reply = await deps.write(
-          guideAttempt(writer, statement(id)) + '\n' + JSON.stringify(packet),
+          guideAttempt(writer, target.statement) + '\n' + JSON.stringify(packet),
           attemptSchema,
           model,
           writerSeconds * 1000,
@@ -107,6 +119,10 @@ export function workspaceService(deps = live) {
         if (id === 'missing_bound')
           return stopped(
             'The statement is false for a = 1 and b = 0. It needs a hypothesis such as a ≤ b. Changing a theorem name cannot fix it, so the writer is disabled.',
+          )
+        if (diagnostic.line < 4 || diagnostic.line > proof.split('\n').length + 3)
+          return stopped(
+            'Lean rejected the declaration. Check the variable types and statement before searching.',
           )
         if (!original.name) return stopped(original.reason!, offer(source, diagnostic))
         edit = await deps.find(id, proof, diagnostic, original.name, stage)

@@ -1,5 +1,3 @@
-// Public examples only. The client selects a key and edits the tactic block.
-// Never accept a goal, declaration, import, diagnostic or checker from a client.
 export const examples = {
   add_swap: {
     title: 'Addition commutes',

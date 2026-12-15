@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict'
 import { sha, versions } from '../../verifier/official/pins.ts'
-import {
-  examples,
-  statement,
-  type Diagnostic,
-  type Example,
-  type Verified,
-} from '../../workspace.ts'
+import type { Diagnostic, Verified } from '../../workspace.ts'
+import { describe, type Target } from '../../theorem.ts'
 import { helperDiagnostic, inspectHelper } from '../lemmas.ts'
 import { contestWorker, theoremNames } from '../mathlib.ts'
 import { InvalidProof, proofBody } from '../proofs.ts'
@@ -16,22 +11,22 @@ import { fitQuery, parse, proposal } from './matcher.ts'
 export type Stage = (message: string) => void
 type Raw = { code: number; out: string }
 export type Worker = (source: string, timeout: number) => Promise<Raw>
-export function render(id: Example, proof: string) {
-  assert(Object.hasOwn(examples, id))
+export function render(id: Target, proof: string) {
+  const target = describe(id)
   if (/ps_fit|PSFit|PS_FIT/.test(proof)) throw new InvalidProof('Use ordinary tactics only.')
   return [
     'import Mathlib',
     '',
-    'theorem ' + id + ' ' + statement(id) + ' := by',
+    'theorem ' + target.symbol + ' ' + target.statement + ' := by',
     '  ' + proofBody(proof).replaceAll('\n', '\n  '),
     '',
-    'example : ∀ (a b : ℕ), ' + examples[id].goal + ' := @' + id,
-    '#print axioms ' + id,
+    'example : ' + target.proposition + ' := @' + target.symbol,
+    '#print axioms ' + target.symbol,
     '',
   ].join('\n')
 }
 
-export function inspect(id: Example, file: string, raw: Raw) {
+export function inspect(id: Target, file: string, raw: Raw) {
   // Fail closed on malformed, incomplete, or resource-fault output. Only
   // diagnostics from the body of this specific file can drive the matcher.
   const messages = raw.out
@@ -44,7 +39,7 @@ export function inspect(id: Example, file: string, raw: Raw) {
       raw.out,
     ),
   )
-  const result = inspectHelper(file, id, raw.code, raw.out)
+  const result = inspectHelper(file, describe(id).symbol, raw.code, raw.out)
   if (result.ok) return { ok: true as const, audit: result.receipt.audit }
   const errors = messages.filter((m) => m.severity === 'error')
   const first = errors[0]
@@ -75,7 +70,7 @@ export function inspect(id: Example, file: string, raw: Raw) {
 
 // This is the only path to an export. Each call starts a fresh container.
 export async function checkProof(
-  id: Example,
+  id: Target,
   proof: string,
   stage: Stage,
   worker: Worker = contestWorker,
@@ -100,7 +95,7 @@ export async function checkProof(
 
 let inventory: string[] | undefined
 export async function findRepair(
-  id: Example,
+  id: Target,
   proof: string,
   diagnostic: Diagnostic,
   name: string,
@@ -109,7 +104,7 @@ export async function findRepair(
   const original = render(id, proof)
   stage('Looking up Mathlib theorems')
   inventory ??= catalog(await theoremNames())
-  const [names] = rank(inventory, [{ name, statement: statement(id) }])
+  const [names] = rank(inventory, [{ name, statement: describe(id).statement }])
   if (!names.length) return null
   stage('Checking candidate signatures')
   const suggestions = shortlist(
@@ -120,8 +115,8 @@ export async function findRepair(
   stage('Testing references in the failing step')
   const q = fitQuery({
     original,
-    symbol: id,
-    statement: statement(id),
+    symbol: describe(id).symbol,
+    statement: describe(id).statement,
     proof,
     name,
     log: diagnostic.message,

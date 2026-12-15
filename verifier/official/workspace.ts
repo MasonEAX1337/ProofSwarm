@@ -1,3 +1,4 @@
+import { parseTheorem } from '../../theorem.ts'
 // Credential-free product acceptance test, independent of the research panels.
 import assert from 'node:assert/strict'
 import { examples } from '../../workspace.ts'
@@ -45,7 +46,19 @@ const refutation = [
 ].join('\n')
 const check = await contestWorker(refutation, 240000)
 assert(inspectHelper(refutation, 'missing_bound_refuted', check.code, check.out).ok)
+const own = parseTheorem(
+  'theorem swap_products (m n : ℕ) : m * n = n * m := by\n  exact Nat.mul_com m n',
+)
+const custom = await workspace('repair', own, console.log)
+assert(
+  custom.status === 'verified' &&
+    custom.calls === 0 &&
+    custom.verified.proof === 'exact Nat.mul_comm m n',
+)
+const reopen = await workspace('repair', { ...own, proof: custom.verified.proof })
+assert(reopen.status === 'verified' && reopen.verified.file === custom.verified.file)
 console.log({
+  reopened: true,
   counterexample: true,
   checks,
   sha256,
