@@ -1,6 +1,6 @@
-# Proof workspace · v1.1 release candidate
+# Proof workspace · Local proof repair and search
 
-Test a failing Lean tactic block against a fixed theorem in the pinned Mathlib environment. The two public examples are ordinary standalone theorems. They do not confer official Left to Solve credit.
+Open a standalone arithmetic theorem or try the [guided demo](../README.md#first-verified-export) in the pinned Mathlib environment. The two public examples are ordinary standalone theorems. They do not confer official Left to Solve credit.
 
 ## Run it locally
 
@@ -10,6 +10,7 @@ Use Node 24.6 or newer, Docker, and the [Mathlib installation prerequisites](mat
 npm ci
 npm run mathlib:setup
 npm run mathlib:build
+npm run doctor
 npm run dev
 ```
 
@@ -20,11 +21,38 @@ Open [Proof workspace](http://127.0.0.1:3000/#workspace). No Codex login, model 
 3. Select **Export .lean** and inspect the downloaded `add_swap.lean`. **Verification details** shows the axiom audit, Mathlib revision and file digest. The file includes the fixed type check and `#print axioms`. **Restore original** recovers the submitted text. Editing a verified proof immediately removes its export permission.
 4. Choose **Missing hypothesis** and select **Repair**. The goal `a < b + 1` cannot hold for every pair of natural numbers. Take `a = 1` and `b = 0`. The release test proves the negation of this statement in Lean. The app checks the draft and skips retrieval and the writer for this known counterexample. The original stays editable and the result stays unverified. The local route makes zero writer calls.
 
-Try your own plain tactics after `by` in either example. Omit the leading `by`, declarations, placeholders, strings, comments and tabs. Use up to 100 lines and 6,000 characters. The verifier trims outer whitespace and applies the fixed indentation. Already correct drafts get two checks and can be exported directly. Drafts and undo history live in the page until reload. Arbitrary theorems and project imports are outside v1.1.
+Try your own plain tactics after `by` in either example. Omit the leading `by`, declarations, placeholders, strings, comments and tabs. Use up to 100 lines and 6,000 characters. The verifier trims outer whitespace and applies the fixed indentation. Already correct drafts get two checks and can be exported directly. The workspace saves draft text, the previous body and up to 30 saved revisions per theorem in this browser, scoped to the dashboard origin. It never restores verification badges or writer permissions from browser storage.
+
+## Bring a theorem
+
+Choose **New theorem**, paste one declaration or load a plain `.lean` file, check the preview and open it in the editor. For example, try the following standalone theorem.
+
+```lean
+import Mathlib
+
+theorem swap_products (m n : ℕ) : m * n = n * m := by
+  exact Nat.mul_com m n
+```
+
+Use one declaration line with a simple name, explicit named binders over ℕ, ℤ, ℚ or ℝ and arithmetic or logical expressions using those variables. A hypothesis such as `(h : a ≤ b)` can follow a variable declaration. The only supported import is `Mathlib`. The local parser checks the supported syntax. Lean checks types and whether the goal holds. Omit the proof to try `first | rfl | omega | simp` locally. Whole Lean projects, arbitrary namespaces, definitions and additional imports are outside this workflow.
+
+**Save revision** keeps a checkpoint. **History** compares the current body with any saved checkpoint, restores it, or saves a draft file you can reopen. **Edit as copy** creates a new statement without modifying the old draft. Reloading requires two fresh checks before export. Clearing browser data removes local drafts. Use **Save draft file** before changing browsers. Exported verified files also contain the exact goal check and axiom audit commands.
+
+## Budgeted search
+
+Start with the local-only setting. With an optional ChatGPT login you can request one repair per theorem, or try alternative proofs using the latest feedback. The server checks local candidates before reserving model calls. A proposal, incomplete worker, expired allowance or repeated response cannot earn verification. Success odds and expected cost stay unknown.
+
+Choose a wall-clock limit of up to one hour. Model searches require explicit consent and reserve 20,000 tokens before each call. A writer has at most 120 seconds, leaving at least 30 seconds of the allowance for checking at dispatch. The CLI reports actual tokens after a call and can exceed the token limit once. Missing usage, overruns or an interrupted reservation block retries. A pause drains the current step. Paused time and time spent offline count toward the deadline. Reopen **Budgeted search** on the same browser and server to resume manually.
+
+**Export record** downloads the inputs, limits, charges, stop reason, proof bytes, verification receipts and the local ledger digest. It contains private material. **Recheck and review** checks a saved solution again before showing it in the editor. The ledger is in `.data/workspace/allowances.sqlite`. Browser history retains links to the last 20 searches. Deleting a draft does not remove its historical charges or local search records. There is no paid API fallback.
+
+## Guided demo
+
+[Watch the public recording](demo/proofswarm-demo.webm) or [download the example](demo/rectangle_area.lean). Run `npm run demo:check` to verify the exact public artifact. **Save timing** contains elapsed milliseconds from opening the guide to the first export request and any setup or check failures. The last guide session stays under `proofswarm.demo.1` in local browser storage. No source text or analytics are sent to a service.
 
 ## What Repair does
 
-- The server accepts an example key and a proof body. It renders the declaration, checks its exact type and inspects Lean’s axiom report. It runs one job at a time alongside the dashboard run controls.
+- The server validates the pinned declaration or bundled example key and the proof body. It renders the declaration, checks its exact type and inspects Lean’s axiom report. It runs one job at a time alongside the dashboard run controls.
 - Local matching requires a single unknown reference containing a dot or underscore at the reported position. The shared [lookup](../server/workspace/references.ts) ranks theorem names from the pinned import, checks signatures, and passes up to eight names to the [matcher](../server/workspace/matcher.ts). Only the public name inventory is cached. The diagnostic probe can suggest an identifier or a restricted application using local assumptions.
 - A probe cannot verify anything. The [ordinary checks](../server/workspace/check.ts) run the same complete source in two fresh, network-disabled Docker workers. Both must pass and agree on the axiom audit. Allowed axioms are `propext`, `Classical.choice` and `Quot.sound`. Errors, incomplete matches, malformed output and worker faults never unlock export.
 - **Start a whole-proof run** opens the existing New run dialog on the catalog. Select the intended target and budget there. Official problems still use the [official checker](mathlib.md). The workspace does not turn a custom draft into an official submission.

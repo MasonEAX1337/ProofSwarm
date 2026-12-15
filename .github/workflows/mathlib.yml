@@ -49,6 +49,9 @@ on:
       - 'verifier/official/**'
       - 'benchmarks/review/**'
       - 'server/evaluation.ts'
+      - 'demo.ts'
+      - 'server/doctor.ts'
+      - 'docs/demo/rectangle_area.lean'
       - 'theorem.ts'
       - 'workspace.ts'
       - 'server/workspace/**'
@@ -111,6 +114,9 @@ on:
       - 'verifier/official/**'
       - 'benchmarks/review/**'
       - 'server/evaluation.ts'
+      - 'demo.ts'
+      - 'server/doctor.ts'
+      - 'docs/demo/rectangle_area.lean'
       - 'theorem.ts'
       - 'workspace.ts'
       - 'server/workspace/**'
@@ -149,6 +155,8 @@ jobs:
       - run: npm run mathlib:setup
       - run: npm run mathlib:build
       - run: npm run mathlib:check
+      - run: npm run doctor
+      - run: npm run demo:check
       - name: Repair and independently recheck a workspace proof without model access
         run: npm run workspace:check
       - name: Validate the pinned miniF2F subset and sandbox controls without solving held-out tasks

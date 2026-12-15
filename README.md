@@ -1,13 +1,40 @@
 # ProofSwarm
 
-[![Check proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=codex%2Fv1.1-proof-workspace)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml?query=branch%3Acodex%2Fv1.1-proof-workspace)
-[![Check official Mathlib targets](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=codex%2Fv1.1-proof-workspace)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml?query=branch%3Acodex%2Fv1.1-proof-workspace)
+[![Check proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=codex%2Fv1.5-workspace)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml?query=branch%3Acodex%2Fv1.5-workspace)
+[![Check official Mathlib targets](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=codex%2Fv1.5-workspace)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml?query=branch%3Acodex%2Fv1.5-workspace)
 
-**v1.1.0-rc.1 · [Proof workspace](docs/proof-workspace.md)**
+**Proof workspace · [Product guide](docs/proof-workspace.md)**
 
-Repair a broken Mathlib proof in the dashboard. Start with **Addition commutes**, select **Repair** and review the actual Lean error and proposed change. Apply the verified edit, export the file, or restore the original. Both bundled examples work without a model account.
+Bring a standalone arithmetic theorem to Lean, repair a broken Mathlib reference, inspect the diff and export the checked file. The local workflow requires no model account or research data.
 
-With the [pinned Mathlib verifier](docs/mathlib.md#run-the-checker) installed, run `npm run dev` and open [Workspace](http://127.0.0.1:3000/#workspace). Run `npm run workspace:check` to reproduce the successful repair and the missing-hypothesis control.
+[Watch the guided demo](docs/demo/proofswarm-demo.webm) · [Download the verified example](docs/demo/rectangle_area.lean) · [Inspect the verifier](server/workspace/check.ts)
+
+## First verified export
+
+Use Node 24.6+, Git, curl, Python 3 and Docker. On macOS start Docker Desktop with Linux containers. On Linux install elan. See the [verifier prerequisites](docs/mathlib.md#run-the-checker) for storage and platform requirements.
+
+```sh
+git clone --branch codex/v1.5-workspace https://github.com/MasonEAX1337/ProofSwarm.git
+cd ProofSwarm
+npm ci
+npm run mathlib:setup
+npm run mathlib:build
+npm run doctor
+npm run dev
+```
+
+Setup downloads several gigabytes. Skip the setup and image build when this checkout already has the pinned verifier. Doctor checks the daemon and imports Mathlib inside the actual isolated Lean worker. The separate Std tools and Codex are optional.
+
+1. Open [Proof workspace](http://127.0.0.1:3000/#workspace) and select **Guided demo**.
+2. Select **Repair**. Compare the compiler error for `Nat.mul_com` with the suggested `Nat.mul_comm`. Wait for **Verified twice**.
+3. Choose **Apply repair** and **Export .lean**. Save the file as `rectangle_area.lean`.
+4. In another terminal at the repository root, run the following command with your download path. Omitting the path checks the bundled file.
+
+```sh
+npm run demo:check -- "$HOME/Downloads/rectangle_area.lean"
+```
+
+Expect `'rectangle_area' does not depend on any axioms`. The tool compares the exact bytes before starting a fresh worker. **Save timing** downloads local demo steps and elapsed time, including the first export request. These timings contain no proof text and stay on this device.
 
 ## Research
 

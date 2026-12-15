@@ -140,7 +140,7 @@
   display: grid;
   grid-template-columns: 1.09fr 1fr;
   gap: clamp(16px, 1.6vw, 26px);
-  min-height: clamp(475px, calc(100dvh - 21.5vw), 760px);
+  min-height: clamp(455px, calc(100dvh - 21.5vw - 46px), 740px);
 }
 .ws-pane {
   display: flex;
@@ -669,5 +669,62 @@ form .ws-consent {
   }
   .ws-limits input {
     padding: 0 4px;
+  }
+}
+.ws-guide {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 20px;
+  border: 1px solid #67528c;
+  border-radius: 12px;
+  background: #201c2b;
+  font-size: clamp(14px, 1.1vw, 17px);
+}
+.ws-guide div {
+  flex: 1;
+}
+.ws-guide strong {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--lav);
+}
+.ws-guide p {
+  color: var(--soft);
+  margin-top: 0.28em;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 680px) {
+  .ws-guide {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .ws-guide div {
+    flex-basis: 100%;
+  }
+  .ws-guide button:last-child {
+    margin-left: auto;
+  }
+}
+
+@media (min-width: 901px) {
+  .ws-guide ~ .ws-panes {
+    min-height: clamp(450px, calc(100dvh - 21.5vw - 164px), 625px);
+    --ws-mono: clamp(13px, 1.24vw, 20px)/1.85 ui-monospace, Menlo, Consolas, monospace;
+  }
+  .ws-guide ~ .ws-panes .ws-editor {
+    min-height: 10em;
+  }
+  .ws-top .actions {
+    flex-wrap: nowrap;
+  }
+}
+@media (min-width: 1001px) and (max-width: 1090px) {
+  .ws-top .actions {
+    gap: 8px;
+  }
+  .ws-top .select {
+    width: 190px;
   }
 }

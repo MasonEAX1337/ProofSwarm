@@ -1,3 +1,6 @@
+import { DemoGuide, useDemo } from './DemoGuide.tsx'
+import { demoSource } from '../demo.ts'
+import { parseTheorem } from '../theorem.ts'
 import { SearchPanel } from './SearchPanel.tsx'
 import { useState } from 'react'
 import {
@@ -12,6 +15,7 @@ import {
   Download,
   File,
   FilePlus2,
+  PlayCircle,
   History,
   Save,
   SquarePen,
@@ -121,6 +125,7 @@ function Diff({ before, after }: { before: string; after: string }) {
 
 export function Workspace({ refresh, state, create, settings }: Props) {
   const { current: draft, pages, active, choose, open, update, remove, warning } = useNotebook()
+  const demo = useDemo(active)
   const { id } = draft
   const [importText, showImport] = useState<string>()
   const [search, setSearch] = useState(false)
@@ -142,6 +147,7 @@ export function Workspace({ refresh, state, create, settings }: Props) {
   async function run(consent?: string) {
     if (blocked) return
     ask(false)
+    demo.mark('checking')
     setPending(true)
     update({ body, undo })
     try {
@@ -160,7 +166,9 @@ export function Workspace({ refresh, state, create, settings }: Props) {
         }))
       await refresh().catch(() => {})
       update({ body, undo, result: response })
+      demo.mark(response.status === 'verified' ? 'verified' : 'no repair')
     } catch (error) {
+      demo.mark('verification interrupted')
       if (consent) meter((previous) => ({ calls: previous.calls + 1, tokens: null }))
       update({
         body,
@@ -233,6 +241,13 @@ export function Workspace({ refresh, state, create, settings }: Props) {
             }}
           />
         )}
+        <button
+          disabled={pending}
+          onClick={() => demo.start(open(parseTheorem(demoSource)), state.mathlib)}
+        >
+          <PlayCircle />
+          Guided demo
+        </button>
         <span>{warning || 'Saved in this browser'}</span>
         {typeof id !== 'string' && (
           <button
@@ -340,6 +355,16 @@ export function Workspace({ refresh, state, create, settings }: Props) {
           </div>
         </Modal>
       )}
+      {demo.journey && (
+        <DemoGuide
+          journey={demo.journey}
+          close={() => demo.mark('closed')}
+          ready={state.mathlib}
+          pending={pending}
+          verified={!!verified}
+          applied={!!ready}
+        />
+      )}
       <div className="ws-panes">
         <section className="panel ws-pane">
           <div className="ws-head">
@@ -359,7 +384,10 @@ export function Workspace({ refresh, state, create, settings }: Props) {
             readOnly={pending}
             line={line}
             unknown={diagnostic?.message.match(/`([^`]+)`/)?.[1]}
-            change={(value) => update({ body: value, undo })}
+            change={(value) => {
+              demo.mark('edited')
+              update({ body: value, undo })
+            }}
           />
           <div id="ws-diagnostic" className="ws-diagnostic">
             <h3>
@@ -524,7 +552,12 @@ export function Workspace({ refresh, state, create, settings }: Props) {
             <button
               className="outline"
               disabled={!ready}
-              onClick={() => ready && download(describe(id).symbol + '.lean', verified.file)}
+              onClick={() => {
+                if (ready) {
+                  download(describe(id).symbol + '.lean', verified.file)
+                  demo.mark('export requested')
+                }
+              }}
             >
               <Download />
               Export .lean
@@ -533,10 +566,12 @@ export function Workspace({ refresh, state, create, settings }: Props) {
               <button
                 className="primary"
                 disabled={!proposed}
-                onClick={() =>
-                  proposed &&
-                  update({ body: verified.proof, undo: body, applied: true, result }, true)
-                }
+                onClick={() => {
+                  if (proposed) {
+                    update({ body: verified.proof, undo: body, applied: true, result }, true)
+                    demo.mark('applied')
+                  }
+                }}
               >
                 <Check />
                 Apply repair

@@ -100,6 +100,7 @@ export function useNotebook() {
   function open(input: Submission, result?: WorkspaceResult) {
     const key = 'draft-' + crypto.randomUUID()
     save({ active: key, pages: { ...pages, [key]: { ...page(input), result } } })
+    return key
   }
   function remove() {
     if (typeof current.id === 'string') return
