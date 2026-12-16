@@ -17,11 +17,14 @@ import {
 } from './assembly.ts'
 import { term, query, type Query, type Checked } from './ladder-lean.ts'
 
+import { invalidHint, repeatedRejections } from './ladder-recovery.ts'
+
 export const key = 'lts-01'
 export const limits = { calls: 6, tokens: 390000, seconds: 7200 }
 export const total = { calls: 54, tokens: 3510000, seconds: 64800 }
 export type Plan = {
   targets: Target[]
+  feedback?: 'diagnostic-v2'
   policy: string
   controls: string
   environment: ReturnType<typeof environment>
@@ -318,16 +321,34 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
       } catch {
         feedback.set(
           role,
-          'Invalid response. Supply only a valid tactic body within the requested format.',
+          p.feedback === 'diagnostic-v2'
+            ? invalidHint(a.issue ?? 'restricted')
+            : 'Invalid response. Supply only a valid tactic body within the requested format.',
         )
         record({ invalid: role, issue: a.issue ?? 'restricted' })
         return null
       }
     }
+    const rejected: { session: string; source: string; log: string }[] = []
+    function duplicate(role: string, code: string) {
+      if (p.feedback !== 'diagnostic-v2') return false
+      const item = { session: role, source: sha(code) }
+      if (!repeatedRejections([...rejected, item]).includes(rejected.length)) return false
+      const match = rejected.find((x) => x.session === role && x.source === item.source)!
+      record({ duplicate: item.source, role })
+      feedback.set(
+        role,
+        'You repeated a rejected proof byte-for-byte. Change the approach, prove any unavailable reference yourself and return a different script. Earlier rejection: ' +
+          match.log.slice(-4800),
+      )
+      return true
+    }
     async function full(role: string, code: string, without: string[] = []) {
+      if (duplicate(role, code)) return false
       const q = query(t, code)
       const v = await check(q)
       if (!v.ok) {
+        rejected.push({ session: role, source: v.source, log: v.log })
         feedback.set(role, v.log.slice(-6400))
         return false
       }
@@ -398,12 +419,16 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
             body = valid(answer, role)
           if (!body || /\bpsFact/.test(body)) continue
           const q = query(t, helper(t, s, i, body), 'helper')
+          if (duplicate(role, q.code)) continue
           const v = await check(q)
           if (v.ok) {
             await confirm(q, v)
             bodies.set(i, body)
             helpers++
-          } else feedback.set(role, v.log.slice(-6400))
+          } else {
+            rejected.push({ session: role, source: v.source, log: v.log })
+            feedback.set(role, v.log.slice(-6400))
+          }
         }
       }
       if (bodies.size === s.facts.length) {

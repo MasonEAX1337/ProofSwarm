@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { versions, sha, assertPinned } from '../../verifier/official/pins.ts'
 import { BudgetLedger } from '../../server/forecast/ledger.ts'
+import { reviewInterrupted } from './ladder-review.ts'
 import { byId } from '../../server/official.ts'
 import { inspectOfficial } from '../../server/mathlib.ts'
 import { signedIn } from '../../server/adapters.ts'
@@ -55,6 +56,7 @@ function build() {
   const config = policy([
     'server/campaign/assembly.ts',
     'server/campaign/ladder.ts',
+    'server/campaign/ladder-recovery.ts',
     'server/campaign/ladder-lean.ts',
     'server/campaign/ladder-targets.ts',
     'server/campaign/official.ts',
@@ -66,7 +68,15 @@ function build() {
     'benchmarks/campaign/ladder-worker.ts',
     'docs/left-to-solve-ladder.md',
   ])
-  return { targets: ts, history, ...config, limits, total, versions }
+  return {
+    feedback: 'diagnostic-v2' as const,
+    targets: ts,
+    history,
+    ...config,
+    limits,
+    total,
+    versions,
+  }
 }
 function independent(q: Query): Checked {
   const home = mkdtempSync(join(tmpdir(), 'proofswarm-lts-'))
@@ -82,7 +92,7 @@ function independent(q: Query): Checked {
         input: JSON.stringify(q),
         encoding: 'utf8',
         maxBuffer: 2 ** 22,
-        timeout: 210000,
+        timeout: 400000,
         env: {
           PATH: process.env.PATH,
           HOME: home,
@@ -289,7 +299,11 @@ try {
             if (cmd === 'rehearse') return rehearse()
             if (cmd === 'start') return start(args)
             if (cmd === 'replay') return replay()
-            throw Error('Expected status, rehearse, start, audit or replay')
+            if (cmd === 'review') {
+              await audit()
+              return reviewInterrupted(db.events(key), independent)
+            }
+            throw Error('Expected status, rehearse, start, audit, replay or review')
           })
   console.log(JSON.stringify(result, null, 2))
 } finally {

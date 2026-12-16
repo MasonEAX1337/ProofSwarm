@@ -52,3 +52,13 @@ npm run ladder -- replay
 ```
 
 The audit replays decisions on a shadow ledger without model access. External replay verifies the archived sources in separate processes and writes a local receipt outside the measured interval. Keep the evidence, prompts and proof files private.
+
+## Decision after the interrupted block
+
+The binding closed during the independent arm. Keep the block in the denominator, distinguish the interrupted assignment from a measured failure and leave unoffered targets unscored. The original ledger, reservations, rejected files and audit remain immutable. No inference is available through review. A new comparison needs a new, separately authorized protocol.
+
+The pinned checker returns a bounded suffix of the compiler log. A long case split can push the first source location out of that suffix. The original adapter treated the absence of this location as a verifier fault. For future runs, recover diagnostics only after an explicit official compilation rejection with a clipped log. Recheck the same source with a trailing axiom audit in a separate isolated worker. Require an actual compiler error at a valid source location. Keep the official rejection, and halt on a contradictory verdict, an infrastructure error or missing evidence. This diagnostic worker has no acceptance path.
+
+A versioned feedback rule gives separate guidance for invisible characters and comments. If the same writer returns an identical previously rejected original, record the source hash and return the earlier rejection with a request to change approach. Charge the model call in full. Never share this cache across writers. Earlier manifests retain the original decisions in shadow replay.
+
+After a halt, run `npm run ladder -- review` on the original private checkout. This command verifies the sealed ledger, reconstructs an available two-fact reduction from its checked declaration and original continuation, and leaves any missing fact as an explicit hypothesis. It checks the conditional proof twice, inspects compiled use of the proved lemma and tests removal of both prerequisites separately. It also diagnoses the clipped rejection independently. A conditional theorem cannot earn original-proof credit or alter the cost or outcome of the closed block.

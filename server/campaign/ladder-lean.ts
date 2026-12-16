@@ -3,7 +3,7 @@ import { sha } from '../../verifier/official/pins.ts'
 import { byId } from '../official.ts'
 import { officialWorker, helperWorker } from '../mathlib.ts'
 import { inspectHelper } from '../lemmas.ts'
-import { leanFailure } from './official.ts'
+import { rejectionFeedback } from './ladder-recovery.ts'
 import { name, originalType, importLine, direct, type Target } from './assembly.ts'
 
 export type Query = { id: string; kind: 'full' | 'helper' | 'term'; code: string }
@@ -14,18 +14,26 @@ export type Checked = {
   log: string
   used?: boolean
   receipt?: unknown
+  probe?: { worker: string; digest: string }
 }
 export function query(t: Target, code: string, kind: Query['kind'] = 'full'): Query {
   return { id: t.id, code, kind }
 }
-export function term(t: Target, code: string, count: number) {
+export function term(t: Target, code: string, count: number, partialIndex?: number) {
+  const declaration = partialIndex === undefined ? 'OMA.solution' : 'psConditional'
+  assert(count === 1 || count === 2)
+  if (partialIndex !== undefined) assert(count === 1 && (partialIndex === 0 || partialIndex === 1))
   const tail =
-    '\nrun_cmd do\n  let some (.thmInfo info) := (← Lean.getEnv).find? `OMA.solution | throwError "missing solution"\n  if ' +
+    '\nrun_cmd do\n  let some (.thmInfo info) := (← Lean.getEnv).find? `' +
+    declaration +
+    ' | throwError "missing solution"\n  if ' +
     Array.from(
       { length: count },
-      (_, i) => 'info.value.getUsedConstants.contains `' + name(i),
+      (_, i) => 'info.value.getUsedConstants.contains `' + name(partialIndex ?? i),
     ).join(' && ') +
-    ' then\n    Lean.logInfo "all dependencies present"\n  else\n    Lean.logInfo "dependency absent"\n#print axioms OMA.solution\n'
+    ' then\n    Lean.logInfo "all dependencies present"\n  else\n    Lean.logInfo "dependency absent"\n#print axioms ' +
+    declaration +
+    '\n'
   assert(code.startsWith(importLine(t)))
   return query(
     t,
@@ -41,20 +49,17 @@ export async function runCheck(q: Query): Promise<Checked> {
   const source = sha(q.code)
   if (q.kind === 'full') {
     const r = await officialWorker(t, q.code, 180000)
-    if (
-      !r.ok &&
-      !leanFailure(r.log) &&
-      !/^lint: /.test(r.log) &&
-      !(
-        /does not compile/i.test(r.log) &&
-        /maximum number of heartbeats|deterministic timeout|maximum recursion depth/i.test(r.log)
+    if (!r.ok) {
+      const why = await rejectionFeedback(r.log, () =>
+        helperWorker(t.official!.module, q.code + '#print axioms OMA.solution\n', 180000),
       )
-    )
-      throw Error('Non-mathematical checker failure: ' + r.log.slice(-550))
-    assert(!r.ok || r.receipt?.sha256 === source)
+      if (why.probe) assert.notEqual(r.worker, why.probe.worker)
+      return { source, worker: r.worker, ok: false, ...why }
+    }
+    assert(r.receipt?.sha256 === source)
     // Successful checker output includes a random audit nonce. Keep the verified axiom line.
-    const log = r.ok ? r.log.match(/^'OMA\.solution' [^\n]+/m)![0] : r.log
-    return { source, worker: r.worker, ok: r.ok, log, ...(r.ok ? { receipt: r.receipt } : {}) }
+    const log = r.log.match(/^'OMA\.solution' [^\n]+/m)![0]
+    return { source, worker: r.worker, ok: r.ok, log, receipt: r.receipt }
   }
   const decl = q.code.match(/#print axioms ([\w.]+)\n$/)?.[1]
   assert(decl)

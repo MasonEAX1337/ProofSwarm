@@ -1,0 +1,125 @@
+// Follow-up controls. Preserve the historical ledger and all original verdicts.
+import assert from 'node:assert/strict'
+import { sha } from '../../verifier/official/pins.ts'
+import { leanFailure } from './official.ts'
+import {
+  declaration,
+  helper,
+  importLine,
+  name,
+  originalType,
+  splitPlan,
+  type Split,
+  type Target,
+} from './assembly.ts'
+import type { Checked } from './ladder-lean.ts'
+
+type Probe = { code: number; worker: string; out: string }
+type Diagnostic = { log: string; probe?: { worker: string; digest: string } }
+// Called only on official rejections. The official shell retains a 6000-character
+// suffix. Recover the actual error in an isolated diagnostic process when the
+// suffix lost all source locations. This path never grants acceptance.
+export async function rejectionFeedback(
+  log: string,
+  probe: () => Promise<Probe>,
+): Promise<Diagnostic> {
+  const prefix = 'does not compile\n'
+  const fail = () => Error('Non-mathematical checker failure: ' + log.slice(-550))
+  const infra =
+    /failed to load|failed to import|unknown module|out of memory|stack overflow|internal error|killed|interrupted|panic/i
+  if (infra.test(log)) throw fail()
+  if (
+    leanFailure(log) ||
+    /^lint: /.test(log) ||
+    (log.startsWith(prefix) &&
+      /maximum number of heartbeats|deterministic timeout|maximum recursion depth/i.test(log))
+  )
+    return { log }
+  if (!log.startsWith(prefix) || Array.from(log.slice(prefix.length)).length !== 6000) throw fail()
+  const raw = await probe()
+  if (raw.code !== 1 || !raw.worker) throw fail()
+  const errors: string[] = []
+  for (const line of raw.out.trim().split('\n')) {
+    const m = JSON.parse(line)
+    if (m.severity !== 'error') continue
+    if (
+      m.fileName !== 'Helper.lean' ||
+      !Number.isSafeInteger(m.pos?.line) ||
+      m.pos.line <= 0 ||
+      !Number.isSafeInteger(m.pos.column) ||
+      m.pos.column < 0 ||
+      typeof m.data !== 'string' ||
+      !m.data ||
+      infra.test(m.data)
+    )
+      throw fail()
+    errors.push('Line ' + m.pos.line + ', column ' + m.pos.column + ': ' + m.data.slice(0, 1400))
+  }
+  if (!errors.length) throw fail()
+  return {
+    log: prefix + errors.join('\n').slice(0, 5800),
+    probe: { worker: raw.worker, digest: sha(raw.out) },
+  }
+}
+
+export function invalidHint(issue: string) {
+  if (issue === 'control')
+    return 'The previous tactic body contained an invisible or control character. Retype with plain spaces and line breaks, no tabs, zero-width characters or direction marks.'
+  if (issue === 'comment')
+    return 'Remove all Lean comments, including line comments and block comments. Return tactics only.'
+  return 'Return only a valid tactic body within the requested format.'
+}
+export function repeatedRejections(submissions: { session: string; source: string }[]) {
+  const seen = new Map<string, Set<string>>()
+  const repeated: number[] = []
+  for (const [index, x] of submissions.entries()) {
+    const history = seen.get(x.session) ?? new Set<string>()
+    if (history.has(x.source)) repeated.push(index)
+    history.add(x.source)
+    seen.set(x.session, history)
+  }
+  return repeated
+}
+
+// A partial theorem has one explicit remaining assumption. Its name and type
+// cannot be confused with an original solution. Preserve the exact checked
+// declaration and the continuation, with separate deletion controls for both.
+export function partialProof(
+  t: Target,
+  s: Split,
+  index: number,
+  source: string,
+  checks: Checked[],
+) {
+  assert.deepEqual(splitPlan(t, s.proof, s.facts), s)
+  assert(s.facts.length === 2 && (index === 0 || index === 1))
+  assert(
+    checks.length >= 2 &&
+      checks.every((v) => v.ok && v.source === sha(source) && v.log === checks[0].log && v.worker),
+  )
+  assert(new Set(checks.map((v) => v.worker)).size === checks.length)
+  const symbol = name(index)
+  const audit = '#print axioms ' + symbol + '\n'
+  assert(source.endsWith(audit))
+  const head = source.slice(0, -audit.length)
+  const body = head
+    .slice(head.indexOf(' := by\n') + 7)
+    .trimEnd()
+    .split('\n')
+    .map((l) => l.slice(2))
+    .join('\n')
+  assert.equal(helper(t, s, index, body), source)
+  const other = 1 - index,
+    assumption = ' (' + name(other) + ' : ' + s.facts[other] + ')'
+  const rest = (extra: string) =>
+    declaration(t, 'psConditional' + extra, originalType(t), s.proof) +
+    '#print axioms psConditional\n'
+  return {
+    code: head + rest(assumption),
+    deleted: importLine(t) + rest(assumption),
+    missing: head + rest(''),
+    symbol,
+    needed: name(other),
+    remaining: s.facts[other],
+  }
+}
