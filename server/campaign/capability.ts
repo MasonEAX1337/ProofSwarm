@@ -172,7 +172,7 @@ export type IO = {
   check: (code: string) => Promise<Check>
   diagnose: (t: Task, proof: string, queries: string[], check: Check) => Promise<Feedback>
 }
-type Step = { answer: Answer; check?: Check; feedback?: Feedback; replay?: Check }
+export type Step = { answer: Answer; check?: Check; feedback?: Feedback; replay?: Check }
 type Status =
   | 'verified'
   | 'invalid_run'
@@ -182,6 +182,8 @@ type Status =
   | 'stalled'
   | 'replay_failed'
   | 'budget_spent'
+  | 'helper_rejected'
+  | 'original_rejected'
 const reserve = 65000
 // Two other sessions may be queued ahead for each check and feedback pass.
 export const sharedReserveSeconds = 3600
@@ -206,7 +208,17 @@ function signal(s: Step, prior: Step[]) {
   )
 }
 type Action =
-  { stop: Status } | { reset: boolean; prompt: string; checkpoint: boolean; stale: number }
+  | { stop: Status }
+  | {
+      reset: boolean
+      prompt: string
+      checkpoint: boolean
+      stale: number
+      need?: number
+      parent?: string | null
+      role?: string
+      lastTry?: boolean
+    }
 function next(plan: Plan, steps: Step[], left: number): Action {
   const spent = steps.reduce((n, s) => n + (s.answer.usage?.totalTokens ?? 0), 0)
   if (left < 0 || spent > plan.caps.tokens) return { stop: 'overrun' }
@@ -308,7 +320,7 @@ function request(p: Plan, at: number, action: Exclude<Action, { stop: Status }>,
     runCaps: p.caps,
     width: 1,
     perCallTokens: reserve,
-    minSeconds: seconds(p),
+    minSeconds: action.need ?? seconds(p),
     context: { ...context, prompt: sha(prompt), schema },
   }
 }
@@ -329,9 +341,22 @@ function timing(p: Plan, started: number, now: number) {
   return p.caps.seconds - (now - started) / 1000
 }
 
+// Keep the same scheduler, charging and reconstruction paths for solo and
+// cooperative search. Each protocol derives the next task from the checked prefix.
+export type Search = {
+  next: typeof next
+  eligible: typeof eligible
+  submission: (plan: Plan, steps: Step[], proof: string) => { code: string; task: Task }
+}
+export const solo: Search = {
+  next,
+  eligible,
+  submission: (p, _, proof) => ({ code: render(p.target, proof), task: p.target }),
+}
+
 // No changes to the ledger during reconstruction. Replay each choice using
 // only information that existed at its reservation.
-export function reconstruct(db: BudgetLedger, id = key) {
+export function reconstruct(db: BudgetLedger, id = key, search: Search = solo) {
   const rows = db.events(id)
   const first = rows[0]
   assert(first?.kind === 'decision' && first.detail.plan)
@@ -347,7 +372,7 @@ export function reconstruct(db: BudgetLedger, id = key) {
   for (const row of rows.slice(1)) {
     assert(status === 'running' && row.time >= last)
     last = row.time
-    const action = next(plan, steps, timing(plan, first.time, last))
+    const action = search.next(plan, steps, timing(plan, first.time, last))
     if (row.kind === 'reserve') {
       assert(!ticket && !pending && !halt && !('stop' in action))
       assert.deepEqual(row.request, request(plan, steps.length, action, id))
@@ -372,9 +397,9 @@ export function reconstruct(db: BudgetLedger, id = key) {
       assert(pending && !ticket)
       const s: Step = { answer: pending, ...(row.detail.result as Omit<Step, 'answer'>) }
       assert.deepEqual(s.answer, pending)
-      if (!halt && eligible(steps, pending)) {
+      if (!halt && search.eligible(steps, pending)) {
         assert(s.check)
-        const source = sha(render(plan.target, pending.proof!))
+        const source = sha(search.submission(plan, steps, pending.proof!).code)
         for (const c of [s.check, s.replay]) {
           if (!c) continue
           assert(c.worker && source === c.source && !workers.has(c.worker))
@@ -409,7 +434,14 @@ export function reconstruct(db: BudgetLedger, id = key) {
   }
 }
 
-export async function drive(db: BudgetLedger, plan: Plan, io: IO, id = key, admit?: () => void) {
+export async function drive(
+  db: BudgetLedger,
+  plan: Plan,
+  io: IO,
+  id = key,
+  admit?: () => void,
+  search: Search = solo,
+) {
   assert(!db.events(id).length, 'Allowance already bound')
   const record = (detail: Record<string, unknown>) => db.record(id, id, detail)
   record({ plan, digest: hash(plan) })
@@ -419,7 +451,7 @@ export async function drive(db: BudgetLedger, plan: Plan, io: IO, id = key, admi
   try {
     for (;;) {
       phase = 'admission'
-      const a = next(plan, steps, timing(plan, started, db.now()))
+      const a = search.next(plan, steps, timing(plan, started, db.now()))
       if ('stop' in a) {
         record({ status: a.stop })
         break
@@ -438,9 +470,9 @@ export async function drive(db: BudgetLedger, plan: Plan, io: IO, id = key, admi
         { tokens: answer.usage?.totalTokens ?? null, evidence: { answer } },
       ])
       const result: Omit<Step, 'answer'> = {}
-      if (!charge.reason && eligible(steps, answer)) {
+      if (!charge.reason && search.eligible(steps, answer)) {
         phase = 'check'
-        const code = render(plan.target, answer.proof!)
+        const { code, task } = search.submission(plan, steps, answer.proof!)
         result.check = await io.check(code)
         assert(result.check.source === sha(code))
         assert(!steps.some((s) => s.check?.worker === result.check!.worker))
@@ -454,12 +486,9 @@ export async function drive(db: BudgetLedger, plan: Plan, io: IO, id = key, admi
           )
         } else {
           phase = 'diagnose'
-          result.feedback = await io.diagnose(
-            plan.target,
-            answer.proof!,
-            answer.queries ?? [],
-            result.check,
-          )
+          result.feedback = a.lastTry
+            ? { progress: null, signatures: [] }
+            : await io.diagnose(task, answer.proof!, answer.queries ?? [], result.check)
         }
       }
       record({ result })
@@ -468,5 +497,5 @@ export async function drive(db: BudgetLedger, plan: Plan, io: IO, id = key, admi
   } catch {
     record({ status: 'invalid_run', fault: phase })
   }
-  return reconstruct(db, id)
+  return reconstruct(db, id, search)
 }

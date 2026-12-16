@@ -9,6 +9,7 @@
     "build": "tsc && vite build",
     "recover": "node benchmarks/campaign/recover.ts",
     "scaling": "node benchmarks/campaign/scaling.ts",
+    "handoff": "node benchmarks/campaign/handoff.ts",
     "challenge": "node benchmarks/campaign/capability.ts challenge",
     "capability": "node benchmarks/campaign/capability.ts",
     "transfer": "node benchmarks/campaign/transfer.ts",

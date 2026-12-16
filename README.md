@@ -40,6 +40,8 @@ The problems were selected after earlier failures. Nine sessions on three expose
 
 The [finite-path challenge](docs/trajectory-challenge.md) takes the next step on one structurally different theorem. It checks whether the search needs the larger allowance and which intermediate facts the final proof uses.
 
+The [two-writer handoff](docs/checked-handoff.md) tests cooperation on one previously unsolved development problem. One writer proves a standalone lemma. A second writer gets its checked statement and must construct the full proof. Lean checks whether the final proof uses the contribution.
+
 ## How a proof earns credit
 
 1. **Select.** Fix the original statement, imports, toolchain, exposure history, policy and budget. Check that the statement loads and an incomplete proof fails.
