@@ -78,3 +78,9 @@ test('incomplete diagnostics, repeated scripts, faults and exhausted allowances 
     'overrun',
   )
 })
+
+test('the longer verifier deadline can narrow a two-writer extension', () => {
+  const input = { ...open, arm: 'independent' as const, history: dual, elapsedMs: 3600000 }
+  assert.deepEqual(allocate(input).roles, ['left', 'right'])
+  assert.deepEqual(allocate({ ...input, extended: true }).roles, ['right'])
+})

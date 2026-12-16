@@ -18,6 +18,7 @@ import {
 } from './assembly.ts'
 import { term, query, type Query, type Checked } from './ladder-lean.ts'
 
+import { erdos, formatReminder, reserveSeconds } from './erdos358.ts'
 import { assess, extensionLimits } from './call-allocation.ts'
 import { ramsey, ids, limits as fixedLimits } from './ladder-targets.ts'
 import { invalidHint, repeatedRejections } from './ladder-recovery.ts'
@@ -27,9 +28,9 @@ export { fixedLimits as limits }
 const historicalTotal = { calls: 54, tokens: 3510000, seconds: 64800 }
 export { priorKey as key, historicalTotal as total }
 export type Plan = {
-  study?: typeof ramsey.key
+  study?: typeof ramsey.key | typeof erdos.key
   targets: Target[]
-  feedback?: 'diagnostic-v2'
+  feedback?: 'diagnostic-v2' | 'diagnostic-v3'
   policy: string
   controls: string
   environment: ReturnType<typeof environment>
@@ -45,6 +46,8 @@ type Answer = {
   thread?: string
   issue?: string
   restriction?: Restriction
+  line?: number
+  normalized?: true
   fault?: string
 }
 type Charge = { answer: Answer; start: number; end: number }
@@ -73,10 +76,11 @@ class Halt extends Error {}
 const requireValid = (x: unknown, message: string) => {
   if (!x) throw new Halt(message)
 }
-function prompt(t: Target, role: string, task: string, feedback: string) {
+function prompt(t: Target, role: string, task: string, feedback: string, extended: boolean) {
   return [
     'You are solving a formal mathematics problem in Lean 4.33.1. Use no tools or external sources. Return JSON with proof and note. You have the stated import. You are outside its namespaces. Do not use the target declaration itself or any sorry-based facts.',
     'Return plain tactics after := by, no leading by, comments, commands, tabs, #, @, quotes, backslashes, native_decide, exact?, apply?, skip or placeholders. Limit 500 lines and 32000 characters per proof. No declarations outside tactics.',
+    extended ? formatReminder : '',
     'Import: ' + t.module,
     t.context,
     'Original proposition: ' + t.goal,
@@ -179,7 +183,7 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO) {
 }
 
 // Exercise the actual dispatcher and verifier contracts with synthetic IO.
-// No live CLI or persisted ledger can activate an extension.
+// The old Ramsey binding stays closed. Its simulation cannot write to disk.
 export async function simulateExtensions(db: BudgetLedger, p: Plan, io: IO) {
   return execute(db, p, io, true)
 }
@@ -190,16 +194,30 @@ async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, t
       db.db.location('main') === null && key === ramsey.key,
       'Simulation requires a private in-memory ledger',
     )
-  const limits = simulation ? extensionLimits : fixedLimits
-  const total = simulation
-    ? { ...ramsey.total, calls: 3 * extensionLimits.calls }
-    : key === ramsey.key
-      ? ramsey.total
-      : historicalTotal
+  const extended = key === erdos.key
+  const adaptive = extended || simulation
+  const limits = adaptive ? extensionLimits : fixedLimits
+  const total = extended
+    ? erdos.total
+    : simulation
+      ? { ...ramsey.total, calls: 3 * extensionLimits.calls }
+      : key === ramsey.key
+        ? ramsey.total
+        : historicalTotal
   const rows = () => db.events(key)
   assert.equal(rows().length, 0, 'One-time allowance already bound')
   assert(p.controls && p.policy && p.environment.model === model)
-  if (key === ramsey.key) {
+  if (extended) {
+    const [t] = p.targets
+    assert(
+      p.feedback === 'diagnostic-v3' &&
+        p.targets.length === 1 &&
+        t.id === erdos.id &&
+        t.decl === erdos.id &&
+        t.goal === erdos.goal &&
+        t.module === erdos.module,
+    )
+  } else if (key === ramsey.key) {
     const [t] = p.targets
     assert(
       p.feedback === 'diagnostic-v2' &&
@@ -250,6 +268,7 @@ async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, t
           role === 'planner' && calls ? 'completion' : role,
           task,
           feedback.get(role) ?? '',
+          extended,
         ),
       }
     }
@@ -260,7 +279,9 @@ async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, t
         reset: !threads.has(run + '/' + j.role),
         prompt: sha(j.prompt),
       }))
-      const need = jobs.some((j) => j.role.startsWith('lemma')) ? 3800 : 3000
+      const helper = jobs.some((j) => j.role.startsWith('lemma'))
+      const kind = helper ? 'helper' : !calls && jobs[0].role === 'planner' ? 'planner' : 'direct'
+      const need = extended ? reserveSeconds(kind, width) : helper ? 3800 : 3000
       const available = db.available(key, run, total, limits)
       if (
         available.calls < width ||
@@ -368,8 +389,9 @@ async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, t
       } catch {
         feedback.set(
           role,
-          p.feedback === 'diagnostic-v2'
-            ? invalidHint(a.issue ?? 'restricted', a.restriction)
+          p.feedback
+            ? (extended && a.line ? 'Check line ' + a.line + ' of the previous proof. ' : '') +
+                invalidHint(a.issue ?? 'restricted', a.restriction)
             : 'Invalid response. Supply only a valid tactic body within the requested format.',
         )
         record({ invalid: role, issue: a.issue ?? 'restricted' })
@@ -378,7 +400,7 @@ async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, t
     }
     const rejected: { session: string; source: string; log: string }[] = []
     function duplicate(role: string, code: string) {
-      if (p.feedback !== 'diagnostic-v2') return false
+      if (!p.feedback) return false
       const item = { session: role, source: sha(code) }
       if (!repeatedRejections([...rejected, item]).includes(rejected.length)) return false
       const match = rejected.find((x) => x.session === role && x.source === item.source)!
@@ -503,10 +525,10 @@ async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, t
     while (!winner && calls < limits.calls) {
       let selected = roles,
         reserve = 65000
-      if (simulation && calls >= fixedLimits.calls) {
+      if (adaptive && calls >= fixedLimits.calls) {
         // Timestamp the observation boundary so shadow replay uses the same remaining time.
         record({ checkpoint: calls })
-        const decision = assess(rows(), run, t, last(), 'checked')
+        const decision = assess(rows(), run, t, last(), 'checked', extended)
         record({ allocation: decision })
         if (!decision.roles.length) {
           allocationStop = decision.reason

@@ -374,3 +374,70 @@ test('a narrowing wave reserves just the improving private writer and charges an
   assert.deepEqual(await replayLedger(f.db, single.study), r)
   f.db.close()
 })
+
+test('the isolated 358 grant spends extensions only after the six-call checkpoint', async () => {
+  const { erdos } = await import('../server/campaign/erdos358.ts')
+  const p: Plan = {
+    ...plan,
+    study: erdos.key,
+    feedback: 'diagnostic-v3',
+    targets: [{ ...target, id: erdos.id, decl: erdos.id, goal: erdos.goal, module: erdos.module }],
+  }
+  const f = fixture('fail', erdos.key)
+  const write = f.io.write,
+    check = f.io.check
+  let n = 0
+  f.io.write = async (session, prompt, reset) => {
+    const a = await write(session, prompt, reset)
+    if (session.endsWith('/solo')) {
+      n++
+      if (n === 1)
+        return { ...a, proof: undefined, issue: 'command', restriction: 'scope', line: 12 }
+      return { ...a, proof: n === 7 ? 'rfl' : 'exact bad' + n }
+    }
+    return a
+  }
+  f.io.check = async (q, fresh) => {
+    const v = await check(q, fresh)
+    if (!v.ok && /exact bad\d/.test(q.code))
+      v.log = 'does not compile\n' + 'OMASubmission_42.lean:4:1: error: failure\n'.repeat(8 - n)
+    return v
+  }
+  await assert.rejects(() => ladder(f.db, { ...p, targets: single.targets }, f.io))
+  await assert.rejects(() => ladder(f.db, { ...p, feedback: 'diagnostic-v2' }, f.io))
+  const r = await ladder(f.db, p, f.io)
+  assert(!r.simulation)
+  assert.equal(r.status, 'complete')
+  assert.deepEqual(
+    r.runs.map((x) => [x.arm, x.calls, x.solved]),
+    [
+      ['independent', 6, false],
+      ['cooperative', 6, false],
+      ['solo', 7, true],
+    ],
+  )
+  assert(f.prompts.every((s) => s.includes('set_option')))
+  assert(f.prompts.some((s) => s.includes('line 12') && s.includes('fully qualified')))
+  const e = f.db.events(erdos.key)
+  const { compareCheckpoint } = await import('../server/campaign/call-allocation.ts')
+  const paired = compareCheckpoint(e)
+  const row = paired.at(-1)!
+  assert.equal(row.six.solved, false)
+  assert.equal(row.six.tokens, 6 * 1300)
+  assert.equal(row.final.solved, true)
+  assert.equal(row.extraTokens, 1300)
+  assert.equal(row.extraCalls, 1)
+  assert.equal(paired[0].extraCalls, 0)
+  assert.equal(paired[0].final.solved, false)
+  for (const v of e)
+    if (v.kind === 'reserve') {
+      assert.deepEqual(v.request.caps, { calls: 36, tokens: 1170000, seconds: 21600 })
+      assert.deepEqual(v.request.runCaps, { calls: 12, tokens: 390000, seconds: 7200 })
+      if (v.request.run.endsWith('independent')) assert.equal(v.request.minSeconds, 4060)
+      if (v.request.at >= 6) assert(v.request.run.endsWith('solo') && v.request.at === 6)
+    }
+  assert.equal(f.db.events(key).length + f.db.events(single.study).length, 0)
+  await assert.rejects(() => ladder(f.db, p, f.io), /already bound/)
+  assert.deepEqual(await replayLedger(f.db, erdos.key), r)
+  f.db.close()
+})

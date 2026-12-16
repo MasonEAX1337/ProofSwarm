@@ -3,6 +3,7 @@ import { sha } from '../../verifier/official/pins.ts'
 import { byId } from '../official.ts'
 import { officialWorker, helperWorker } from '../mathlib.ts'
 import { inspectHelper } from '../lemmas.ts'
+import { workerBudget } from './erdos358.ts'
 import { rejectionFeedback } from './ladder-recovery.ts'
 import { name, originalType, importLine, direct, type Target } from './assembly.ts'
 
@@ -41,18 +42,21 @@ export function term(t: Target, code: string, count: number, partialIndex?: numb
     'term',
   )
 }
-export async function runCheck(q: Query, mode?: 'diagnostic'): Promise<Checked> {
-  if (mode) assert(q.kind === 'helper')
+export async function runCheck(q: Query, mode?: 'diagnostic' | 'extended'): Promise<Checked> {
+  if (mode === 'diagnostic') assert(q.kind === 'helper')
+  const start = Date.now()
+  const time = () =>
+    mode === 'extended' ? workerBudget(Date.now() - start) : mode === 'diagnostic' ? 360000 : 180000
   const t = byId(q.id)
   assert(
     t?.official && !t.official.reference && q.code.startsWith('import ' + t.official.module + '\n'),
   )
   const source = sha(q.code)
   if (q.kind === 'full') {
-    const r = await officialWorker(t, q.code, 180000)
+    const r = await officialWorker(t, q.code, time())
     if (!r.ok) {
       const why = await rejectionFeedback(r.log, () =>
-        helperWorker(t.official!.module, q.code + '#print axioms OMA.solution\n', 180000),
+        helperWorker(t.official!.module, q.code + '#print axioms OMA.solution\n', time()),
       )
       if (why.probe) assert.notEqual(r.worker, why.probe.worker)
       return { source, worker: r.worker, ok: false, ...why }
@@ -64,7 +68,7 @@ export async function runCheck(q: Query, mode?: 'diagnostic'): Promise<Checked> 
   }
   const decl = q.code.match(/#print axioms ([\w.]+)\n$/)?.[1]
   assert(decl)
-  const raw = await helperWorker(t.official.module, q.code, mode === 'diagnostic' ? 360000 : 180000)
+  const raw = await helperWorker(t.official.module, q.code, time())
   const result = inspectHelper(q.code, decl, raw.code, raw.out)
   if (
     !result.ok &&
@@ -89,7 +93,7 @@ export async function runCheck(q: Query, mode?: 'diagnostic'): Promise<Checked> 
   return { ...v, used: reports[0].data === 'all dependencies present' }
 }
 
-export async function preflight(t: Target) {
+export async function preflight(t: Target, mode?: 'extended') {
   const identity = query(
     t,
     importLine(t) +
@@ -100,11 +104,11 @@ export async function preflight(t: Target) {
       ') := by rfl\n#print axioms psIdentity\n',
     'helper',
   )
-  const a = await runCheck(identity)
+  const a = await runCheck(identity, mode)
   assert(a.ok, a.log)
-  const blank = await runCheck(query(t, direct(t, 'skip')))
+  const blank = await runCheck(query(t, direct(t, 'skip')), mode)
   assert(!blank.ok && blank.log.includes('unsolved goals'))
-  const simple = await runCheck(query(t, direct(t, 'first | rfl | simp | omega')))
+  const simple = await runCheck(query(t, direct(t, 'first | rfl | simp | omega')), mode)
   assert(!simple.ok, 'Routine automation solved the target')
   return { id: t.id, identity: a, blank, simple }
 }

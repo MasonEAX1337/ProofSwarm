@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { sha } from '../../verifier/official/pins.ts'
 import { direct, type Target } from './assembly.ts'
 import type { Checked, Query } from './ladder-lean.ts'
+import { erdos, reserveSeconds } from './erdos358.ts'
 import { limits } from './ladder-targets.ts'
 import type { BudgetLedger } from '../forecast/ledger.ts'
 
@@ -19,15 +20,21 @@ type Inputs = {
   history: readonly Observation[]
   state: 'verified' | 'checked' | 'fault'
   elapsedMs: number
+  extended?: boolean
 }
 export const extensionLimits = { ...limits, calls: 2 * limits.calls }
-export function errorCount(log: string) {
+export function errorCount(log: string, extended = false) {
+  if (
+    extended &&
+    /maximum number of heartbeats|deterministic.*timeout|maximum recursion depth/i.test(log)
+  )
+    return
   const start = 'does not compile\n'
   if (!log.startsWith(start) || Array.from(log.slice(start.length)).length >= 6000) return
   const n = log.match(/^OMASubmission_\d+\.lean:\d+:\d+: error:/gm)?.length
   if (n && n === log.match(/error:/g)?.length) return n
 }
-export function allocate({ arm, history, state, elapsedMs }: Inputs) {
+export function allocate({ arm, history, state, elapsedMs, extended }: Inputs) {
   const stop = (reason: string) => ({ roles: [] as string[], reason, reservedTokens: 0 })
   if (
     state === 'fault' ||
@@ -78,6 +85,7 @@ export function allocate({ arm, history, state, elapsedMs }: Inputs) {
   for (const x of ranked) {
     const next = Math.max(perCall, x.reserve)
     if (
+      (extended && seconds < reserveSeconds('direct', roles.length + 1)) ||
       history.length + roles.length + 1 > extensionLimits.calls ||
       (roles.length + 1) * next > left
     )
@@ -103,6 +111,7 @@ export function assess(
   target: Target,
   now: number,
   state: Inputs['state'],
+  extended = false,
 ) {
   const local = rows.filter((e) => (e.kind === 'reserve' ? e.request.run : e.run) === run)
   const first = local[0]
@@ -159,7 +168,7 @@ export function assess(
       const item = wave.find((x) => x.source === v.source && !matched.has(x))
       if (item) {
         matched.add(item)
-        item.errors = errorCount(v.log)
+        item.errors = errorCount(v.log, extended)
       }
     }
     if (
@@ -177,7 +186,7 @@ export function assess(
     previous = v
   }
   if (pending) state = 'fault'
-  const decision = allocate({ arm, elapsedMs: now - first.time, state, history })
+  const decision = allocate({ arm, elapsedMs: now - first.time, state, history, extended })
   return { run, afterCalls: history.length, ...decision }
 }
 
@@ -207,4 +216,66 @@ export function shadowAllocation(rows: Rows) {
     ]
   })
   return { ledger: end.digest, mode: 'shadow', calls: 0, limits: extensionLimits, decisions }
+}
+
+// Use the identical prefix as the six-call policy. An interrupted wave is
+// charged, never imputed as an observed mathematical failure.
+export function compareCheckpoint(rows: Rows) {
+  const first = rows[0],
+    end = rows.at(-1)
+  assert(
+    first?.kind === 'decision' &&
+      (first.detail.plan as { study: string }).study === erdos.key &&
+      end?.kind === 'decision' &&
+      end.detail.stop,
+  )
+  return rows.flatMap((row, i) => {
+    if (row.kind !== 'decision' || !row.detail.begin) return []
+    const run = row.run
+    const result = rows.findIndex(
+      (e, n) => n > i && e.kind === 'decision' && e.run === run && e.detail.result,
+    )
+    const events = rows.slice(i, result < 0 ? rows.length : result + 1)
+    const checkpoint = events.findIndex(
+      (e) => e.kind === 'decision' && e.detail.checkpoint === limits.calls,
+    )
+    function tally(prefix: Rows, atCheckpoint: boolean) {
+      const last = prefix.at(-1)!
+      const outcome =
+        last.kind === 'decision'
+          ? (last.detail.result as { solved: boolean; reason: string } | undefined)
+          : undefined
+      const charges = prefix.flatMap((e) => (e.kind === 'settle' ? e.charges : []))
+      const calls = prefix.reduce((n, e) => n + (e.kind === 'reserve' ? e.request.width : 0), 0)
+      const tokens =
+        charges.length === calls && charges.every((c) => c.tokens !== null)
+          ? charges.reduce((n, c) => n + c.tokens!, 0)
+          : null
+      return {
+        calls,
+        tokens,
+        elapsedMs: last.time - row.time,
+        solved: atCheckpoint ? false : (outcome?.solved ?? null),
+        reason: atCheckpoint ? 'checkpoint' : (outcome?.reason ?? 'interrupted'),
+      }
+    }
+    const final = tally(events, false)
+    const six = checkpoint < 0 ? final : tally(events.slice(0, checkpoint + 1), true)
+    assert(six.calls <= limits.calls)
+    const decisions = events.flatMap((e) =>
+      e.kind === 'decision' && e.detail.allocation ? [e.detail.allocation] : [],
+    )
+    return [
+      {
+        run,
+        six,
+        final,
+        extraCalls: final.calls - six.calls,
+        extraTokens:
+          final.tokens === null || six.tokens === null ? null : final.tokens - six.tokens,
+        extraMs: final.elapsedMs - six.elapsedMs,
+        decisions,
+      },
+    ]
+  })
 }

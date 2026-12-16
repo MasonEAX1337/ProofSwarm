@@ -15,7 +15,7 @@ import { policy } from '../../server/campaign/capability-lean.ts'
 import { retain, read, root } from '../../server/campaign/store.ts'
 import {
   key as prior,
-  limits,
+  limits as fixedLimits,
   total as priorTotal,
   ladder,
   progress,
@@ -23,7 +23,12 @@ import {
   type Plan,
   type IO,
 } from '../../server/campaign/ladder.ts'
-import { shadowAllocation } from '../../server/campaign/call-allocation.ts'
+import { erdos, submission } from '../../server/campaign/erdos358.ts'
+import {
+  shadowAllocation,
+  compareCheckpoint,
+  extensionLimits,
+} from '../../server/campaign/call-allocation.ts'
 import { replayLog } from '../../server/campaign/ladder-recovery.ts'
 import { ramsey, targets } from '../../server/campaign/ladder-targets.ts'
 import {
@@ -46,10 +51,13 @@ import { researchSubmission } from '../../server/proofs.ts'
 
 process.umask(0o077)
 const argv = process.argv.slice(2)
-const single = argv[0] === 'ramsey'
+const adaptive = argv[0] === 'erdos358'
+const single = adaptive || argv[0] === 'ramsey'
 if (single) argv.shift()
-const key = single ? ramsey.key : prior
-const total = single ? ramsey.total : priorTotal
+const key = adaptive ? erdos.key : single ? ramsey.key : prior
+const total = adaptive ? erdos.total : single ? ramsey.total : priorTotal
+const limits = adaptive ? extensionLimits : fixedLimits
+const mode = adaptive ? 'extended' : undefined
 const dir = join(root, key),
   receipt = join(root, 'receipts', key + '.json')
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
@@ -65,6 +73,7 @@ function build() {
   const { targets: ts, history } = targets(key, previous)
   const config = policy([
     'server/campaign/assembly.ts',
+    'server/campaign/erdos358.ts',
     'server/campaign/call-allocation.ts',
     'server/campaign/ladder.ts',
     'server/campaign/ladder-recovery.ts',
@@ -80,8 +89,11 @@ function build() {
     'docs/left-to-solve-ladder.md',
   ])
   return {
-    ...(single ? { study: ramsey.key } : {}),
-    feedback: 'diagnostic-v2' as const,
+    ...(adaptive
+      ? { study: erdos.key, feedback: 'diagnostic-v3' as const }
+      : single
+        ? { study: ramsey.key, feedback: 'diagnostic-v2' as const }
+        : { feedback: 'diagnostic-v2' as const }),
     targets: ts,
     history,
     ...config,
@@ -90,7 +102,7 @@ function build() {
     versions,
   }
 }
-function independent(q: Query, mode?: 'diagnostic'): Checked {
+function independent(q: Query, workerMode: 'diagnostic' | 'extended' | undefined = mode): Checked {
   const home = mkdtempSync(join(tmpdir(), 'proofswarm-lts-'))
   try {
     const host = execFileSync(
@@ -102,7 +114,7 @@ function independent(q: Query, mode?: 'diagnostic'): Checked {
     return JSON.parse(
       execFileSync(
         process.execPath,
-        ['benchmarks/campaign/ladder-worker.ts', ...(mode ? [mode] : [])],
+        ['benchmarks/campaign/ladder-worker.ts', ...(workerMode ? [workerMode] : [])],
         {
           input: JSON.stringify(q),
           encoding: 'utf8',
@@ -128,13 +140,13 @@ async function exercise(t: Target) {
   const combined = assemble(synthetic, split, ['rfl', 'rfl'])
   const fixture = (s: string) => s.replace('type_of% @psFixture', synthetic.goal)
   const code = fixture(combined.code)
-  const reduction = await runCheck(query(t, fixture(conditional(synthetic, split)), 'helper'))
-  const example = await runCheck(query(t, helper(synthetic, split, 0, 'rfl'), 'helper'))
+  const reduction = await runCheck(query(t, fixture(conditional(synthetic, split)), 'helper'), mode)
+  const example = await runCheck(query(t, helper(synthetic, split, 0, 'rfl'), 'helper'), mode)
   const dep = independent(term(t, code, 2))
   assert(reduction.ok && example.ok && dep.ok && dep.used)
   const deletions = []
   for (const [i, d] of combined.without.entries()) {
-    const v = await runCheck(query(t, fixture(d) + '#print axioms OMA.solution\n', 'helper'))
+    const v = await runCheck(query(t, fixture(d) + '#print axioms OMA.solution\n', 'helper'), mode)
     assert(!v.ok && v.log.includes('Unknown identifier `psFact' + (i + 1) + '`'), v.log)
     deletions.push(v)
   }
@@ -145,7 +157,7 @@ async function rehearse() {
   const b = build(),
     checks = []
   for (const t of b.targets) {
-    checks.push(await preflight(t))
+    checks.push(await preflight(t, mode))
     console.error('Passed statement and controls', t.id)
   }
   const path = await exercise(b.targets[0])
@@ -182,12 +194,15 @@ function live(p: Plan) {
           cumulative: _,
           ...meta
         } = await sessions.get(session)!.ask(prompt, 900000)
-        const parsed = researchSubmission(response)
+        const parsed: ReturnType<typeof submission> = adaptive
+          ? submission(response)
+          : researchSubmission(response)
         if (!parsed.ok)
           return {
             ...meta,
             issue: parsed.reason,
-            ...('restriction' in parsed ? { restriction: parsed.restriction } : {}),
+            ...(parsed.line ? { line: parsed.line } : {}),
+            ...(parsed.restriction ? { restriction: parsed.restriction } : {}),
           }
         const facts =
           session.endsWith('/planner') && reset && parsed.notes.trim()
@@ -196,7 +211,12 @@ function live(p: Plan) {
                 .split(/\r?\n/)
                 .map((x) => x.trim())
             : []
-        return { ...meta, proof: parsed.tactic, ...(facts.length ? { facts } : {}) }
+        return {
+          ...meta,
+          ...(parsed.normalized ? { normalized: parsed.normalized } : {}),
+          proof: parsed.tactic,
+          ...(facts.length ? { facts } : {}),
+        }
       } catch (err) {
         return err instanceof SessionFault
           ? { fault: err.issue ?? 'provider', usage: err.usage ?? undefined }
@@ -205,7 +225,7 @@ function live(p: Plan) {
     },
     async check(q, fresh) {
       retain(join(dir, 'sources', sha(q.code) + '.lean'), q.code)
-      return fresh ? independent(q) : runCheck(q)
+      return fresh ? independent(q) : runCheck(q, mode)
     },
     close() {
       for (const s of sessions.values()) s.close()
@@ -252,6 +272,16 @@ async function start(args: string[]) {
   const { plan, evidence } = read(preview(digest))
   assert.equal(hash(plan), digest)
   if (single) assert.equal((await replayLedger(db, prior)).status, 'halted')
+  if (adaptive) {
+    const previous = await replayLedger(db, ramsey.key)
+    assert(
+      previous.status === 'halted' &&
+        previous.ledger === read(join(root, 'receipts', ramsey.key + '.json')).ledger,
+    )
+    assert(
+      evidence.path.deletions.length === 2 && evidence.path.deletions.every((v: Checked) => !v.ok),
+    )
+  }
   assert.deepEqual(plan, { ...build(), controls: hash(evidence) })
   assert(
     evidence.calls === 0 &&
@@ -320,7 +350,11 @@ try {
             if (cmd === 'rehearse') return rehearse()
             if (cmd === 'start') return start(args)
             if (cmd === 'replay') return replay()
-            if (cmd === 'allocation') {
+            if (cmd === 'comparison' && adaptive) {
+              await audit()
+              return compareCheckpoint(db.events(key))
+            }
+            if (cmd === 'allocation' && !adaptive) {
               await audit()
               return shadowAllocation(db.events(key))
             }

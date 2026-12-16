@@ -46,7 +46,7 @@ The [three-strategy pilot](docs/comparison.md) completed an audited comparison o
 
 The [Left to Solve comparison](docs/left-to-solve-ladder.md) tests automatic assembly from up to two independently checked lemmas against a persistent writer and independent parallel search. All three strategies start from the original theorem and pay for their own planning. [The roadmap](docs/autonomous-research-roadmap.md#next-decision--can-the-team-earn-its-cost-on-new-families) separates that engineering test from the evidence required to change the default strategy.
 
-The [adaptive call allocator](docs/left-to-solve-ladder.md#adaptive-call-allocation) can review a completed assignment and show which writers would earn another turn within the same time and token limits. It runs on archived evidence and in isolated simulations. It has no live allowance.
+The [adaptive call allocator](docs/left-to-solve-ladder.md#adaptive-call-allocation) can review a completed assignment and show which writers would earn another turn within the same time and token limits. The [Erdős 358 comparison](docs/left-to-solve-ladder.md#prospective-erdős-358-comparison) tests this rule on one pinned theorem. It keeps the first six calls as a baseline and accounts for each additional wave separately.
 
 ## How a proof earns credit
 

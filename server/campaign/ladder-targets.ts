@@ -5,6 +5,7 @@ import { oma, versions, sha } from '../../verifier/official/pins.ts'
 import type { BudgetLedger } from '../forecast/ledger.ts'
 import { hash, inventory } from './manifest.ts'
 import { byId, moduleContext } from '../official.ts'
+import { erdos } from './erdos358.ts'
 import type { Target } from './assembly.ts'
 
 // The three operator-approved catalogue declarations, in fixed order.
@@ -23,7 +24,7 @@ export const ramsey = {
 type Rows = ReturnType<BudgetLedger['events']>
 type Receipt = { manifest: string; ledger: string }
 
-export function unoffered(rows: Rows, receipt: Receipt, target: Target) {
+export function unoffered(rows: Rows, receipt: Receipt, target: Target, position = 1) {
   const first = rows[0],
     last = rows.at(-1)
   assert(
@@ -36,7 +37,7 @@ export function unoffered(rows: Rows, receipt: Receipt, target: Target) {
   const plan = first.detail.plan as { targets: Target[] }
   assert.equal(first.detail.scope, receipt.manifest)
   assert.equal(hash(plan), receipt.manifest)
-  assert.deepEqual(plan.targets[1], target)
+  assert.deepEqual(plan.targets[position], target)
   for (const row of rows.slice(1)) {
     const s = JSON.stringify(row)
     assert(
@@ -65,7 +66,7 @@ export function targets(key: string, previous?: { rows: Rows; receipt: Receipt }
     const goals = [
       '∀ {n x y : ℕ}, 1 < x * y → Nat.factorial n = x ^ 2 + y ^ 2 → n = 6 ∧ (x = 12 ∧ y = 24 ∨ x = 24 ∧ y = 12)',
       ramsey.goal,
-      'Erdos358.f id = fun n : ℕ => (n.divisors.filter (fun d => Odd d)).card',
+      erdos.goal,
     ]
     let context = ''
     if (i === 2) {
@@ -82,13 +83,14 @@ export function targets(key: string, previous?: { rows: Rows; receipt: Receipt }
     return { id, decl: id, module: x.module, goal: goals[i], context, family: x.family, difficulty }
   })
   assert.equal(new Set(panel.map((t) => t.family)).size, 3)
-  const targets = key === ramsey.key ? [panel[1]] : panel
+  const position = key === erdos.key ? 2 : key === ramsey.key ? 1 : undefined
+  const targets = position !== undefined ? [panel[position]] : panel
   // Only the previous panel's selection event is metadata. Every dispatch,
   // result and other database still participates in the exposure check.
   let selection = ''
-  if (key === ramsey.key) {
+  if (position !== undefined) {
     assert(previous)
-    selection = unoffered(previous.rows, previous.receipt, panel[1])
+    selection = unoffered(previous.rows, previous.receipt, panel[position], position)
   }
   const files = globSync('.data/**/*.sqlite').sort()
   for (const file of files) {
