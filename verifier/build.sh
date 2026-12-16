@@ -12,6 +12,6 @@ else
   export ELAN_TOOLCHAIN=leanprover/lean4:v4.19.0
   "$lean" --version | grep -F 'Lean (version 4.19.0,'
   prefix=$("$lean" --print-prefix)
-  docker build -t proofswarm-lean:4.19.0 -f "$here/Dockerfile" "$prefix"
+  docker build --build-arg PROOFSWARM_DEBIAN_REGISTRY -t proofswarm-lean:4.19.0 -f "$here/Dockerfile" "$prefix"
 fi
 docker run --rm --network none --read-only -i proofswarm-lean:4.19.0 < lean/Replay.lean

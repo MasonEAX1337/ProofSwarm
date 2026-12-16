@@ -29,7 +29,7 @@
     "mathlib:setup": "node verifier/official/run.ts setup",
     "mathlib:lint": "node verifier/official/run.ts lint",
     "mathlib:check": "node verifier/official/run.ts check",
-    "mathlib:build": "docker build -t proofswarm-mathlib:4.33.1 verifier/official/sandbox"
+    "mathlib:build": "docker build --build-arg PROOFSWARM_DEBIAN_REGISTRY -t proofswarm-mathlib:4.33.1 verifier/official/sandbox"
   },
   "type": "module",
   "dependencies": {

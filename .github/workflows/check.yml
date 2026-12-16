@@ -21,6 +21,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run verifier:build
+        env:
+          PROOFSWARM_DEBIAN_REGISTRY: mirror.gcr.io/library
       - run: npm test
         env:
           REQUIRE_VERIFIER: "1"

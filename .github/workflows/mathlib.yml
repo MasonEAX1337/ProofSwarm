@@ -180,6 +180,8 @@ jobs:
           sudo apt-get install -y elan
       - run: npm run mathlib:setup
       - run: npm run mathlib:build
+        env:
+          PROOFSWARM_DEBIAN_REGISTRY: mirror.gcr.io/library
       - run: npm run mathlib:check
       - run: npm run doctor
       - run: npm run demo:check
