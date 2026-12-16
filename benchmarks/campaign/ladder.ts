@@ -14,16 +14,16 @@ import { environment, hash } from '../../server/campaign/manifest.ts'
 import { policy } from '../../server/campaign/capability-lean.ts'
 import { retain, read, root } from '../../server/campaign/store.ts'
 import {
-  key,
+  key as prior,
   limits,
-  total,
+  total as priorTotal,
   ladder,
   progress,
   replayLedger,
   type Plan,
   type IO,
 } from '../../server/campaign/ladder.ts'
-import { targets } from '../../server/campaign/ladder-targets.ts'
+import { ramsey, targets } from '../../server/campaign/ladder-targets.ts'
 import {
   preflight,
   runCheck,
@@ -43,6 +43,11 @@ import { writerProcess, SessionFault } from '../minif2f/threads.ts'
 import { classifySubmission } from '../../server/proofs.ts'
 
 process.umask(0o077)
+const argv = process.argv.slice(2)
+const single = argv[0] === 'ramsey'
+if (single) argv.shift()
+const key = single ? ramsey.key : prior
+const total = single ? ramsey.total : priorTotal
 const dir = join(root, key),
   receipt = join(root, 'receipts', key + '.json')
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
@@ -52,7 +57,10 @@ function unused() {
 }
 function build() {
   assertPinned()
-  const { targets: ts, history } = targets(key)
+  const previous = single
+    ? { rows: db.events(prior), receipt: read(join(root, 'receipts', prior + '.json')) }
+    : undefined
+  const { targets: ts, history } = targets(key, previous)
   const config = policy([
     'server/campaign/assembly.ts',
     'server/campaign/ladder.ts',
@@ -69,6 +77,7 @@ function build() {
     'docs/left-to-solve-ladder.md',
   ])
   return {
+    ...(single ? { study: ramsey.key } : {}),
     feedback: 'diagnostic-v2' as const,
     targets: ts,
     history,
@@ -199,9 +208,9 @@ function files() {
     .map((f) => [f, sha(readFileSync(join(dir, 'sources', f)))])
 }
 async function audit() {
-  const r = await replayLedger(db)
+  const r = await replayLedger(db, key)
   const e = db.events(key)
-  assert.deepEqual(r, progress(db))
+  assert.deepEqual(r, progress(db, key))
   assert.deepEqual(read(join(dir, 'events.json')), e)
   assert.deepEqual(read(join(dir, 'report.json')), JSON.parse(JSON.stringify(r)))
   assert.deepEqual(read(receipt), { manifest: r.manifest, ledger: r.ledger, files: files() })
@@ -230,12 +239,13 @@ async function start(args: string[]) {
   assert(!process.env.CI && (await signedIn()), 'ChatGPT authentication required')
   const { plan, evidence } = read(preview(digest))
   assert.equal(hash(plan), digest)
+  if (single) assert.equal((await replayLedger(db, prior)).status, 'halted')
   assert.deepEqual(plan, { ...build(), controls: hash(evidence) })
   assert(
     evidence.calls === 0 &&
       evidence.path.synthetic &&
       evidence.path.dep.used &&
-      evidence.checks.length === 3,
+      evidence.checks.length === plan.targets.length,
   )
   for (const [i, v] of evidence.checks.entries())
     assert(v.id === plan.targets[i].id && v.identity.ok && !v.blank.ok && !v.simple.ok)
@@ -288,11 +298,11 @@ async function replay() {
   }
 }
 try {
-  const [cmd, ...args] = process.argv.slice(2)
+  const [cmd, ...args] = argv
   if (cmd !== 'start') assert(!args.length)
   const result =
     cmd === 'status'
-      ? progress(db)
+      ? progress(db, key)
       : cmd === 'audit'
         ? await audit()
         : await runner(db).run(key, async () => {

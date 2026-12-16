@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { globSync, readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { oma, versions, sha } from '../../verifier/official/pins.ts'
-import { inventory } from './manifest.ts'
+import type { BudgetLedger } from '../forecast/ledger.ts'
+import { hash, inventory } from './manifest.ts'
 import { byId, moduleContext } from '../official.ts'
 import type { Target } from './assembly.ts'
 
@@ -13,13 +14,44 @@ export const ids = [
   'RamseyNumbers.ramsey_number_three_three',
   'Erdos358.f_id',
 ]
-export function targets(key: string) {
+export const ramsey = {
+  key: 'ramsey-01',
+  goal: 'SimpleGraph.classicalRamsey 3 3 = 6',
+  total: { calls: 18, tokens: 1170000, seconds: 21600 },
+} as const
+type Rows = ReturnType<BudgetLedger['events']>
+type Receipt = { manifest: string; ledger: string }
+
+export function unoffered(rows: Rows, receipt: Receipt, target: Target) {
+  const first = rows[0],
+    last = rows.at(-1)
+  assert(
+    first?.kind === 'decision' &&
+      first.run === 'block' &&
+      last?.kind === 'decision' &&
+      last.detail.stop === 'halted',
+  )
+  assert.equal(last.digest, receipt.ledger)
+  const plan = first.detail.plan as { targets: Target[] }
+  assert.equal(first.detail.scope, receipt.manifest)
+  assert.equal(hash(plan), receipt.manifest)
+  assert.deepEqual(plan.targets[1], target)
+  for (const row of rows.slice(1)) {
+    const s = JSON.stringify(row)
+    assert(
+      !s.includes(target.id) && !s.includes(target.family) && !s.includes(target.goal),
+      'Previously offered target',
+    )
+  }
+  return first.digest
+}
+export function targets(key: string, previous?: { rows: Rows; receipt: Receipt }) {
   const pool = inventory()
   const catalog = JSON.parse(readFileSync(oma + '/data/catalog.json', 'utf8')).problems as {
     id: string
     difficulty: number
   }[]
-  const targets = ids.map((id, i): Target => {
+  const panel = ids.map((id, i): Target => {
     const x = pool.candidates.find((v) => v.id === id),
       t = byId(id)
     assert(
@@ -31,7 +63,7 @@ export function targets(key: string) {
     assert.equal(t.official.target, 'type_of% @' + id)
     const goals = [
       '∀ {n x y : ℕ}, 1 < x * y → Nat.factorial n = x ^ 2 + y ^ 2 → n = 6 ∧ (x = 12 ∧ y = 24 ∨ x = 24 ∧ y = 12)',
-      'SimpleGraph.classicalRamsey 3 3 = 6',
+      ramsey.goal,
       'Erdos358.f id = fun n : ℕ => (n.divisors.filter (fun d => Odd d)).card',
     ]
     let context = ''
@@ -48,7 +80,15 @@ export function targets(key: string) {
     assert(typeof difficulty === 'number' && difficulty === [31, 42, 20][i])
     return { id, decl: id, module: x.module, goal: goals[i], context, family: x.family, difficulty }
   })
-  assert.equal(new Set(targets.map((t) => t.family)).size, 3)
+  assert.equal(new Set(panel.map((t) => t.family)).size, 3)
+  const targets = key === ramsey.key ? [panel[1]] : panel
+  // Only the previous panel's selection event is metadata. Every dispatch,
+  // result and other database still participates in the exposure check.
+  let selection = ''
+  if (key === ramsey.key) {
+    assert(previous)
+    selection = unoffered(previous.rows, previous.receipt, panel[1])
+  }
   const files = globSync('.data/**/*.sqlite').sort()
   for (const file of files) {
     const db = new DatabaseSync(file, { readOnly: true })
@@ -60,16 +100,20 @@ export function targets(key: string) {
           .some((x) => x.name === 'body')
       )
         continue
+      const skipSelection = selection && file === '.data/forecast/dashboard.sqlite'
       const query = db.prepare(
-        'select campaign from events where campaign<>? and (instr(body,?) or instr(body,?) or instr(body,?)) limit 1',
+        'select campaign from events where (instr(body,?) or instr(body,?) or instr(body,?) or instr(body,?))' +
+          (skipSelection ? " and not (campaign='lts-01' and hash=?)" : '') +
+          ' limit 1',
       )
       for (const t of targets)
         assert(
           !query.get(
-            key,
             t.id,
+            t.goal,
             t.family,
             pool.candidates.find((x) => x.id === t.id)!.statementHash,
+            ...(skipSelection ? [selection] : []),
           ),
           'Exposed family',
         )
@@ -77,5 +121,5 @@ export function targets(key: string) {
       db.close()
     }
   }
-  return { targets, history: sha(JSON.stringify([files, pool])) }
+  return { targets, history: sha(JSON.stringify([files, pool, previous?.receipt])) }
 }

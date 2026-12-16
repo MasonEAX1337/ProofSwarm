@@ -9,6 +9,7 @@
     "build": "tsc && vite build",
     "recover": "node benchmarks/campaign/recover.ts",
     "scaling": "node benchmarks/campaign/scaling.ts",
+    "ramsey": "node benchmarks/campaign/ladder.ts ramsey",
     "ladder": "node benchmarks/campaign/ladder.ts",
     "comparison": "node benchmarks/campaign/comparison.ts",
     "decompose": "node benchmarks/campaign/decomposition.ts",

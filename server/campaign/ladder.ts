@@ -17,12 +17,15 @@ import {
 } from './assembly.ts'
 import { term, query, type Query, type Checked } from './ladder-lean.ts'
 
+import { ramsey, ids } from './ladder-targets.ts'
 import { invalidHint, repeatedRejections } from './ladder-recovery.ts'
 
-export const key = 'lts-01'
+const priorKey = 'lts-01'
 export const limits = { calls: 6, tokens: 390000, seconds: 7200 }
-export const total = { calls: 54, tokens: 3510000, seconds: 64800 }
+const historicalTotal = { calls: 54, tokens: 3510000, seconds: 64800 }
+export { priorKey as key, historicalTotal as total }
 export type Plan = {
+  study?: typeof ramsey.key
   targets: Target[]
   feedback?: 'diagnostic-v2'
   policy: string
@@ -86,7 +89,7 @@ function prompt(t: Target, role: string, task: string, feedback: string) {
     .filter(Boolean)
     .join('\n')
 }
-export function progress(db: BudgetLedger) {
+export function progress(db: BudgetLedger, key: string = priorKey) {
   const rows = db.events(key)
   function tally(all: Rows) {
     let calls = 0,
@@ -168,15 +171,29 @@ export function progress(db: BudgetLedger) {
 }
 
 export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
+  const key = p.study ?? priorKey
+  const total = key === ramsey.key ? ramsey.total : historicalTotal
   const rows = () => db.events(key)
   assert.equal(rows().length, 0, 'One-time allowance already bound')
-  assert(
-    p.controls &&
-      p.policy &&
-      p.environment.model === model &&
-      p.targets.length === 3 &&
-      new Set(p.targets.map((t) => t.family)).size === 3,
-  )
+  assert(p.controls && p.policy && p.environment.model === model)
+  if (key === ramsey.key) {
+    const [t] = p.targets
+    assert(
+      p.feedback === 'diagnostic-v2' &&
+        p.targets.length === 1 &&
+        t.id === ids[1] &&
+        t.decl === t.id &&
+        t.goal === ramsey.goal &&
+        t.module === 'FormalConjectures.Wikipedia.RamseyNumbers' &&
+        t.context === '',
+    )
+  } else {
+    assert(
+      p.study === undefined &&
+        p.targets.length === 3 &&
+        new Set(p.targets.map((t) => t.family)).size === 3,
+    )
+  }
   const scope = hash(p)
   let run = 'block'
   const record = (detail: Record<string, unknown>) => db.record(key, run, detail)
@@ -197,7 +214,10 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
       assembly = false,
       helpers = 0
     const guard = () =>
-      requireValid(last() - since <= 7200000 && last() - start <= 64800000, 'overrun')
+      requireValid(
+        last() - since <= limits.seconds * 1000 && last() - start <= total.seconds * 1000,
+        'overrun',
+      )
     const feedback = new Map<string, string>()
     function job(role: string, task = ''): Job {
       return {
@@ -465,7 +485,7 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
       run,
       target: t.id,
       arm,
-      reason: winner ? 'verified' : calls === 6 ? 'calls_exhausted' : 'reserve',
+      reason: winner ? 'verified' : calls === limits.calls ? 'calls_exhausted' : 'reserve',
       solved: !!winner,
       winner,
       assembly,
@@ -484,7 +504,7 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
       for (const arm of order(sha(t.goal))) if ((await attempt(t, arm)).solved) solved = true
       if (!solved && i === 0) {
         record({ stop: 'futility', reason: 'no_first_solution' })
-        return progress(db)
+        return progress(db, key)
       }
     }
     record({ stop: 'complete', reason: 'panel_finished' })
@@ -494,12 +514,13 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
   } finally {
     io.close?.()
   }
-  return progress(db)
+  return progress(db, key)
 }
-export async function replayLedger(db: BudgetLedger) {
+export async function replayLedger(db: BudgetLedger, key: string = priorKey) {
   const rows = db.events(key),
     first = rows[0]
   assert(first?.kind === 'decision')
+  assert.equal((first.detail.plan as Plan).study ?? priorKey, key)
   const shadow: BudgetLedger = new BudgetLedger(
     ':memory:',
     () => rows[shadow.events(key).length]?.time ?? rows.at(-1)!.time,

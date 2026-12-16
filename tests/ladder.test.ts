@@ -58,7 +58,7 @@ const plan: Plan = {
   policy: 'fixture',
   controls: 'fixture',
 }
-function fixture(mode = 'ok') {
+function fixture(mode = 'ok', campaign: string = key) {
   let clock = 0,
     idx = 0,
     active = 0,
@@ -67,7 +67,7 @@ function fixture(mode = 'ok') {
   const prompts: string[] = []
   const io: IO = {
     async write(session, prompt) {
-      assert.equal(db.events(key).at(-1)?.kind, 'reserve')
+      assert.equal(db.events(campaign).at(-1)?.kind, 'reserve')
       prompts.push(prompt)
       const turn = String(++idx)
       peak = Math.max(peak, ++active)
@@ -196,5 +196,86 @@ test('a repeated rejected proof remains charged but cannot trigger duplicate Lea
   assert(rows.some((x) => x.kind === 'decision' && x.detail.duplicate))
   assert(f.prompts.some((s) => s.includes('byte-for-byte')))
   assert.deepEqual(await replayLedger(f.db), r)
+  f.db.close()
+})
+
+const ramseyTarget: Target = {
+  ...target,
+  family: sha('ramsey'),
+  id: 'RamseyNumbers.ramsey_number_three_three',
+  decl: 'RamseyNumbers.ramsey_number_three_three',
+  module: 'FormalConjectures.Wikipedia.RamseyNumbers',
+  goal: 'SimpleGraph.classicalRamsey 3 3 = 6',
+  difficulty: 42,
+}
+const single = {
+  ...plan,
+  study: 'ramsey-01' as const,
+  feedback: 'diagnostic-v2' as const,
+  targets: [ramseyTarget],
+}
+test('Ramsey gets one fresh binding with exactly three equal arms and no renewal', async () => {
+  for (const mode of ['fail', 'ok', 'unknown', 'overrun']) {
+    const f = fixture(mode, single.study)
+    const r = await ladder(f.db, single, f.io)
+    assert.equal(r.key, single.study)
+    assert(!f.db.events(key).length)
+    const rows = f.db.events(single.study)
+    for (const e of rows)
+      if (e.kind === 'reserve') {
+        assert.deepEqual(e.request.caps, { calls: 18, tokens: 1170000, seconds: 21600 })
+        assert.deepEqual(e.request.runCaps, { calls: 6, tokens: 390000, seconds: 7200 })
+        assert.equal(e.request.perCallTokens, 65000)
+      }
+    if (mode === 'fail') {
+      assert.equal(r.calls, 18)
+      assert.deepEqual(
+        r.runs.map((x) => [x.arm, x.calls]),
+        [
+          ['independent', 6],
+          ['solo', 6],
+          ['cooperative', 6],
+        ],
+      )
+      assert.equal(r.status, 'futility')
+    } else if (mode === 'ok') {
+      assert.equal(r.calls, 6)
+      assert.equal(r.runs.length, 3)
+      assert(r.runs.every((x) => x.solved))
+    } else {
+      assert.equal(r.calls, 2)
+      assert.equal(r.status, 'halted')
+    }
+    assert.equal(r.calls, r.settled)
+    assert.deepEqual(await replayLedger(f.db, single.study), r)
+    await assert.rejects(() => ladder(f.db, single, f.io), /already bound/)
+    f.db.close()
+  }
+})
+test('Ramsey does not accept a substituted goal, a second family or historical feedback', async () => {
+  const f = fixture('fail', single.study)
+  for (const p of [
+    { ...single, targets: [target] },
+    { ...single, targets: [{ ...ramseyTarget, goal: 'True' }] },
+    { ...single, targets: [ramseyTarget, target] },
+    { ...single, feedback: undefined },
+  ]) {
+    await assert.rejects(() => ladder(f.db, p, f.io))
+    assert(!f.db.events(single.study).length)
+  }
+  f.db.close()
+})
+test('only the first selection record of an authenticated, unoffered prior target is exempt', async () => {
+  const { unoffered } = await import('../server/campaign/ladder-targets.ts')
+  const f = fixture()
+  const prior = { ...plan, targets: [target, ramseyTarget, plan.targets[2]] }
+  const genesis = f.db.record(key, 'block', { plan: prior, scope: hash(prior) })
+  const receipt = { manifest: hash(prior), ledger: f.db.record(key, 'closed', { stop: 'halted' }) }
+  assert.equal(unoffered(f.db.events(key), receipt, ramseyTarget), genesis)
+  assert.throws(() => unoffered(f.db.events(key), { ...receipt, ledger: 'wrong' }, ramseyTarget))
+  assert.throws(() => unoffered(f.db.events(key), receipt, { ...ramseyTarget, context: 'altered' }))
+  f.db.record(key, ramseyTarget.id + '/solo', { begin: ramseyTarget.id + '/solo' })
+  receipt.ledger = f.db.record(key, 'closed', { stop: 'halted' })
+  assert.throws(() => unoffered(f.db.events(key), receipt, ramseyTarget))
   f.db.close()
 })
