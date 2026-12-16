@@ -39,3 +39,16 @@ npm run handoff -- audit
 # Separate process without writer credentials
 npm run handoff -- replay
 ```
+
+## Adaptive handoff on Putnam 1963 B6
+
+The second protocol uses its own one-time key, `adaptive-01`, on the seventh pair in Phase 13. Reconstruct all seven prior rejections from Phases 7 and 13, including both effort levels of the Phase 7 pair. This is an exposed development problem. Close the selected gap over the exact original hypotheses. Keep the archived conditional continuation out of both sessions. Use the same isolated verifier, feedback, authentication, evidence rules and fault stops as above.
+
+The question is whether one evidence-dependent repair can enable a checked transfer. The total allowance is five calls, 325,000 reported tokens and 7,200 seconds, including independent replay. The call reservation remains 65,000 tokens. Use two sequential writer sessions, starting the second only after the prerequisite passes twice.
+
+- Give A one revision for an ordinary rejection. Allow a third submission only after two valid rejections with strictly fewer Lean errors on the second and an intact working prefix. Compare the bytes through every successful top-level tactic boundary reported by Lean. Require nondecreasing counts of checked facts and goal reductions. An empty measured prefix is valid. Missing measurements fail closed. The diagnostic never certifies a lemma.
+- Before each A submission require 6,100 seconds and space for three reservations including that submission. Stop if A stalls, exhausts its three turns or loses reserves. Unused turns expire.
+- Give B at most two submissions. Require 4,700 seconds and two reservations for the first, then 3,050 seconds and one reservation for the last. B receives the checked theorem type, name and digest. Only B writes the final proof.
+- Record whether the third turn was earned and dispatched, whether the handoff occurred, whether the original passed independent replay and whether the compiled proof depended on A. Keep the first replay and its elapsed time. A single run cannot measure comparative advantage.
+
+Use the operation sequence above with `npm run adaptive` in place of `npm run handoff`. Never reuse an allowance across the two protocols.

@@ -168,7 +168,11 @@ export const diagnose: IO['diagnose'] = async (t, proof, queries, v) => {
   } catch (e) {
     if (raw.code !== 1 || !raw.out.includes('"severity":"error"')) throw e
   }
-  const missing = [...new Set(unknowns(v.log))].slice(0, 3)
+  return { progress, signatures: await lookup(t, queries, v.log) }
+}
+
+export async function lookup(t: Task, queries: string[], log: string) {
+  const missing = [...new Set(unknowns(log))].slice(0, 3)
   const direct = [...new Set(queries)]
   const orders = missing.length
     ? rank(
@@ -177,9 +181,9 @@ export const diagnose: IO['diagnose'] = async (t, proof, queries, v) => {
       )
     : []
   const all = [...new Set([...direct, ...orders.flat()])]
-  if (!all.length) return { progress, signatures: [] }
+  if (!all.length) return []
   const types = signatures(all, await contestWorker(checks(all), 120000))
-  return { progress, signatures: shortlist(all, types).map((x) => x.signature) }
+  return shortlist(all, types).map((x) => x.signature)
 }
 
 export async function controls(t: Task) {

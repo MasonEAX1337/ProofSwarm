@@ -6,6 +6,8 @@ import { formatSchema, model } from '../benchmarks/minif2f/threads.ts'
 import { sha } from '../verifier/official/pins.ts'
 import { type IO } from '../server/campaign/capability.ts'
 import {
+  adaptiveKey,
+  adaptiveBudget,
   budget,
   handoffKey,
   type Assignment,
@@ -38,7 +40,9 @@ const plan: Assignment = {
   policy: 'p',
   environment: { revision: 'git', image: 'image', cli: 'cli', model },
 }
-function fixture(scripts: string[]) {
+function fixture(scripts: string[], adaptive = false) {
+  const key = adaptive ? adaptiveKey : handoffKey
+  const assignment = adaptive ? { ...plan, adaptive: true as const, caps: adaptiveBudget } : plan
   let time = 0
   const db = new BudgetLedger(':memory:', () => time)
   const prompts: string[] = [],
@@ -46,7 +50,7 @@ function fixture(scripts: string[]) {
     sources: string[] = []
   const io: IO = {
     async write(prompt, reset) {
-      assert.equal(db.events(handoffKey).at(-1)?.kind, 'reserve')
+      assert.equal(db.events(key).at(-1)?.kind, 'reserve')
       const i = prompts.length
       prompts.push(prompt)
       resets.push(reset)
@@ -90,7 +94,7 @@ function fixture(scripts: string[]) {
     prompts,
     resets,
     sources,
-    run: () => conduct(db, plan, io),
+    run: () => conduct(db, assignment, io),
     advance: (ms: number) => (time += ms),
   }
 }
@@ -200,4 +204,102 @@ test('Only proof-term use with a matching deletion failure can earn cooperation 
   const removed = pairSource(plan, undefined, 'exact psCheckedFact')
   assert.equal(normal.replace('theorem psCheckedFact : True := by\n  trivial\n', ''), removed)
   assert(!removed.includes('theorem psCheckedFact'))
+})
+
+function improving() {
+  const f = fixture(
+    ['skip1\nexact bad1', 'skip1\nexact bad2', 'trivial', 'exact bad3', 'exact psCheckedFact'],
+    true,
+  )
+  const check = f.io.check
+  f.io.check = async (code) => ({
+    ...(await check(code)),
+    ...(code.includes('bad1') ? { errors: 3 } : {}),
+  })
+  f.io.diagnose = async () => ({
+    progress: { steps: 1, total: 2, facts: 0, reduced: 0, goals: 1, gap: null },
+    prefix: [sha('skip1')],
+    signatures: [],
+  })
+  return f
+}
+test('Adaptive allowance earns a third helper turn only after measured progress, then protects two consumer turns', async () => {
+  const f = improving()
+  const r = await f.run()
+  assert.equal(r.status, 'verified')
+  assert.equal(r.calls, 5)
+  assert.equal(r.tokens, 100000)
+  assert.deepEqual(f.resets, [true, false, false, true, false])
+  assert(f.prompts.slice(0, 3).every((x) => !x.includes('secret')))
+  assert.match(f.prompts[2], /bad2/)
+  assert.match(f.prompts[3], /psCheckedFact/)
+  assert.doesNotMatch(f.prompts[3], /bad1|bad2|trivial/)
+  const tickets = f.db
+    .events(adaptiveKey)
+    .filter((e) => e.kind === 'reserve')
+    .map((e) => e.request)
+  assert.deepEqual(
+    tickets.map((x) => x.context.lastTry),
+    [false, false, true, false, true],
+  )
+  assert.deepEqual(
+    tickets.map((x) => x.minSeconds),
+    [6100, 6100, 6100, 4700, 3050],
+  )
+  assert(
+    tickets.every((x) => x.caps.tokens === 325000 && x.caps.calls === 5 && x.caps.seconds === 7200),
+  )
+  assert.equal(f.db.events(handoffKey).length, 0)
+  assert.deepEqual(inspectHandoff(f.db, adaptiveKey), r)
+  await assert.rejects(f.run())
+  f.db.close()
+})
+test('Stale errors, missing evidence or replacing a checked prefix preclude extra helper work', async () => {
+  for (const reason of ['equal', 'missing', 'changed', 'shorter', 'no-prefix']) {
+    const f = improving(),
+      { diagnose, check } = f.io
+    f.io.check = async (code) => ({
+      ...(await check(code)),
+      ...(reason === 'equal' ? { errors: 2 } : {}),
+    })
+    f.io.diagnose = async (...args) => {
+      const result = await diagnose(...args)
+      if (f.prompts.length === 2) {
+        if (reason === 'missing') result.progress = null
+        if (reason === 'changed') result.prefix = [sha('other')]
+        if (reason === 'shorter') {
+          result.progress!.steps = 0
+          result.prefix = []
+        }
+        if (reason === 'no-prefix') delete result.prefix
+      }
+      return result
+    }
+    const r = await f.run()
+    assert.equal(r.status, 'helper_rejected', reason)
+    assert.equal(r.calls, 2)
+    assert.deepEqual(inspectHandoff(f.db, adaptiveKey), r)
+    f.db.close()
+  }
+})
+test('Adaptive turns cannot migrate or consume the consumer reserve', async () => {
+  const a = fixture(['trivial', 'exact bad1', 'exact bad2'], true)
+  const r = await a.run()
+  assert.equal(r.status, 'original_rejected')
+  assert.equal(r.calls, 3)
+  a.db.close()
+  for (const reason of ['time', 'tokens']) {
+    const f = improving(),
+      { write } = f.io
+    f.io.write = async (...args) => {
+      const a = await write(...args)
+      if (reason === 'time') f.advance(551000)
+      else Object.assign(a.usage!, { inputTokens: 60001, totalTokens: 65001 })
+      return a
+    }
+    const r = await f.run()
+    assert.equal(r.status, 'insufficient_reserve', reason)
+    assert.equal(r.calls, 2)
+    f.db.close()
+  }
 })

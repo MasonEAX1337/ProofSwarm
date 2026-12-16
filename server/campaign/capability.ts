@@ -166,7 +166,7 @@ type Check = {
   errors: number
   diagnostic?: string
 }
-type Feedback = { progress: State | null; signatures: string[] }
+type Feedback = { progress: State | null; prefix?: string[]; signatures: string[] }
 export type IO = {
   write: (prompt: string, reset: boolean) => Promise<Answer>
   check: (code: string) => Promise<Check>

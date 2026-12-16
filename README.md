@@ -40,7 +40,7 @@ The problems were selected after earlier failures. Nine sessions on three expose
 
 The [finite-path challenge](docs/trajectory-challenge.md) takes the next step on one structurally different theorem. It checks whether the search needs the larger allowance and which intermediate facts the final proof uses.
 
-The [two-writer handoff](docs/checked-handoff.md) tests cooperation on one previously unsolved development problem. One writer proves a standalone lemma. A second writer gets its checked statement and must construct the full proof. Lean checks whether the final proof uses the contribution.
+The [two-writer handoff](docs/checked-handoff.md) tests cooperation on one previously unsolved development problem. One writer proves a standalone lemma. A second writer gets its checked statement and must construct the full proof. Lean checks whether the final proof uses the contribution. The [adaptive follow-up](docs/checked-handoff.md#adaptive-handoff-on-putnam-1963-b6) allows an extra repair when compiler errors fall and the working proof prefix survives.
 
 ## How a proof earns credit
 

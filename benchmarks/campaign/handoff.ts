@@ -8,7 +8,9 @@ import { environment, hash } from '../../server/campaign/manifest.ts'
 import { read, retain, root } from '../../server/campaign/store.ts'
 import { capabilityWriter, check, diagnose } from '../../server/campaign/capability-lean.ts'
 import {
-  handoffKey as key,
+  adaptiveKey,
+  handoffKey,
+  earnedTurn,
   conduct,
   inspectHandoff,
   sourcesFor,
@@ -17,6 +19,7 @@ import {
   type Assignment,
 } from '../../server/campaign/handoff.ts'
 import {
+  diagnoseAdaptive,
   history,
   prepareHandoff,
   rehearse,
@@ -28,6 +31,8 @@ import { sha, versions } from '../../verifier/official/pins.ts'
 import { inspect } from '../minif2f/verify.ts'
 
 process.umask(0o077)
+const adaptive = process.argv[2] === 'adaptive'
+const key = adaptive ? adaptiveKey : handoffKey
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const lock = runner(db)
 const path = join(root, key)
@@ -52,6 +57,7 @@ function summary(r: Result) {
     cached: r.cached,
     output: r.output,
     reasoning: r.reasoning,
+    ...(adaptive ? { thirdHelperEarned: earnedTurn(r.steps) } : {}),
     turns: r.steps.map(({ answer: a, check: v, replay }, i) => ({
       writer: first < 0 || i <= first ? 'helper' : 'consumer',
       tokens: a.usage?.totalTokens ?? null,
@@ -75,7 +81,7 @@ function evidence(r: Result) {
   }
 }
 function audit() {
-  const r = inspectHandoff(db)
+  const r = inspectHandoff(db, key)
   assert(r.ended !== null)
   assert.deepEqual(read(join(path, 'report.json')), r)
   assert.deepEqual(read(join(path, 'events.json')), db.events(key))
@@ -83,10 +89,12 @@ function audit() {
   const frozen = read(preview(hash(r.plan)))
   assert.deepEqual(frozen.plan, r.plan)
   assert.equal(hash(frozen.controls), r.plan.controls)
-  const h = history()
+  const h = history(adaptive)
   assert.deepEqual(h.target, r.plan.target)
   assert.equal(h.fact, (r.plan as Assignment).fact)
   assert.equal(h.history, r.plan.history)
+  if ('helperStatement' in h)
+    assert.equal(h.helperStatement, (r.plan as Assignment).helperStatement)
   sourcesFor(r).forEach((code, i) => {
     if (code) assert.equal(readFileSync(script(i), 'utf8'), code)
   })
@@ -102,13 +110,14 @@ async function start(args: string[]) {
   )
   assert(await signedIn(), 'ChatGPT login required')
   const saved = read(preview(digest))
-  const { p } = prepareHandoff(),
+  const { p } = prepareHandoff(adaptive),
     c = saved.controls
   const plan = { ...p, controls: hash(c) }
   assert.equal(hash(plan), digest)
   assert.deepEqual(saved.plan, plan)
   assert(
     c.calls === 0 &&
+      (!adaptive || c.prefix?.prefix?.length === 1) &&
       c.original.target === p.target.statementHash &&
       c.helper.target === sha(p.fact) &&
       c.implication.ok &&
@@ -122,7 +131,11 @@ async function start(args: string[]) {
   mkdirSync(path, { mode: 0o700 })
   const writer = capabilityWriter(plan)
   try {
-    const r = await conduct(db, plan, { write: writer.write, check, diagnose })
+    const r = await conduct(db, plan, {
+      write: writer.write,
+      check,
+      diagnose: adaptive ? diagnoseAdaptive : diagnose,
+    })
     assert(r.ended !== null)
     retain(join(path, 'report.json'), r)
     retain(join(path, 'events.json'), db.events(key))
@@ -162,8 +175,9 @@ async function replay() {
   const base = { ledger: r.digest, status: r.status, calls: 0, checks }
   const id = join(path, 'replay-' + Date.now() + '.json')
   if (r.status !== 'verified') {
-    retain(id, { ...base, cooperation: false })
-    return print({ ...base, checks: checks.length, cooperation: false })
+    const timing = adaptive ? { elapsedMs: Date.now() - r.started } : {}
+    retain(id, { ...base, ...timing, cooperation: false })
+    return print({ ...base, ...timing, checks: checks.length, cooperation: false })
   }
   const helper = r.steps.find((s) => s.check?.ok)!,
     consumer = r.steps.at(-1)!
@@ -222,17 +236,17 @@ async function replay() {
 }
 
 try {
-  const [cmd, ...args] = process.argv.slice(2)
+  const [cmd, ...args] = process.argv.slice(adaptive ? 3 : 2)
   if (cmd !== 'start') assert.equal(args.length, 0)
   if (cmd === 'status')
-    print(db.events(key).length ? summary(inspectHandoff(db)) : { key, status: 'unbound' })
+    print(db.events(key).length ? summary(inspectHandoff(db, key)) : { key, status: 'unbound' })
   else if (cmd === 'rehearse')
     await lock.run('handoff-controls', async () => {
       assert(!db.events(key).length && !existsSync(path) && !existsSync(receipt))
-      const input = prepareHandoff(),
+      const input = prepareHandoff(adaptive),
         controls = await rehearse(input)
       const plan = { ...input.p, controls: hash(controls) }
-      assert.deepEqual(input.p, prepareHandoff().p)
+      assert.deepEqual(input.p, prepareHandoff(adaptive).p)
       const manifest = hash(plan)
       retain(preview(manifest), { plan, controls })
       print({
