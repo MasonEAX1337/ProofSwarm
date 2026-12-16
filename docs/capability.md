@@ -2,6 +2,8 @@
 
 **Decision.** Can a sustained research session solve a difficult, previously unresolved development problem? Require a proof of the exact original in two fresh isolated Lean workers, then replay the archived file in a separate process and show that removing the proof breaks it. A timeout, budget stop, partial lemma, format error, or successful rehearsal leaves the milestone open. This is a capability demonstration. It cannot measure an advantage over another policy, establish a new mathematical result, or establish cooperation.
 
+The [parallel budget pilot](scaling.md) compares all three profiles across three matched theorems. The single campaign and the pilot are mutually exclusive.
+
 ## Selecting a hard case
 
 The selector rebuilds the Phase 5 [PutnamBench](https://github.com/trishullab/PutnamBench/tree/5fb50bbcdc24954889e571005dee91c199384360/lean4) development panel and re-audits the 96 recorded outcomes. Require four actual Lean rejections across the first attempt, continuation, fresh medium repair and fresh extra-high repair. Unusable responses do not count as mathematical failures. Require the original binders, namespace openings, quantified statement and pinned archive digest.

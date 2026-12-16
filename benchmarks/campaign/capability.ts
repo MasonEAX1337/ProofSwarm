@@ -8,15 +8,14 @@ import { read, retain, root } from '../../server/campaign/store.ts'
 import { runner } from '../../server/campaign/service.ts'
 import {
   allowance,
-  decode,
   drive,
   key,
   reconstruct,
   render,
-  type IO,
   type Plan,
 } from '../../server/campaign/capability.ts'
 import {
+  capabilityWriter,
   check,
   controls,
   diagnose,
@@ -25,6 +24,8 @@ import {
 } from '../../server/campaign/capability-lean.ts'
 import { sha, versions } from '../../verifier/official/pins.ts'
 import { contestWorkerHash } from '../../server/mathlib.ts'
+
+import { batchId } from '../../server/campaign/scaling.ts'
 
 const dir = join(root, key)
 const receipt = join(root, 'receipts', key + '.json')
@@ -99,33 +100,18 @@ function audit(db: BudgetLedger) {
 }
 
 async function start(db: BudgetLedger, plan: Plan) {
-  assert(!db.events(key).length && !existsSync(receipt), 'Allowance already bound')
+  assert(
+    !db.events(key).length && !db.events(batchId).length && !existsSync(receipt),
+    'Allowance already bound',
+  )
   assert(!process.env.CI && (await signedIn()), 'ChatGPT login required')
-  const { writerProcess, SessionFault } = await import('../minif2f/threads.ts')
-  let writer: ReturnType<typeof writerProcess> | undefined
-  const write: IO['write'] = async (prompt, reset) => {
-    try {
-      assert.deepEqual(environment(), plan.environment)
-      if (reset) {
-        writer?.close()
-        writer = writerProcess('xhigh', 'tactics')
-        await writer.open()
-      }
-      assert(writer)
-      const { response, cumulative: _, ...meta } = await writer.ask(prompt, 900000)
-      return { ...meta, ...decode(response) }
-    } catch (e) {
-      return e instanceof SessionFault
-        ? { usage: e.usage ?? undefined, fault: e.issue ?? 'provider' }
-        : { fault: 'writer' }
-    }
-  }
+  const writer = capabilityWriter(plan)
   try {
-    const r = await drive(db, plan, { write, check, diagnose })
+    const r = await drive(db, plan, { write: writer.write, check, diagnose })
     archive(db, r)
     print(summary(audit(db)))
   } finally {
-    writer?.close()
+    writer.close()
   }
 }
 async function replay(db: BudgetLedger) {

@@ -23,7 +23,7 @@ export function allowance(name: string): Limits {
   }
 }
 type History = { target: string; probe: string; repairs: Record<string, string> | null }
-function failures(pool: Task[], rows: History[]) {
+function failures(pool: Task[], rows: History[], position = 6) {
   const eligible = new Set(
     rows
       .filter(
@@ -38,9 +38,33 @@ function failures(pool: Task[], rows: History[]) {
       t.stratum === 'putnam' &&
       t.split === 'Valid' &&
       t.tier === 'advanced' &&
-      /^putnam_\d{4}_[ab]6$/.test(t.id) &&
+      /^putnam_\d{4}_[ab][56]$/.test(t.id) &&
+      t.id.endsWith(String(position)) &&
       eligible.has(t.statementHash),
   )
+}
+export function scalingTargets(
+  pool: Task[],
+  rows: History[],
+  pairs: Pair[],
+  followups: Followup[],
+) {
+  const first = selectUnresolved(pool, rows, pairs, followups)
+  const peers = failures(pool, rows, 5)
+    .filter((t) => t.id.endsWith('_b5'))
+    .sort((a, b) => a.id.localeCompare(b.id))
+  assert.equal(peers.length, 2, 'Require exactly two B5 families with four rejections')
+  const exclude = [selectHard(pool, rows), first]
+  for (const peer of peers) {
+    assert(!exclude.some((t) => conflict(t, peer)))
+    assert(
+      ![...pairs, ...followups].some(
+        (p) => p.target === peer.statementHash || p.family === sha(peer.family),
+      ),
+    )
+    exclude.push(peer)
+  }
+  return [first, ...peers]
 }
 export function selectHard(pool: Task[], rows: History[]) {
   const filtered = failures(pool, rows).filter((t) => t.id.endsWith('_b6'))
@@ -118,6 +142,7 @@ export function decode(response: string): { proof?: string; issue?: string; quer
 
 export type Plan = {
   controls?: string
+  sharedVerifier?: true
   target: Task
   caps: Limits
   history: string
@@ -158,7 +183,9 @@ type Status =
   | 'replay_failed'
   | 'budget_spent'
 const reserve = 65000
-const seconds = 1720
+// Two other sessions may be queued ahead for each check and feedback pass.
+export const sharedReserveSeconds = 3600
+const seconds = (plan: Plan) => (plan.sharedVerifier ? sharedReserveSeconds : 1720)
 const schema = hash(formatSchema('tactics'))
 function signal(s: Step, prior: Step[]) {
   if (!s.check) return false
@@ -223,7 +250,8 @@ function next(plan: Plan, steps: Step[], left: number): Action {
   if (invalid >= 2 || stale >= 6 || (checkpoint && (!lastGain || stale >= 4)))
     return { stop: 'stalled' }
   if (steps.length >= plan.caps.calls) return { stop: 'budget_spent' }
-  if (left < seconds || plan.caps.tokens - spent < reserve) return { stop: 'insufficient_reserve' }
+  if (left < seconds(plan) || plan.caps.tokens - spent < reserve)
+    return { stop: 'insufficient_reserve' }
   const prev = steps.at(-1)
   const reset =
     !prev ||
@@ -269,18 +297,18 @@ function next(plan: Plan, steps: Step[], left: number): Action {
   ].join('\n')
   return { prompt, reset, checkpoint, stale }
 }
-function request(p: Plan, at: number, action: Exclude<Action, { stop: Status }>) {
+function request(p: Plan, at: number, action: Exclude<Action, { stop: Status }>, id: string) {
   const { prompt, ...context } = action
   return {
-    campaign: key,
-    run: key,
+    campaign: id,
+    run: id,
     scope: hash(p),
     at,
     caps: p.caps,
     runCaps: p.caps,
     width: 1,
     perCallTokens: reserve,
-    minSeconds: seconds,
+    minSeconds: seconds(p),
     context: { ...context, prompt: sha(prompt), schema },
   }
 }
@@ -303,8 +331,8 @@ function timing(p: Plan, started: number, now: number) {
 
 // No changes to the ledger during reconstruction. Replay each choice using
 // only information that existed at its reservation.
-export function reconstruct(db: BudgetLedger) {
-  const rows = db.events(key)
+export function reconstruct(db: BudgetLedger, id = key) {
+  const rows = db.events(id)
   const first = rows[0]
   assert(first?.kind === 'decision' && first.detail.plan)
   const plan = first.detail.plan as Plan
@@ -322,7 +350,7 @@ export function reconstruct(db: BudgetLedger) {
     const action = next(plan, steps, timing(plan, first.time, last))
     if (row.kind === 'reserve') {
       assert(!ticket && !pending && !halt && !('stop' in action))
-      assert.deepEqual(row.request, request(plan, steps.length, action))
+      assert.deepEqual(row.request, request(plan, steps.length, action, id))
       ticket = row.digest
     } else if (row.kind === 'settle') {
       assert(ticket && row.ticket === ticket && row.charges.length === 1 && !pending)
@@ -381,11 +409,11 @@ export function reconstruct(db: BudgetLedger) {
   }
 }
 
-export async function drive(db: BudgetLedger, plan: Plan, io: IO) {
-  assert(!db.events(key).length, 'Allowance already bound')
-  const record = (detail: Record<string, unknown>) => db.record(key, key, detail)
+export async function drive(db: BudgetLedger, plan: Plan, io: IO, id = key, admit?: () => void) {
+  assert(!db.events(id).length, 'Allowance already bound')
+  const record = (detail: Record<string, unknown>) => db.record(id, id, detail)
   record({ plan, digest: hash(plan) })
-  const started = db.events(key)[0].time
+  const started = db.events(id)[0].time
   const steps: Step[] = []
   let phase = 'admission'
   try {
@@ -396,7 +424,8 @@ export async function drive(db: BudgetLedger, plan: Plan, io: IO) {
         record({ status: a.stop })
         break
       }
-      const ticket = db.reserve(request(plan, steps.length, a))
+      admit?.()
+      const ticket = db.reserve(request(plan, steps.length, a, id))
       phase = 'generation'
       let answer: Answer
       try {
@@ -439,5 +468,5 @@ export async function drive(db: BudgetLedger, plan: Plan, io: IO) {
   } catch {
     record({ status: 'invalid_run', fault: phase })
   }
-  return reconstruct(db)
+  return reconstruct(db, id)
 }

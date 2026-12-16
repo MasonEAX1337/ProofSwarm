@@ -8,6 +8,7 @@
     "dev": "npm run build && npm start",
     "build": "tsc && vite build",
     "recover": "node benchmarks/campaign/recover.ts",
+    "scaling": "node benchmarks/campaign/scaling.ts",
     "capability": "node benchmarks/campaign/capability.ts",
     "transfer": "node benchmarks/campaign/transfer.ts",
     "campaign": "node benchmarks/campaign/cli.ts",

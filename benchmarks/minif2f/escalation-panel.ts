@@ -48,6 +48,24 @@ export function standalone(id: string, text: string): Task | undefined {
   if (t?.statement === header && t.id === id)
     return { ...t, opens, line: text.split('theorem ' + id)[0].split('\n').length }
 }
+// Used only after verification to restore the original declaration for replay.
+export function putnamOriginal(t: Task, proof: string) {
+  assert.match(t.id, /^putnam_\d{4}_[ab][1-6]$/)
+  const bytes = readFileSync(archive)
+  assert.equal(sha(bytes), archiveHash)
+  const path = 'PutnamBench-' + revision + '/lean4/src/' + t.id + '.lean'
+  const initial = execFileSync('tar', ['-xzOf', '-', path], { input: bytes, encoding: 'utf8' })
+  assert.deepEqual(standalone(t.id, initial), t)
+  const body = proof
+    .split('\n')
+    .map((line) => '  ' + line)
+    .join('\n')
+  const source = initial.replace(
+    /sorry\s*$/,
+    () => 'by\n' + body + '\n\n#print axioms ' + t.id + '\n',
+  )
+  return { source, archiveHash, path, upstream: sha(initial) }
+}
 export function putnamPool(fetch = false) {
   if (fetch && !existsSync(archive)) {
     mkdirSync(folder, { recursive: true, mode: 0o700 })

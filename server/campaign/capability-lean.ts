@@ -15,6 +15,8 @@ import { instrument, parseStates } from '../../benchmarks/minif2f/progress-probe
 import { rank, shortlist, signatures, unknowns, checks, catalog } from '../workspace/references.ts'
 import {
   allowance,
+  decode,
+  scalingTargets,
   selectHard,
   selectUnresolved,
   render,
@@ -22,6 +24,7 @@ import {
   type Plan,
 } from './capability.ts'
 import { environment } from './manifest.ts'
+import { writerProcess, SessionFault } from '../../benchmarks/minif2f/threads.ts'
 
 // Only the outcome labels and the upstream statement reach the selector.
 // Rebuild the labels from the old ledger. The writer never receives old scripts.
@@ -63,11 +66,28 @@ export function prospectiveSelection() {
   }
 }
 export function prepare(tier: string): Plan {
+  return { ...prospectiveSelection(), ...policy(), caps: allowance(tier) }
+}
+export function scalingPlans(): Plan[] {
+  const { tasks, rows, digest } = history()
+  const retrieval = archived(15),
+    followup = archived(16)
+  const base = policy(['server/campaign/scaling.ts', 'benchmarks/campaign/scaling.ts'])
+  const evidence = hash([digest, retrieval, followup])
+  return scalingTargets(tasks, rows, retrieval.pairs, followup.rows).map((target) => ({
+    target,
+    history: evidence,
+    ...base,
+    caps: allowance('standard'),
+  }))
+}
+function policy(extra: string[] = []) {
   const env = environment()
   assert.match(env.revision, /^[0-9a-f]{40}$/)
   assert.match(env.image, /^sha256:[0-9a-f]{64}$/)
   assert(env.cli.startsWith('codex-cli '))
   const inputs = [
+    ...extra,
     'server/campaign/capability.ts',
     'server/campaign/capability-lean.ts',
     'benchmarks/campaign/capability.ts',
@@ -87,8 +107,6 @@ export function prepare(tier: string): Plan {
     ].map((n) => 'benchmarks/minif2f/' + n),
   ]
   return {
-    ...prospectiveSelection(),
-    caps: allowance(tier),
     environment: env,
     policy: hash([versions, contestWorkerHash, ...inputs.map((p) => sha(readFileSync(p)))]),
   }
@@ -187,4 +205,27 @@ export async function controls(t: Task) {
     deleted,
     baseline,
   }
+}
+
+export function capabilityWriter(plan: Plan, admit?: () => void) {
+  let writer: ReturnType<typeof writerProcess> | undefined
+  const write: IO['write'] = async (prompt, reset) => {
+    try {
+      assert.deepEqual(environment(), plan.environment)
+      if (reset) {
+        writer?.close()
+        writer = writerProcess('xhigh', 'tactics')
+        await writer.open()
+      }
+      admit?.()
+      assert(writer)
+      const { response, cumulative: _, ...meta } = await writer.ask(prompt, 900000)
+      return { ...meta, ...decode(response) }
+    } catch (e) {
+      return e instanceof SessionFault
+        ? { usage: e.usage ?? undefined, fault: e.issue ?? 'provider' }
+        : { fault: 'writer' }
+    }
+  }
+  return { write, close: () => writer?.close() }
 }
