@@ -50,7 +50,7 @@ function ordinary(r: Run) {
 }
 // A larger allowance can matter before raw usage passes the lower ceiling.
 // Replay the reserve check at each dispatch, including time spent in the verifier queue.
-function past(db: BudgetLedger, id: string, r: Run, tier: 'small' | 'standard') {
+export function past(db: BudgetLedger, id: string, r: Run, tier: 'small' | 'standard') {
   if (r.tokens === null || r.ended === null || !ordinary(r)) return null
   const caps = allowance(tier)
   if (r.ended - r.started > caps.seconds * 1000 || r.tokens > caps.tokens || r.calls > caps.calls)

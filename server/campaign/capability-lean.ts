@@ -81,7 +81,7 @@ export function scalingPlans(): Plan[] {
     caps: allowance('standard'),
   }))
 }
-function policy(extra: string[] = []) {
+export function policy(extra: string[] = []) {
   const env = environment()
   assert.match(env.revision, /^[0-9a-f]{40}$/)
   assert.match(env.image, /^sha256:[0-9a-f]{64}$/)

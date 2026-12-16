@@ -24,7 +24,7 @@ That example describes the intended behavior. The project tests each decision se
 
 A verified proof establishes the formal statement. Establishing novelty also requires a search for prior work and independent mathematical review. The project has yet to establish a general advantage for cooperating agents.
 
-## Current experiment · How much search is enough?
+## How much search is enough?
 
 The [budget pilot](docs/scaling.md) gives each of three difficult PutnamBench development problems one fresh session at each of three allowances. Up to three writers work at once. They share one isolated Lean verification queue and keep their proof histories separate. This gives us a baseline for a later cooperation test.
 
@@ -37,6 +37,8 @@ The [budget pilot](docs/scaling.md) gives each of three difficult PutnamBench de
 These are ceilings. The policy stops on success, stalled progress, or insufficient reserves. Usage arrives after each call and can overshoot. We record total tokens, cached inputs, reasoning, elapsed time, and whether a smaller allowance could have funded the same sequence of attempts. A quick success in the largest profile tells us little about the value of extra compute.
 
 The problems were selected after earlier failures. Nine sessions on three exposed families can reveal bottlenecks and guide the next experiment. They cannot establish a scaling law.
+
+The [finite-path challenge](docs/trajectory-challenge.md) takes the next step on one structurally different theorem. It checks whether the search needs the larger allowance and which intermediate facts the final proof uses.
 
 ## How a proof earns credit
 

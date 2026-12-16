@@ -9,7 +9,7 @@ import { runner } from '../../server/campaign/service.ts'
 import {
   allowance,
   drive,
-  key,
+  key as singleKey,
   reconstruct,
   render,
   type Plan,
@@ -23,9 +23,22 @@ import {
   prospectiveSelection,
 } from '../../server/campaign/capability-lean.ts'
 import { sha, versions } from '../../verifier/official/pins.ts'
-import { contestWorkerHash } from '../../server/mathlib.ts'
+import { contestWorker, contestWorkerHash } from '../../server/mathlib.ts'
 
-import { batchId } from '../../server/campaign/scaling.ts'
+import { batchId, past } from '../../server/campaign/scaling.ts'
+import {
+  challengeKey,
+  challengePlan,
+  challengeSelection,
+  dependencyControls,
+  lostDependency,
+} from '../../server/campaign/challenge.ts'
+import { putnamOriginal } from '../minif2f/escalation-panel.ts'
+import { inspect } from '../minif2f/verify.ts'
+
+const challenge = process.argv[2] === 'challenge'
+const key = challenge ? challengeKey : singleKey
+const makePlan = (tier: string) => (challenge ? challengePlan(db, tier) : prepare(tier))
 
 const dir = join(root, key)
 const receipt = join(root, 'receipts', key + '.json')
@@ -36,6 +49,9 @@ const print = (value: unknown) => console.log(JSON.stringify(value, null, 2))
 function summary(r: Result) {
   return {
     id: key,
+    ...(challenge
+      ? { pastSmall: past(db, key, r, 'small'), pastStandard: past(db, key, r, 'standard') }
+      : {}),
     target: r.plan.target.id,
     status: r.status,
     caps: r.plan.caps,
@@ -83,12 +99,12 @@ function archive(db: BudgetLedger, r: Result) {
   retain(receipt, evidence(r))
 }
 function audit(db: BudgetLedger) {
-  const r = reconstruct(db)
+  const r = reconstruct(db, key)
   assert(r.ended !== null)
   assert.deepEqual(read(join(dir, 'report.json')), r)
   assert.deepEqual(read(join(dir, 'events.json')), db.events(key))
   assert.deepEqual(evidence(r), read(receipt))
-  const s = prospectiveSelection()
+  const s = challenge ? challengeSelection(db) : prospectiveSelection()
   assert.deepEqual(s.target, r.plan.target)
   assert.equal(s.history, r.plan.history)
   const sealed = read(path(hash(r.plan)))
@@ -101,13 +117,16 @@ function audit(db: BudgetLedger) {
 
 async function start(db: BudgetLedger, plan: Plan) {
   assert(
-    !db.events(key).length && !db.events(batchId).length && !existsSync(receipt),
+    !db.events(key).length &&
+      (challenge ? !existsSync(dir) : !db.events(batchId).length) &&
+      !existsSync(receipt),
     'Allowance already bound',
   )
   assert(!process.env.CI && (await signedIn()), 'ChatGPT login required')
+  if (challenge) mkdirSync(dir, { mode: 0o700 })
   const writer = capabilityWriter(plan)
   try {
-    const r = await drive(db, plan, { write: writer.write, check, diagnose })
+    const r = await drive(db, plan, { write: writer.write, check, diagnose }, key)
     archive(db, r)
     print(summary(audit(db)))
   } finally {
@@ -116,6 +135,24 @@ async function start(db: BudgetLedger, plan: Plan) {
 }
 async function replay(db: BudgetLedger) {
   const r = audit(db)
+  if (challenge && r.status !== 'verified') {
+    assert.equal(r.plan.environment.image, environment().image)
+    const last = r.steps.findLast((s) => s.check && !s.check.ok)
+    if (!last) return print({ calls: 0, status: r.status, replayed: 'no checked rejection' })
+    const v = await check(render(r.plan.target, last.answer.proof!))
+    assert(
+      !v.ok &&
+        v.source === last.check!.source &&
+        v.log === last.check!.log &&
+        v.worker !== last.check!.worker,
+    )
+    retain(join(dir, 'rejection-' + v.worker + '.json'), {
+      calls: 0,
+      digest: r.digest,
+      verification: v,
+    })
+    return print({ calls: 0, status: r.status, replayed: 'last rejection' })
+  }
   assert.equal(r.status, 'verified', 'No verified source')
   assert.equal(r.plan.environment.image, environment().image)
   const file = readFileSync(proofFile, 'utf8')
@@ -130,6 +167,44 @@ async function replay(db: BudgetLedger) {
     deletion.worker,
   ]
   assert.equal(new Set(workers).size, workers.length)
+  if (challenge) {
+    const t = r.plan.target
+    const { source, ...upstream } = putnamOriginal(t, final.answer.proof!)
+    const raw = await contestWorker(source, 180000)
+    const full = inspect(source, t.id, raw)
+    assert(full.ok && !workers.includes(raw.worker))
+    retain(join(dir, t.id + '.lean'), source)
+    const dependencies = []
+    for (const { name, lines, proof } of dependencyControls(final.answer.proof!)) {
+      const code = render(t, proof)
+      assert.notEqual(code, file)
+      const ablated = await check(code)
+      const required = lostDependency(name, ablated.ok, ablated.diagnostic ?? '')
+      dependencies.push({ name, lines, required, ablated })
+      if (dependencies.filter((x) => x.required).length >= 2) break
+    }
+    workers.push(raw.worker, ...dependencies.map((x) => x.ablated.worker))
+    assert.equal(new Set(workers).size, workers.length)
+    const evidence = {
+      digest: r.digest,
+      calls: 0,
+      verification: v,
+      deletion,
+      upstream,
+      worker: raw.worker,
+      original: full.receipt,
+      dependencies,
+    }
+    retain(join(dir, 'replay-' + v.worker + '.json'), evidence)
+    return print({
+      digest: r.digest,
+      calls: 0,
+      upstream: full.receipt.source,
+      independentlyVerified: true,
+      requiredLocalFacts: dependencies.filter((x) => x.required).map((x) => x.name),
+      cooperation: false,
+    })
+  }
   const result = { digest: r.digest, calls: 0, verification: v, deletion }
   retain(join(dir, 'replay-' + v.worker + '.json'), result)
   print(result)
@@ -138,11 +213,11 @@ async function replay(db: BudgetLedger) {
 process.umask(0o077)
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const lock = runner(db)
-const [cmd, ...args] = process.argv.slice(2)
+const [cmd, ...args] = process.argv.slice(challenge ? 3 : 2)
 try {
   if (cmd === 'rehearse') {
     assert.equal(args.length, 1)
-    const p = prepare(args[0])
+    const p = makePlan(args[0])
     const v = await lock.run('capability-controls', () => controls(p.target))
     const plan = { ...p, controls: hash(v) }
     mkdirSync(join(root, 'previews'), { recursive: true, mode: 0o700 })
@@ -165,7 +240,7 @@ try {
     assert.match(digest, /^[a-f0-9]{64}$/)
     const sealed = read(path(digest))
     assert.deepEqual(sealed.plan.caps, allowance(tier))
-    const plan = { ...prepare(tier), controls: hash(sealed.controls) }
+    const plan = { ...makePlan(tier), controls: hash(sealed.controls) }
     assert.equal(hash(plan), digest)
     assert.deepEqual(sealed.plan, plan)
     assert(
@@ -179,7 +254,11 @@ try {
   } else {
     assert(!args.length)
     if (cmd === 'status')
-      print(db.events(key).length ? summary(reconstruct(db)) : { key, status: 'unbound', calls: 0 })
+      print(
+        db.events(key).length
+          ? summary(reconstruct(db, key))
+          : { key, status: 'unbound', calls: 0 },
+      )
     else if (cmd === 'audit') print(summary(audit(db)))
     else if (cmd === 'replay') await lock.run('capability-replay', () => replay(db))
     else throw Error('Expected rehearse, start, status, audit or replay')
