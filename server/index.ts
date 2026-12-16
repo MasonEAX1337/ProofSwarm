@@ -1,3 +1,4 @@
+import { recoveredProof } from './campaign/recover.ts'
 import { summary as transferSummary } from './campaign/transfer-evidence.ts'
 import { service, prepare } from './campaign/service.ts'
 import { saved } from './campaign/store.ts'
@@ -166,6 +167,7 @@ app.get('/api/campaigns', (_req, res) => {
     res.json({
       run: campaign.read(),
       transfer: transferSummary(ledger),
+      recovered: recoveredProof(),
       owner: campaign.lock.owner() ?? null,
     })
   } catch {

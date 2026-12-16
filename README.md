@@ -14,7 +14,7 @@ npm run campaign -- preview --preset first
 npm run campaign -- rehearse --preset first
 ```
 
-The [capability campaign](docs/capability.md) tests sustained extra-high reasoning on an earlier hard failure. It selects from the audited development ledger, exposes only the pinned statement to the writer, and sends errors and checked Mathlib signatures back through a bounded repair loop. Check the local state with `npm run capability -- status`.
+The [capability campaign](docs/capability.md) tests sustained extra-high reasoning on an earlier hard failure. It selects from the audited development ledger, exposes only the pinned statement to the writer, and sends errors and checked Mathlib signatures back through a bounded repair loop. Check the local state with `npm run capability -- status`. The [offline recovery route](docs/capability.md#retrospective-recovery-from-archived-rejections) can repair an archived attempt and expose the checked source on the campaign page after independent replay.
 
 The [checked helper experiment](docs/autonomous-research-roadmap.md#c2-operator-runbook) tests whether one verified prerequisite changes a different writer's complete proof. The campaign page displays its own checks, budget and verdict separately. Inspect a recorded experiment with `npm run transfer -- audit`.
 

@@ -1,3 +1,4 @@
+import type { recoveredProof } from '../server/campaign/recover.ts'
 import type { summary as transferSummary } from '../server/campaign/transfer-evidence.ts'
 import { useEffect, useState } from 'react'
 import {
@@ -22,10 +23,60 @@ import type { Manifest } from '../server/campaign/manifest.ts'
 import './campaign.css'
 
 type Transfer = NonNullable<ReturnType<typeof transferSummary>>
-type Data = { run: View | null; owner: string | null; transfer?: Transfer | null }
+type Recovery = NonNullable<ReturnType<typeof recoveredProof>>
+type Data = {
+  recovered?: Recovery | null
+  run: View | null
+  owner: string | null
+  transfer?: Transfer | null
+}
 const count = (n: number | null) => (n === null ? 'Unknown' : n.toLocaleString('en-US'))
 const duration = (s: number) => Math.floor(Math.round(s) / 60) + 'm ' + (Math.round(s) % 60) + 's'
 const words = (s: string) => s.replaceAll('_', ' ')
+function RecoveredProof({ r }: { r: Recovery }) {
+  const label = r.id.replace(
+    /^putnam_(\d+)_(\w\d)$/,
+    (_, year: string, slot: string) => 'Putnam ' + year + ' · ' + slot.toUpperCase(),
+  )
+  return (
+    <section className="panel cPanel" aria-label="Recovered proof">
+      <div className="pageHead">
+        <div className="cKicker">
+          <Layers /> M1 · Proof recovery
+        </div>
+        <div className="cPill positive">
+          <ShieldCheck /> Verified
+        </div>
+      </div>
+      <h2>{label}</h2>
+      <p>
+        ProofSwarm repaired an archived {r.effort === 'xhigh' ? 'extra-high' : 'medium'} effort
+        attempt. Three isolated Lean checks accepted the proof. Removing it failed as expected.
+      </p>
+      <div className="cLine">
+        <span>
+          {r.priorCalls} earlier calls · {count(r.priorTokens)} tokens
+        </span>
+        <span>
+          <Clock3 />
+          {duration(r.elapsedMs / 1000)} recovery · 0 new calls
+        </span>
+      </div>
+      <details>
+        <summary>Inspect verified proof</summary>
+        <pre>{r.code}</pre>
+        <code>{r.axioms}</code>
+        <code>SHA-256 {r.source}</code>
+      </details>
+      <div className="actions">
+        <button onClick={() => download(r.id + '.lean', r.code)}>
+          <Download /> Download Lean proof
+        </button>
+        <small>Retrospective repair · Development problem</small>
+      </div>
+    </section>
+  )
+}
 function TransferPanel({ result: r, owner }: { result: Transfer; owner: string | null }) {
   const running = !r.ended && owner === r.id
   const disposition = running
@@ -426,14 +477,19 @@ export function CampaignPage({ state, settings }: { state: State; settings: () =
             : 'Awaiting resume'
   return (
     <div className="campaign">
-      {data?.transfer && !fault && (
+      {(data?.transfer || data?.recovered) && !fault && (
         <>
           <h1>Research campaigns</h1>
-          <TransferPanel result={data.transfer} owner={owner ?? null} />
+          {data.recovered && <RecoveredProof r={data.recovered} />}
+          {data.transfer && <TransferPanel result={data.transfer} owner={owner ?? null} />}
         </>
       )}
       <div className="pageHead">
-        {data?.transfer && !fault ? <h2>C1 · Original campaign</h2> : <h1>Research campaign</h1>}
+        {(data?.transfer || data?.recovered) && !fault ? (
+          <h2>C1 · Original campaign</h2>
+        ) : (
+          <h1>Research campaign</h1>
+        )}
         <div className={verified ? 'cPill positive' : 'cPill'}>
           {verified ? <Check /> : <Waypoints />} {title}
         </div>
