@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { formatSchema, meter, model, type Meter } from '../../benchmarks/minif2f/threads.ts'
 import { sha } from '../../verifier/official/pins.ts'
+import type { Restriction } from '../proofs.ts'
 import { BudgetLedger } from '../forecast/ledger.ts'
 import { hash, type environment } from './manifest.ts'
 import { order } from './comparison.ts'
@@ -17,11 +18,12 @@ import {
 } from './assembly.ts'
 import { term, query, type Query, type Checked } from './ladder-lean.ts'
 
-import { ramsey, ids } from './ladder-targets.ts'
+import { assess, extensionLimits } from './call-allocation.ts'
+import { ramsey, ids, limits as fixedLimits } from './ladder-targets.ts'
 import { invalidHint, repeatedRejections } from './ladder-recovery.ts'
 
 const priorKey = 'lts-01'
-export const limits = { calls: 6, tokens: 390000, seconds: 7200 }
+export { fixedLimits as limits }
 const historicalTotal = { calls: 54, tokens: 3510000, seconds: 64800 }
 export { priorKey as key, historicalTotal as total }
 export type Plan = {
@@ -42,6 +44,7 @@ type Answer = {
   turn?: string
   thread?: string
   issue?: string
+  restriction?: Restriction
   fault?: string
 }
 type Charge = { answer: Answer; start: number; end: number }
@@ -159,6 +162,7 @@ export function progress(db: BudgetLedger, key: string = priorKey) {
   })
   return {
     key,
+    ...(first?.kind === 'decision' && first.detail.simulation === true ? { simulation: true } : {}),
     status: result ?? (first ? 'running' : 'unused'),
     reason: result && last?.kind === 'decision' ? last.detail.reason : undefined,
     manifest: first?.kind === 'decision' ? first.detail.scope : undefined,
@@ -170,9 +174,28 @@ export function progress(db: BudgetLedger, key: string = priorKey) {
   }
 }
 
-export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
+export async function ladder(db: BudgetLedger, p: Plan, io: IO) {
+  return execute(db, p, io, false)
+}
+
+// Exercise the actual dispatcher and verifier contracts with synthetic IO.
+// No live CLI or persisted ledger can activate an extension.
+export async function simulateExtensions(db: BudgetLedger, p: Plan, io: IO) {
+  return execute(db, p, io, true)
+}
+async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, trace?: Rows) {
   const key = p.study ?? priorKey
-  const total = key === ramsey.key ? ramsey.total : historicalTotal
+  if (simulation)
+    assert(
+      db.db.location('main') === null && key === ramsey.key,
+      'Simulation requires a private in-memory ledger',
+    )
+  const limits = simulation ? extensionLimits : fixedLimits
+  const total = simulation
+    ? { ...ramsey.total, calls: 3 * extensionLimits.calls }
+    : key === ramsey.key
+      ? ramsey.total
+      : historicalTotal
   const rows = () => db.events(key)
   assert.equal(rows().length, 0, 'One-time allowance already bound')
   assert(p.controls && p.policy && p.environment.model === model)
@@ -202,7 +225,7 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
   const threads = new Map<string, string>(),
     turns = new Set<string>(),
     workers = new Set<string>()
-  record({ plan: p, scope, limits, total })
+  record({ plan: p, scope, limits, total, ...(simulation ? { simulation: true } : {}) })
   const start = last()
   async function attempt(t: Target, arm: Arm) {
     run = t.id + '/' + arm
@@ -230,7 +253,7 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
         ),
       }
     }
-    async function wave(jobs: Job[]) {
+    async function wave(jobs: Job[], perCallTokens = 65000) {
       const width = jobs.length
       const specs = jobs.map((j) => ({
         session: run + '/' + j.role,
@@ -239,7 +262,11 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
       }))
       const need = jobs.some((j) => j.role.startsWith('lemma')) ? 3800 : 3000
       const available = db.available(key, run, total, limits)
-      if (available.calls < width || available.seconds < need || available.tokens < width * 65000)
+      if (
+        available.calls < width ||
+        available.seconds < need ||
+        available.tokens < width * perCallTokens
+      )
         return []
       const ticket = db.reserve({
         campaign: key,
@@ -250,7 +277,7 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
         caps: total,
         runCaps: limits,
         minSeconds: need,
-        perCallTokens: 65000,
+        perCallTokens,
         context: { jobs: specs, schema },
       })
       const old = next()
@@ -342,7 +369,7 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
         feedback.set(
           role,
           p.feedback === 'diagnostic-v2'
-            ? invalidHint(a.issue ?? 'restricted')
+            ? invalidHint(a.issue ?? 'restricted', a.restriction)
             : 'Invalid response. Supply only a valid tactic body within the requested format.',
         )
         record({ invalid: role, issue: a.issue ?? 'restricted' })
@@ -472,11 +499,29 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
     }
     if (arm === 'cooperative') await cooperate()
     const roles = arm === 'independent' ? ['left', 'right'] : [arm === 'solo' ? 'solo' : 'planner']
+    let allocationStop: string | undefined
     while (!winner && calls < limits.calls) {
-      const answers = await wave(roles.map((r) => job(r)))
+      let selected = roles,
+        reserve = 65000
+      if (simulation && calls >= fixedLimits.calls) {
+        // Timestamp the observation boundary so shadow replay uses the same remaining time.
+        record({ checkpoint: calls })
+        const decision = assess(rows(), run, t, last(), 'checked')
+        record({ allocation: decision })
+        if (!decision.roles.length) {
+          allocationStop = decision.reason
+          break
+        }
+        selected = decision.roles as typeof roles
+        reserve = decision.reservedTokens / selected.length
+      }
+      const answers = await wave(
+        selected.map((r) => job(r)),
+        reserve,
+      )
       if (!answers.length) break
       for (const [i, a] of answers.entries()) {
-        const role = roles[i],
+        const role = selected[i],
           proof = valid(a, role)
         if (proof) await full(role, direct(t, proof))
       }
@@ -485,7 +530,11 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
       run,
       target: t.id,
       arm,
-      reason: winner ? 'verified' : calls === limits.calls ? 'calls_exhausted' : 'reserve',
+      reason: winner
+        ? 'verified'
+        : calls === limits.calls
+          ? 'calls_exhausted'
+          : (allocationStop ?? 'reserve'),
       solved: !!winner,
       winner,
       assembly,
@@ -529,10 +578,11 @@ export async function replayLedger(db: BudgetLedger, key: string = priorKey) {
     throw Error('No external IO in audit')
   }
   try {
-    const out = await ladder(
+    const out = await execute(
       shadow,
       first.detail.plan as Plan,
       { check: never, write: never },
+      first.detail.simulation === true,
       rows,
     )
     assert.deepEqual(shadow.events(key), rows)

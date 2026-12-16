@@ -11,9 +11,29 @@ import { environment, hash } from '../../server/campaign/manifest.ts'
 import { retain, root } from '../../server/campaign/store.ts'
 import type { BudgetLedger } from '../../server/forecast/ledger.ts'
 
+// A different wall timeout can diagnose missing evidence. It can never
+// supply a missing verdict to the ledger, regardless of the outcome.
+export function reviewTimeout(
+  q: Query,
+  fault: unknown,
+  check: (q: Query, mode: 'diagnostic') => Checked,
+) {
+  assert(q.kind === 'helper' && fault === 'Worker timed out')
+  const a = check(q, 'diagnostic'),
+    b = check(q, 'diagnostic')
+  assert(
+    a.worker &&
+      b.worker &&
+      a.worker !== b.worker &&
+      a.source === sha(q.code) &&
+      a.source === b.source,
+  )
+  assert(a.ok === b.ok && a.log === b.log)
+  return { id: q.id, scored: false, checks: [a, b] }
+}
 export function reviewInterrupted(
   rows: ReturnType<BudgetLedger['events']>,
-  invoke: (q: Query) => Checked,
+  invoke: (q: Query, mode?: 'diagnostic') => Checked,
 ) {
   const first = rows[0],
     end = rows.at(-1)
@@ -30,9 +50,9 @@ export function reviewInterrupted(
   const prior = new Set(checks.map((x) => x.v.worker))
   const path = join(root, 'checks', 'lts-review-' + end.digest)
   mkdirSync(path, { recursive: true, mode: 0o700 })
-  function check(q: Query) {
+  function check(q: Query, mode?: 'diagnostic') {
     retain(join(path, sha(q.code) + '.lean'), q.code)
-    const v = invoke(q)
+    const v = invoke(q, mode)
     assert(v.worker && !prior.has(v.worker) && v.source === sha(q.code))
     prior.add(v.worker)
     return v
@@ -88,6 +108,10 @@ export function reviewInterrupted(
   const faults = []
   for (const row of events.filter((e) => e.fault && e.check)) {
     const q = row.check as Query
+    if (q.kind === 'helper') {
+      faults.push(reviewTimeout(q, row.fault, check))
+      continue
+    }
     assert.equal(q.kind, 'full')
     const replay = check(q)
     assert(!replay.ok && replay.probe && replay.probe.worker !== replay.worker)

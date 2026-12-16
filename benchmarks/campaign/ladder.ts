@@ -23,6 +23,8 @@ import {
   type Plan,
   type IO,
 } from '../../server/campaign/ladder.ts'
+import { shadowAllocation } from '../../server/campaign/call-allocation.ts'
+import { replayLog } from '../../server/campaign/ladder-recovery.ts'
 import { ramsey, targets } from '../../server/campaign/ladder-targets.ts'
 import {
   preflight,
@@ -40,7 +42,7 @@ import {
   type Target,
 } from '../../server/campaign/assembly.ts'
 import { writerProcess, SessionFault } from '../minif2f/threads.ts'
-import { classifySubmission } from '../../server/proofs.ts'
+import { researchSubmission } from '../../server/proofs.ts'
 
 process.umask(0o077)
 const argv = process.argv.slice(2)
@@ -63,6 +65,7 @@ function build() {
   const { targets: ts, history } = targets(key, previous)
   const config = policy([
     'server/campaign/assembly.ts',
+    'server/campaign/call-allocation.ts',
     'server/campaign/ladder.ts',
     'server/campaign/ladder-recovery.ts',
     'server/campaign/ladder-lean.ts',
@@ -87,7 +90,7 @@ function build() {
     versions,
   }
 }
-function independent(q: Query): Checked {
+function independent(q: Query, mode?: 'diagnostic'): Checked {
   const home = mkdtempSync(join(tmpdir(), 'proofswarm-lts-'))
   try {
     const host = execFileSync(
@@ -97,18 +100,22 @@ function independent(q: Query): Checked {
     ).trim()
     assert(host.startsWith('unix://'))
     return JSON.parse(
-      execFileSync(process.execPath, ['benchmarks/campaign/ladder-worker.ts'], {
-        input: JSON.stringify(q),
-        encoding: 'utf8',
-        maxBuffer: 2 ** 22,
-        timeout: 400000,
-        env: {
-          PATH: process.env.PATH,
-          HOME: home,
-          CODEX_HOME: join(home, 'codex'),
-          DOCKER_HOST: host,
+      execFileSync(
+        process.execPath,
+        ['benchmarks/campaign/ladder-worker.ts', ...(mode ? [mode] : [])],
+        {
+          input: JSON.stringify(q),
+          encoding: 'utf8',
+          maxBuffer: 2 ** 22,
+          timeout: 400000,
+          env: {
+            PATH: process.env.PATH,
+            HOME: home,
+            CODEX_HOME: join(home, 'codex'),
+            DOCKER_HOST: host,
+          },
         },
-      }),
+      ),
     )
   } finally {
     rmSync(home, { force: true, recursive: true })
@@ -175,8 +182,13 @@ function live(p: Plan) {
           cumulative: _,
           ...meta
         } = await sessions.get(session)!.ask(prompt, 900000)
-        const parsed = classifySubmission(response, true, 'research')
-        if (!parsed.ok) return { ...meta, issue: parsed.reason }
+        const parsed = researchSubmission(response)
+        if (!parsed.ok)
+          return {
+            ...meta,
+            issue: parsed.reason,
+            ...('restriction' in parsed ? { restriction: parsed.restriction } : {}),
+          }
         const facts =
           session.endsWith('/planner') && reset && parsed.notes.trim()
             ? parsed.notes
@@ -268,7 +280,6 @@ async function replay() {
     ),
   )
   const results = []
-  const stable = (s: string) => s.replace(/OMA_AUDIT_[\da-f]{32}/g, 'OMA_AUDIT')
   for (const e of ev) {
     if (e.kind !== 'decision' || !e.detail.check || !e.detail.data) continue
     const q = e.detail.check as Query,
@@ -281,7 +292,7 @@ async function replay() {
         v.source === old.source &&
         v.ok === old.ok &&
         v.used === old.used &&
-        stable(v.log) === stable(old.log),
+        replayLog(v.log) === replayLog(old.log),
     )
     workers.add(v.worker)
     results.push(v)
@@ -309,11 +320,15 @@ try {
             if (cmd === 'rehearse') return rehearse()
             if (cmd === 'start') return start(args)
             if (cmd === 'replay') return replay()
+            if (cmd === 'allocation') {
+              await audit()
+              return shadowAllocation(db.events(key))
+            }
             if (cmd === 'review') {
               await audit()
               return reviewInterrupted(db.events(key), independent)
             }
-            throw Error('Expected status, rehearse, start, audit, replay or review')
+            throw Error('Expected status, rehearse, start, audit, replay, allocation or review')
           })
   console.log(JSON.stringify(result, null, 2))
 } finally {

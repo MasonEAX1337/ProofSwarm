@@ -14,6 +14,7 @@ export const ids = [
   'RamseyNumbers.ramsey_number_three_three',
   'Erdos358.f_id',
 ]
+export const limits = { calls: 6, tokens: 390000, seconds: 7200 }
 export const ramsey = {
   key: 'ramsey-01',
   goal: 'SimpleGraph.classicalRamsey 3 3 = 6',

@@ -41,7 +41,8 @@ export function term(t: Target, code: string, count: number, partialIndex?: numb
     'term',
   )
 }
-export async function runCheck(q: Query): Promise<Checked> {
+export async function runCheck(q: Query, mode?: 'diagnostic'): Promise<Checked> {
+  if (mode) assert(q.kind === 'helper')
   const t = byId(q.id)
   assert(
     t?.official && !t.official.reference && q.code.startsWith('import ' + t.official.module + '\n'),
@@ -63,7 +64,7 @@ export async function runCheck(q: Query): Promise<Checked> {
   }
   const decl = q.code.match(/#print axioms ([\w.]+)\n$/)?.[1]
   assert(decl)
-  const raw = await helperWorker(t.official.module, q.code, 180000)
+  const raw = await helperWorker(t.official.module, q.code, mode === 'diagnostic' ? 360000 : 180000)
   const result = inspectHelper(q.code, decl, raw.code, raw.out)
   if (
     !result.ok &&

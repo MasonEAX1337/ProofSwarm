@@ -279,3 +279,98 @@ test('only the first selection record of an authenticated, unoffered prior targe
   assert.throws(() => unoffered(f.db.events(key), receipt, ramseyTarget))
   f.db.close()
 })
+
+test('offline extension uses real wave reservations and stops after a seventh-turn proof', async () => {
+  const { simulateExtensions } = await import('../server/campaign/ladder.ts')
+  const f = fixture('fail', single.study)
+  const write = f.io.write,
+    check = f.io.check
+  let n = 0
+  f.io.write = async (session, prompt, reset) => {
+    const a = await write(session, prompt, reset)
+    if (!session.endsWith('/solo')) return a
+    n++
+    return { ...a, proof: n === 7 ? 'rfl' : 'exact bad' + n }
+  }
+  f.io.check = async (q, fresh) => {
+    const v = await check(q, fresh)
+    if (!v.ok && /exact bad\d/.test(q.code))
+      v.log = 'does not compile\n' + 'OMASubmission_7.lean:7:1: error: bad\n'.repeat(8 - n)
+    return v
+  }
+  const r = await simulateExtensions(f.db, single, f.io)
+  const solo = r.runs.find((a) => a.arm === 'solo')!
+  assert.equal(r.simulation, true)
+  assert.equal(solo.calls, 7)
+  assert.equal(solo.solved, true)
+  assert.equal(r.settled, r.calls)
+  assert.equal(r.runs.find((a) => a.arm === 'independent')?.calls, 6)
+  assert.equal(r.calls, 19)
+  const reservations = f.db
+    .events(single.study)
+    .filter((e) => e.kind === 'reserve' && e.request.at >= 6)
+  assert.equal(reservations.length, 1)
+  const [e] = reservations
+  assert(
+    e.kind === 'reserve' &&
+      e.request.width === 1 &&
+      e.request.perCallTokens === 65000 &&
+      e.request.runCaps.tokens === 390000,
+  )
+  assert.deepEqual(await replayLedger(f.db, single.study), r)
+  f.db.close()
+})
+
+test('a live database cannot be used to simulate extensions', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { simulateExtensions } = await import('../server/campaign/ladder.ts')
+  const path = mkdtempSync(join(tmpdir(), 'allocation-test-')),
+    f = fixture()
+  const file = new BudgetLedger(join(path, 'protected.db'))
+  try {
+    await assert.rejects(() => simulateExtensions(file, single, f.io), /in-memory/)
+    assert.equal(file.events(single.study).length, 0)
+    assert.equal(f.prompts.length, 0)
+  } finally {
+    file.close()
+    f.db.close()
+    rmSync(path, { recursive: true, force: true })
+  }
+})
+
+test('a narrowing wave reserves just the improving private writer and charges an unknown outcome', async () => {
+  const { simulateExtensions } = await import('../server/campaign/ladder.ts')
+  const f = fixture('fail', single.study),
+    write = f.io.write,
+    check = f.io.check
+  let turns = 0
+  f.io.write = async (session, prompt, reset) => {
+    const a = await write(session, prompt, reset)
+    if (!session.includes('/independent/')) return a
+    turns++
+    if (turns === 7) return { ...a, usage: undefined }
+    return { ...a, proof: 'exact bad' + turns }
+  }
+  f.io.check = async (q, fresh) => {
+    const v = await check(q, fresh)
+    const n = q.code.match(/exact bad(\d)/)?.[1]
+    if (n)
+      v.log =
+        'does not compile\n' +
+        'OMASubmission_3.lean:9:1: error: failed\n'.repeat([0, 4, 4, 4, 3, 4, 2][+n])
+    return v
+  }
+  const r = await simulateExtensions(f.db, single, f.io)
+  const last = f.db.events(single.study).findLast((e) => e.kind === 'reserve')
+  assert(last?.kind === 'reserve' && last.request.width === 1 && last.request.at === 6)
+  const jobs = last.request.context.jobs as { session: string; reset: boolean }[]
+  assert(jobs[0].session.endsWith('/right') && !jobs[0].reset)
+  assert.equal(r.calls, 7)
+  assert.equal(r.unknown, 1)
+  assert.equal(r.tokens, null)
+  assert.equal(r.status, 'halted')
+  assert.deepEqual(await replayLedger(f.db, single.study), r)
+  f.db.close()
+})

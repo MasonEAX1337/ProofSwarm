@@ -1,6 +1,7 @@
 // Follow-up controls. Preserve the historical ledger and all original verdicts.
 import assert from 'node:assert/strict'
 import { sha } from '../../verifier/official/pins.ts'
+import type { Restriction } from '../proofs.ts'
 import { leanFailure } from './official.ts'
 import {
   declaration,
@@ -62,7 +63,18 @@ export async function rejectionFeedback(
   }
 }
 
-export function invalidHint(issue: string) {
+const restrictedHints: Record<Restriction, string> = {
+  scope:
+    'Use fully qualified names. Namespace and open commands are forbidden inside the submitted tactic body.',
+  option: 'Remove set_option. The checker sets the proof limits.',
+  declaration: 'Use a local have with a proof instead of declaring a theorem, lemma or definition.',
+  native: 'Remove native_decide. Supply a kernel-checkable proof.',
+  suggestion: 'Replace exact? or apply? with the actual proof or an explicit lemma application.',
+  restricted:
+    'Remove prohibited commands and metaprogramming, including trace, eval and debug calls. Return plain tactics only.',
+}
+export function invalidHint(issue: string, restriction?: Restriction) {
+  if (issue === 'command' && restriction) return restrictedHints[restriction]
   if (issue === 'control')
     return 'The previous tactic body contained an invisible or control character. Retype with plain spaces and line breaks, no tabs, zero-width characters or direction marks.'
   if (issue === 'comment')
@@ -122,4 +134,12 @@ export function partialProof(
     needed: name(other),
     remaining: s.facts[other],
   }
+}
+
+// The pinned tools/check.sh names its input OMASubmission_$$.lean.
+// Normalize only the process ID in a located diagnostic, never source bytes.
+export function replayLog(log: string) {
+  return log
+    .replace(/OMA_AUDIT_[\da-f]{32}/g, 'OMA_AUDIT')
+    .replace(/^OMASubmission_\d+\.lean:(?=\d+:\d+: )/gm, 'OMASubmission.lean:')
 }

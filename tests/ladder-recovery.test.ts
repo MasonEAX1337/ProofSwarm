@@ -86,3 +86,51 @@ test('repeat detector respects session boundaries and provides distinct format g
   assert.match(invalidHint('control'), /invisible/)
   assert.match(invalidHint('comment'), /comments/)
 })
+
+test('replay matches process-local checker paths while keeping locations and content exact', async () => {
+  const { replayLog } = await import('../server/campaign/ladder-recovery.ts')
+  const log =
+    'does not compile\nOMASubmission_17.lean:49:6: error: expected token\nsee OMASubmission_17.lean'
+  assert.equal(replayLog(log), replayLog(log.replace('_17.lean:', '_23.lean:')))
+  for (const changed of [
+    log.replace('49:', '50:'),
+    log.replace('expected', 'unexpected'),
+    log.replace('see OMASubmission_17', 'see OMASubmission_23'),
+  ]) {
+    assert.notEqual(replayLog(log), replayLog(changed))
+  }
+})
+test('fixed command categories give actionable private feedback without saving rejected text', async () => {
+  const { researchSubmission } = await import('../server/proofs.ts')
+  for (const [command, category] of [
+    ['open scoped Foo', 'scope'],
+    ['set_option maxHeartbeats 1', 'option'],
+    ['lemma secret : True', 'declaration'],
+    ['native_decide', 'native'],
+    ['exact?', 'suggestion'],
+    ['trace_secret', 'restricted'],
+  ] as const) {
+    const a = researchSubmission(JSON.stringify({ proof: command + ' secret', note: 'sensitive' }))
+    assert.deepEqual(a, { ok: false, reason: 'command', restriction: category })
+    assert.notEqual(invalidHint('command', category), invalidHint('command'))
+    assert(!invalidHint('command', category).includes('secret'))
+  }
+  assert.deepEqual(researchSubmission('invalid'), { ok: false, reason: 'json' })
+  assert(researchSubmission(JSON.stringify({ proof: 'exact Polynomial.eval_add', note: '' })).ok)
+})
+
+test('a timed out helper has only an unscored diagnostic with two agreeing workers', async () => {
+  const { reviewTimeout } = await import('../benchmarks/campaign/ladder-review.ts')
+  const q = { kind: 'helper' as const, id: 'test', code: 'fixture' }
+  const d = { worker: 'one', source: sha(q.code), ok: false, log: 'rejected' }
+  const run = (a: typeof d, b: typeof d) => {
+    const results = [a, b]
+    return reviewTimeout(q, 'Worker timed out', () => results.shift()!)
+  }
+  const other = { ...d, worker: 'two' }
+  assert.equal(run(d, other).scored, false)
+  assert.throws(() => run(d, d))
+  assert.throws(() => run(d, { ...other, ok: true }))
+  assert.throws(() => run(d, { ...other, source: 'altered' }))
+  assert.throws(() => reviewTimeout({ ...q, kind: 'full' }, 'Worker timed out', () => d))
+})

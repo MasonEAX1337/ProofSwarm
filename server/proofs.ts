@@ -99,6 +99,25 @@ export function classifySubmission(text: string, excludeNoOp = false, mode?: 're
     throw error
   }
 }
+// Extra feedback for the campaign writer. A rejected tactic stays rejected.
+// Return a fixed category only. In particular, never log arbitrary eval/trace names.
+export type Restriction =
+  'scope' | 'option' | 'declaration' | 'native' | 'suggestion' | 'restricted'
+export function researchSubmission(text: string) {
+  const parsed = classifySubmission(text, true, 'research')
+  if (parsed.ok || parsed.reason !== 'command') return parsed
+  // A command rejection has already passed the JSON and envelope checks.
+  const proof: string = JSON.parse(text).proof
+  const match = prohibited.exec(proof.replace(mathNames, 'psMath'))?.[0].toLowerCase()
+  let restriction: Restriction = 'restricted'
+  if (match === 'open' || match === 'namespace' || match === 'section') restriction = 'scope'
+  else if (match === 'set_option') restriction = 'option'
+  else if (match === 'native_decide') restriction = 'native'
+  else if (match === 'lemma' || match === 'theorem' || match === 'def' || match === 'example')
+    restriction = 'declaration'
+  else if (!match || match === 'exact?' || match === 'apply?') restriction = 'suggestion'
+  return { ...parsed, restriction }
+}
 export function repairParent(r: Run, a: Attempt) {
   const failed = visible(r, a.branch).filter((m) => m.stage === a.stage && m.state === 'pruned')
   return failed.findLast((m) => m.branch === a.branch) ?? failed.at(-1)
