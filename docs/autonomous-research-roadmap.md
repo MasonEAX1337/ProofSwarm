@@ -314,13 +314,19 @@ The linked specification governs the full conjunction of requirements. Passing a
 | Stage | Current decision | Evidence required to close |
 | --- | --- | --- |
 | C1 | Operational gate closed on the feature branch. Detailed evidence stays local. | T01–T16, local audit and a written proceed, pivot or stop decision |
-| C2 | Open. Isolate one checked transfer before comparing teams. | T17 and dependency evidence |
-| C3 | Defer comparative spending until the mechanism can engage and a powered design is feasible. | T18, a defensible comparison or documented inability to distinguish policies |
+| C2 | T17 passed on one exposed development problem. The original proof used a checked lemma from a separate writer. | Compiled dependency and isolated deletion confirmed locally |
+| C3 | Feasibility only. Keep the feedback-equipped solo writer as the comparator. | T18, a defensible comparison or documented inability to distinguish policies |
 | C4 | Abstain from prediction, use explicit reserves and measured costs. | T19 and per-capability gate decisions |
 | C5 | Cold start. Test actual compatibility before any prospective memory comparison. | T20 and separate exposure and performance verdicts |
 | C6 | No open-problem or publication authority. | T21 and independently reviewable mathematical evidence |
 
-### Next decision · can one verified fact change another writer's proof?
+### Next decision · can the team earn its cost on new families?
+
+**D08 · Close the mechanism gate.** The [adaptive handoff](checked-handoff.md#adaptive-handoff-on-putnam-1963-b6) produced one live, twice-checked original with an independently replayed cross-writer dependency. Removing the helper alone broke the expected use. The helper passed on its first revision, so the extra repair rule remains untested in live search. The two sessions ran sequentially. Keep the earlier unsuccessful handoff in the record. Neither run estimates a speedup, a solve-rate gain or the effect of the extra turn.
+
+**C3 feasibility.** The development split came from a previous failed proof. Before a matched pilot, show how to obtain the same opportunity on an unseen family without reviewing a historical solution. Freeze the splitter and count all offered families, including failures to split. Charge any model-assisted planning within the same limits. Give the persistent solo writer, independent writers and coordinated writers the same starting information, diagnostic access and joint resource ceiling. Preserve private histories across arms. Run the T18 power check before choosing a sample. An exploratory block can test feasibility only. No allowance carries forward.
+
+### Historical decision · can one verified fact change another writer's proof?
 
 Keep the original policy and its time limits frozen for replay. A checked split proves the plan is well typed. It does not establish that the prerequisites are affordable, useful or even attempted. Record the distinction in every report. If the full opening fails the 1,050-second admission threshold, preserve the fallback decision. An independent follow-up can address the cooperation question with two sequential calls.
 
@@ -333,6 +339,8 @@ Run `node benchmarks/campaign/gates.ts first --offline` on a complete local camp
 **One-time allowance.** One target, two medium turns, 40,000 jointly reported tokens with post-call overshoot risk, one verifier and 20 elapsed minutes. Protect 930 seconds after preflight for two generations, one helper check, two full checks, one deletion check and cleanup. Stop before spending if that reserve fails. End on the first failed prerequisite, integrity issue, unknown usage, overrun or failed original. Never replace the target. A pass changes only the decision to investigate cooperation further.
 
 ### C2 operator runbook
+
+These commands document the earlier transfer protocol. For the separate two-writer trials see [checked handoff](checked-handoff.md).
 
 The [C2 controller](../server/campaign/transfer.ts) uses a separate one-time key in the same ledger and shares the runner with C1. The [input checks](../server/campaign/transfer-input.ts) require an intact C1 receipt, a matching frozen screen, identical inventory, the original family order and the current environment. The screen digest is the full 64-character value printed by the offline gate command. Preserve that original file. A later scan cannot renew an allowance.
 

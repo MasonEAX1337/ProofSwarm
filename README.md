@@ -40,7 +40,7 @@ The problems were selected after earlier failures. Nine sessions on three expose
 
 The [finite-path challenge](docs/trajectory-challenge.md) takes the next step on one structurally different theorem. It checks whether the search needs the larger allowance and which intermediate facts the final proof uses.
 
-The [two-writer handoff](docs/checked-handoff.md) tests cooperation on one previously unsolved development problem. One writer proves a standalone lemma. A second writer gets its checked statement and must construct the full proof. Lean checks whether the final proof uses the contribution. The [adaptive follow-up](docs/checked-handoff.md#adaptive-handoff-on-putnam-1963-b6) allows an extra repair when compiler errors fall and the working proof prefix survives.
+The [adaptive two-writer handoff](docs/checked-handoff.md#adaptive-handoff-on-putnam-1963-b6) demonstrated cooperation on one previously attempted development problem. One writer proved a lemma. A second writer received its checked statement and used it to complete the original proof. Independent replay confirmed the compiled dependency and deleting the lemma broke the proof at the expected step. The writers ran sequentially. A [matched comparison on new families](docs/autonomous-research-roadmap.md#t17t21--scientific-requirements) is still needed to measure speed, cost and solve rate.
 
 ## How a proof earns credit
 
@@ -97,7 +97,7 @@ Live research uses a [Codex CLI](https://developers.openai.com/codex/cli/) signe
 | --- | --- | --- |
 | Autonomous selection and coordinated proof attempts | [Campaign roadmap](docs/autonomous-research-roadmap.md) | [Controller](server/campaign/controller.ts) · [Ledger](server/forecast/ledger.ts) |
 | Sustained search and budget comparisons | [Capability](docs/capability.md) · [Scaling](docs/scaling.md) | [Search loop](server/campaign/capability.ts) · [Parallel runs](server/campaign/scaling.ts) |
-| Checked dependencies and transfer | [Cooperation test](docs/autonomous-research-roadmap.md#c2-operator-runbook) | [Transfer](server/campaign/transfer.ts) · [Lemmas](server/lemmas.ts) |
+| Checked dependencies and transfer | [Cooperation test](docs/checked-handoff.md) | [Handoff](server/campaign/handoff.ts) · [Transfer](server/campaign/transfer.ts) · [Lemmas](server/lemmas.ts) |
 | Screening, repair and allocation | [Predictive search](docs/predictive-search.md) · [Earlier experiments](docs/research-history.md) | [Scheduler](server/search.ts) · [Repair](server/workspace/check.ts) |
 | Reproduction | [Evidence and limitations](docs/research.md) · [Review](docs/replication.md) | [Isolated workers](server/mathlib.ts) · [Benchmark checks](benchmarks/minif2f/verify.ts) |
 
