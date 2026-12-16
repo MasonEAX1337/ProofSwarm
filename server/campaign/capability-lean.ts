@@ -211,7 +211,7 @@ export async function controls(t: Task) {
   }
 }
 
-export function capabilityWriter(plan: Plan, admit?: () => void) {
+export function capabilityWriter(plan: Plan, admit?: () => void, parse: typeof decode = decode) {
   let writer: ReturnType<typeof writerProcess> | undefined
   const write: IO['write'] = async (prompt, reset) => {
     try {
@@ -224,7 +224,7 @@ export function capabilityWriter(plan: Plan, admit?: () => void) {
       admit?.()
       assert(writer)
       const { response, cumulative: _, ...meta } = await writer.ask(prompt, 900000)
-      return { ...meta, ...decode(response) }
+      return { ...meta, ...parse(response) }
     } catch (e) {
       return e instanceof SessionFault
         ? { usage: e.usage ?? undefined, fault: e.issue ?? 'provider' }

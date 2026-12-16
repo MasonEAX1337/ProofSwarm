@@ -270,6 +270,10 @@ function next(plan: Plan, steps: Step[], left: number): Action {
     stale === 3 ||
     steps.filter((s) => s.answer.thread === prev.answer.thread).length >= 4 ||
     prev.answer.usage!.inputTokens > 60000
+  return { prompt: writerPrompt(plan, steps, reset, stale), reset, checkpoint, stale }
+}
+export function writerPrompt(plan: Plan, steps: Step[], reset: boolean, stale: number) {
+  const prev = steps.at(-1)
   const recent = steps.findLast((s) => s.check)
   const best = steps.filter((s) => s.check).sort((a, b) => a.check!.errors - b.check!.errors)[0]
   const show = (s: Step) => ({
@@ -307,7 +311,7 @@ function next(plan: Plan, steps: Step[], left: number): Action {
         ]
       : []),
   ].join('\n')
-  return { prompt, reset, checkpoint, stale }
+  return prompt
 }
 function request(p: Plan, at: number, action: Exclude<Action, { stop: Status }>, id: string) {
   const { prompt, ...context } = action

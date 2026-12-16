@@ -42,6 +42,8 @@ The [finite-path challenge](docs/trajectory-challenge.md) takes the next step on
 
 The [adaptive two-writer handoff](docs/checked-handoff.md#adaptive-handoff-on-putnam-1963-b6) demonstrated cooperation on one previously attempted development problem. One writer proved a lemma. A second writer received its checked statement and used it to complete the original proof. Independent replay confirmed the compiled dependency and deleting the lemma broke the proof at the expected step. The writers ran sequentially. A [matched comparison on new families](docs/autonomous-research-roadmap.md#t17t21--scientific-requirements) is still needed to measure speed, cost and solve rate.
 
+The [three-strategy pilot](docs/comparison.md) starts with one autonomous reduction on a fresh development family. Lean checks whether the proposed assumption suffices. A persistent solo writer, two independent parallel writers and a team sharing a verified lemma each pay for that opening under the same total limits. The pilot tests whether the comparison works end to end.
+
 ## How a proof earns credit
 
 1. **Select.** Fix the original statement, imports, toolchain, exposure history, policy and budget. Check that the statement loads and an incomplete proof fails.
