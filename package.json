@@ -7,6 +7,7 @@
     "start": "node --use-env-proxy server/index.ts",
     "dev": "npm run build && npm start",
     "build": "tsc && vite build",
+    "capability": "node benchmarks/campaign/capability.ts",
     "transfer": "node benchmarks/campaign/transfer.ts",
     "campaign": "node benchmarks/campaign/cli.ts",
     "benchmark": "node server/benchmark.ts",

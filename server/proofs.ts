@@ -54,12 +54,16 @@ const prohibited =
 // Never rewrite submitted source or allow bare eval, trace or tactic names.
 const mathNames =
   /(?<![\p{L}\p{N}\p{M}\p{Pc}'.!?])(?:Polynomial\.eval(?:_add|_mul|_pow|_C|_X)?|MvPolynomial\.eval|Matrix\.trace)(?![\p{L}\p{N}\p{M}\p{Pc}'.!?])/gu
-export function proofBody(raw: string) {
+// A sustained research turn may need many local lemmas. Leave every existing
+// submission size unchanged and share the same tactic and command restrictions.
+export function proofBody(raw: string, mode?: 'research') {
+  const [lines, chars] = mode === 'research' ? [500, 32000] : [100, 6000]
   const body = raw.replaceAll('\r\n', '\n').trim()
-  const size = 'Return a nonempty tactic body of at most 100 lines and 6000 characters.'
+  const size =
+    'Return a nonempty tactic body of at most ' + lines + ' lines and ' + chars + ' characters.'
   if (!body) throw new SubmissionError('empty', size)
-  if (body.length > 6000) throw new SubmissionError('character_limit', size)
-  if (body.split('\n').length > 100) throw new SubmissionError('line_limit', size)
+  if (body.length > chars) throw new SubmissionError('character_limit', size)
+  if (body.split('\n').length > lines) throw new SubmissionError('line_limit', size)
   const plain =
     'Only plain Lean tactics are accepted. Remove commands, placeholders, meta code, comments, strings and tabs.'
   if (/\b(?:sorry\w*|admit)\b/i.test(body)) throw new SubmissionError('placeholder', plain)
@@ -74,16 +78,16 @@ export function proofBody(raw: string) {
   return body
 }
 const envelope = z.object({ proof: z.string(), note: z.string() }).strict()
-export function decodeProof(text: string) {
+export function decodeProof(text: string, mode?: 'research') {
   const parsed = envelope.safeParse(JSON.parse(text))
   if (!parsed.success) throw new SubmissionError('schema', 'Expected proof and note strings.')
   if (parsed.data.note.length > 1000)
     throw new SubmissionError('note_limit', 'Return a note of at most 1000 characters.')
-  return { tactic: proofBody(parsed.data.proof), notes: parsed.data.note }
+  return { tactic: proofBody(parsed.data.proof, mode), notes: parsed.data.note }
 }
-export function classifySubmission(text: string, excludeNoOp = false) {
+export function classifySubmission(text: string, excludeNoOp = false, mode?: 'research') {
   try {
-    const value = decodeProof(text)
+    const value = decodeProof(text, mode)
     // Keep skip available for explicit deletion controls. Never turn a blank
     // or a do-nothing submission into a repair opportunity in a new study.
     if (excludeNoOp && /^(?:(?:all_goals\s+)?(?:skip|done)(?:[\s;]+|$))+$/.test(value.tactic))

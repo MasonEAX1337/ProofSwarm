@@ -27,8 +27,8 @@ export const state = z
   )
 export type State = z.infer<typeof state>
 const marker = '  ps_progress'
-function example(statement: string, proof: string) {
-  const text = proofBody(proof)
+function example(statement: string, proof: string, mode?: 'research') {
+  const text = proofBody(proof, mode)
   assert(!/ps_progress|PSProgress/.test(text))
   return [
     'example ' + statement + ' := by',
@@ -39,14 +39,19 @@ function example(statement: string, proof: string) {
 // Keep the original imports, options, scope and target definition. A probe
 // creates only an anonymous example and always ends in an intentional error.
 export function instrument(t: Task, proof: string) {
-  assert(t.split === 'Valid' && t.stratum === 'proofnet' && t.opens)
-  const original = candidate(t, { kind: 'direct', proof })
+  assert(t.split === 'Valid' && (t.stratum === 'proofnet' || t.stratum === 'putnam') && t.opens)
+  const original = candidate(t, { kind: 'direct', proof: 'skip' })
   const split = original.indexOf('\ntheorem candidate ')
   assert(split > 0)
   const header = original
     .slice(0, split)
     .replace('import Mathlib\n', 'import Mathlib\n' + diagnostic + '\n')
-  return header + '\n' + example(t.statement, proof) + '\n'
+  return (
+    header +
+    '\n' +
+    example(t.statement, proof, t.stratum === 'putnam' ? 'research' : undefined) +
+    '\n'
+  )
 }
 type Output = { code: number; out: string }
 const prefix = 'PS_PROGRESS '
