@@ -315,12 +315,20 @@ The linked specification governs the full conjunction of requirements. Passing a
 | --- | --- | --- |
 | C1 | Operational gate closed on the feature branch. Detailed evidence stays local. | T01–T16, local audit and a written proceed, pivot or stop decision |
 | C2 | T17 passed on one exposed development problem. The original proof used a checked lemma from a separate writer. | Compiled dependency and isolated deletion confirmed locally |
-| C3 | Feasibility only. Keep the feedback-equipped solo writer as the comparator. | T18, a defensible comparison or documented inability to distinguish policies |
+| C3 | One matched feasibility block audited and replayed. Retain the feedback-equipped solo writer as the comparator. | T18, independent families and replication before changing defaults |
 | C4 | Abstain from prediction, use explicit reserves and measured costs. | T19 and per-capability gate decisions |
 | C5 | Cold start. Test actual compatibility before any prospective memory comparison. | T20 and separate exposure and performance verdicts |
 | C6 | No open-problem or publication authority. | T21 and independently reviewable mathematical evidence |
 
 ### Next decision · can the team earn its cost on new families?
+
+**D09 · Test automatic composition before buying another writing turn.** The [three-strategy pilot](comparison.md) ran from an autonomous opening on a fresh development family. The audit reconstructed every reservation and charge, and independent replay reproduced the archived checks. The comparison shared an opening and varied several policy choices together. It cannot identify the effect of sharing alone. Keep the single-writer default and the independent parallel control. The allowance is closed.
+
+When a writer has already supplied a checked continuation under one assumption, first test whether the separately verified lemma can fill that assumption mechanically. Keep retrospective controls outside the scored pilot. Before a prospective test, cover binder order, scope errors, mismatched lemmas and rejection of unused dependencies. Check the original twice, replay the upstream declaration, inspect the compiled dependency and delete only the lemma. Charge every check, including failures. Reserve a writer turn for cases where composition fails and the remaining budget allows it. Count an automatic assembly separately from a second writer completing the proof.
+
+For a new comparison, freeze the policy and exposure register before dispatch. Keep unsuccessful splits in the denominator. Compare time to first verified proof, elapsed time through replay and total tokens, including an analysis at the same call count. Report verification latency separately. Apply T18 before scaling or promoting any policy.
+
+### Historical decision · can a fresh problem support a matched comparison?
 
 **D08 · Close the mechanism gate.** The [adaptive handoff](checked-handoff.md#adaptive-handoff-on-putnam-1963-b6) produced one live, twice-checked original with an independently replayed cross-writer dependency. Removing the helper alone broke the expected use. The helper passed on its first revision, so the extra repair rule remains untested in live search. The two sessions ran sequentially. Keep the earlier unsuccessful handoff in the record. Neither run estimates a speedup, a solve-rate gain or the effect of the extra turn.
 

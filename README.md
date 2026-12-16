@@ -42,7 +42,9 @@ The [finite-path challenge](docs/trajectory-challenge.md) takes the next step on
 
 The [adaptive two-writer handoff](docs/checked-handoff.md#adaptive-handoff-on-putnam-1963-b6) demonstrated cooperation on one previously attempted development problem. One writer proved a lemma. A second writer received its checked statement and used it to complete the original proof. Independent replay confirmed the compiled dependency and deleting the lemma broke the proof at the expected step. The writers ran sequentially. A [matched comparison on new families](docs/autonomous-research-roadmap.md#t17t21--scientific-requirements) is still needed to measure speed, cost and solve rate.
 
-The [three-strategy pilot](docs/comparison.md) starts with one autonomous reduction on a fresh development family. Lean checks whether the proposed assumption suffices. A persistent solo writer, two independent parallel writers and a team sharing a verified lemma each pay for that opening under the same total limits. The pilot tests whether the comparison works end to end.
+The [three-strategy pilot](docs/comparison.md) completed an audited comparison on one fresh development family. ProofSwarm proposed a reduction and Lean checked it under an explicit assumption. A persistent solo writer, two independent parallel writers and a team sharing a verified lemma each paid for the same opening under equal limits. The ledger and archived checks replayed independently. One family establishes feasibility only.
+
+The next decision is when to use a checked lemma to finish the opening proof automatically. [The roadmap](docs/autonomous-research-roadmap.md#next-decision--can-the-team-earn-its-cost-on-new-families) separates that engineering test from the evidence required to change the default strategy.
 
 ## How a proof earns credit
 
@@ -99,6 +101,7 @@ Live research uses a [Codex CLI](https://developers.openai.com/codex/cli/) signe
 | --- | --- | --- |
 | Autonomous selection and coordinated proof attempts | [Campaign roadmap](docs/autonomous-research-roadmap.md) | [Controller](server/campaign/controller.ts) · [Ledger](server/forecast/ledger.ts) |
 | Sustained search and budget comparisons | [Capability](docs/capability.md) · [Scaling](docs/scaling.md) | [Search loop](server/campaign/capability.ts) · [Parallel runs](server/campaign/scaling.ts) |
+| Autonomous decomposition and matched search | [Three strategies](docs/comparison.md) | [Split detection](server/campaign/decomposition.ts) · [Comparison](server/campaign/comparison.ts) · [Replay](benchmarks/campaign/comparison-replay.ts) |
 | Checked dependencies and transfer | [Cooperation test](docs/checked-handoff.md) | [Handoff](server/campaign/handoff.ts) · [Transfer](server/campaign/transfer.ts) · [Lemmas](server/lemmas.ts) |
 | Screening, repair and allocation | [Predictive search](docs/predictive-search.md) · [Earlier experiments](docs/research-history.md) | [Scheduler](server/search.ts) · [Repair](server/workspace/check.ts) |
 | Reproduction | [Evidence and limitations](docs/research.md) · [Review](docs/replication.md) | [Isolated workers](server/mathlib.ts) · [Benchmark checks](benchmarks/minif2f/verify.ts) |
