@@ -7,6 +7,7 @@ import { sha } from '../verifier/official/pins.ts'
 import { proofBody } from '../server/proofs.ts'
 import {
   selectHard,
+  selectUnresolved,
   render,
   decode,
   drive,
@@ -60,6 +61,47 @@ test('M1 only one pinned last-position development failure can qualify', () => {
     assert.throws(() => selectHard([task], [row]))
   assert.throws(() => selectHard([task, task], [prior, prior]))
   assert.throws(() => allowance('unlimited'))
+})
+test('M1 prospective search excludes the recovered theorem and any later success', () => {
+  const other = {
+    ...task,
+    id: 'putnam_1901_a6',
+    family: 'independent',
+    shape: 'different shape',
+    statementHash: sha('other'),
+  }
+  const row = { ...prior, target: other.statementHash }
+  const link = { target: row.target, family: sha(other.family) }
+  const rejected = { status: 'rejected' }
+  const pair = { ...link, phase: 5, results: { whole: rejected, retrieval: rejected } }
+  const check = { ...link, baseline: { verified: false, limit: false }, matched: null }
+  const pool = [task, other]
+  const rows = [prior, row]
+  assert.deepEqual(selectUnresolved(pool, rows, [pair], [check]), other)
+  assert.throws(() => selectUnresolved([task], rows, [pair], [check]))
+  assert.throws(() => selectUnresolved(pool, [prior], [pair], [check]))
+  assert.throws(() => selectUnresolved(pool, rows, [], [check]))
+  assert.throws(() => selectUnresolved(pool, rows, [pair], []))
+  assert.throws(() =>
+    selectUnresolved([task, { ...other, shape: task.shape }], rows, [pair], [check]),
+  )
+  for (const arm of ['whole', 'retrieval'])
+    assert.throws(() =>
+      selectUnresolved(
+        pool,
+        rows,
+        [{ ...pair, results: { ...pair.results, [arm]: { status: 'verified' } } }],
+        [check],
+      ),
+    )
+  for (const bad of [
+    { ...check, family: 'drift' },
+    { ...check, matched: { verified: true, limit: false } },
+    { ...check, baseline: { verified: false, limit: true } },
+    { ...check, baseline: null },
+  ])
+    assert.throws(() => selectUnresolved(pool, rows, [pair], [bad]))
+  assert.throws(() => selectUnresolved(pool, rows, [pair, pair], [check]))
 })
 test('M1 long research proofs preserve strict guards and exact original binders', () => {
   const proof = 'skip\n'.repeat(126) + 'rfl'

@@ -21,7 +21,7 @@ import {
   controls,
   diagnose,
   prepare,
-  selection,
+  prospectiveSelection,
 } from '../../server/campaign/capability-lean.ts'
 import { sha, versions } from '../../verifier/official/pins.ts'
 import { contestWorkerHash } from '../../server/mathlib.ts'
@@ -87,7 +87,7 @@ function audit(db: BudgetLedger) {
   assert.deepEqual(read(join(dir, 'report.json')), r)
   assert.deepEqual(read(join(dir, 'events.json')), db.events(key))
   assert.deepEqual(evidence(r), read(receipt))
-  const s = selection()
+  const s = prospectiveSelection()
   assert.deepEqual(s.target, r.plan.target)
   assert.equal(s.history, r.plan.history)
   const sealed = read(path(hash(r.plan)))

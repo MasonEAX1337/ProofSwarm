@@ -13,28 +13,53 @@ import {
 } from '../../benchmarks/minif2f/verify.ts'
 import { instrument, parseStates } from '../../benchmarks/minif2f/progress-probe.ts'
 import { rank, shortlist, signatures, unknowns, checks, catalog } from '../workspace/references.ts'
-import { allowance, selectHard, render, type IO, type Plan } from './capability.ts'
+import {
+  allowance,
+  selectHard,
+  selectUnresolved,
+  render,
+  type IO,
+  type Plan,
+} from './capability.ts'
 import { environment } from './manifest.ts'
 
 // Only the outcome labels and the upstream statement reach the selector.
 // Rebuild the labels from the old ledger. The writer never receives old scripts.
-export function selection() {
-  const panel = escalationPanel()
-  const audit = JSON.parse(
-    execFileSync(process.execPath, ['benchmarks/minif2f/phase5.ts', 'audit'], {
+function archived(phase: 5 | 15 | 16) {
+  const report = JSON.parse(
+    execFileSync(process.execPath, ['benchmarks/minif2f/phase' + phase + '.ts', 'audit'], {
       encoding: 'utf8',
-      timeout: 60000,
+      timeout: 120000,
       maxBuffer: 4 * 1024 * 1024,
     }),
   )
-  assert.equal(audit.stop, 'complete')
+  assert.equal(report.stop, 'complete')
+  return report
+}
+function history() {
+  const panel = escalationPanel()
+  const audit = archived(5)
   assert.deepEqual(
     audit.rows.map((r: { target: string }) => r.target),
     panel.tasks.map((t) => t.statementHash),
   )
   return {
-    target: selectHard(panel.tasks, audit.rows),
-    history: hash([panel.digest, audit.tip, audit.rows]),
+    tasks: panel.tasks,
+    rows: audit.rows,
+    digest: hash([panel.digest, audit.tip, audit.rows]),
+  }
+}
+export function selection() {
+  const { tasks, rows, digest } = history()
+  return { target: selectHard(tasks, rows), history: digest }
+}
+export function prospectiveSelection() {
+  const { tasks, rows, digest } = history()
+  const retrieval = archived(15)
+  const followup = archived(16)
+  return {
+    target: selectUnresolved(tasks, rows, retrieval.pairs, followup.rows),
+    history: hash([digest, retrieval, followup]),
   }
 }
 export function prepare(tier: string): Plan {
@@ -62,7 +87,7 @@ export function prepare(tier: string): Plan {
     ].map((n) => 'benchmarks/minif2f/' + n),
   ]
   return {
-    ...selection(),
+    ...prospectiveSelection(),
     caps: allowance(tier),
     environment: env,
     policy: hash([versions, contestWorkerHash, ...inputs.map((p) => sha(readFileSync(p)))]),

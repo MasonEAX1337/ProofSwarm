@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { hash, type Task } from '../../benchmarks/minif2f/panel.ts'
+import { conflict, hash, type Task } from '../../benchmarks/minif2f/panel.ts'
 import { candidate } from '../../benchmarks/minif2f/verify.ts'
 import { formatSchema, meter, model, type Meter } from '../../benchmarks/minif2f/threads.ts'
 import type { State } from '../../benchmarks/minif2f/progress-probe.ts'
@@ -23,7 +23,7 @@ export function allowance(name: string): Limits {
   }
 }
 type History = { target: string; probe: string; repairs: Record<string, string> | null }
-export function selectHard(pool: Task[], rows: History[]) {
+function failures(pool: Task[], rows: History[]) {
   const eligible = new Set(
     rows
       .filter(
@@ -33,16 +33,57 @@ export function selectHard(pool: Task[], rows: History[]) {
       )
       .map((r) => r.target),
   )
-  const filtered = pool.filter(
+  return pool.filter(
     (t) =>
       t.stratum === 'putnam' &&
       t.split === 'Valid' &&
       t.tier === 'advanced' &&
-      /^putnam_\d{4}_b6$/.test(t.id) &&
+      /^putnam_\d{4}_[ab]6$/.test(t.id) &&
       eligible.has(t.statementHash),
   )
+}
+export function selectHard(pool: Task[], rows: History[]) {
+  const filtered = failures(pool, rows).filter((t) => t.id.endsWith('_b6'))
   assert.equal(filtered.length, 1, 'Require a unique B6 with four checked rejections')
   return filtered[0]
+}
+type Link = { target: string; family: string }
+type Pair = Link & { phase: number; results: Record<'whole' | 'retrieval', { status: string }> }
+type Trial = { verified: boolean; limit: boolean } | null
+type Followup = Link & { baseline: Trial; matched: Trial }
+
+// The B6 is now recovery-only. Require an independent family with two further
+// checked rejections. An inconclusive or successful follow-up blocks dispatch.
+export function selectUnresolved(
+  pool: Task[],
+  rows: History[],
+  pairs: Pair[],
+  followups: Followup[],
+) {
+  const recovered = selectHard(pool, rows)
+  const candidates = failures(pool, rows).filter(
+    (t) =>
+      t.id.endsWith('_a6') &&
+      !conflict(t, recovered) &&
+      pairs.some((p) => p.target === t.statementHash),
+  )
+  assert.equal(candidates.length, 1, 'Require one independent last-position retrieval case')
+  const [t] = candidates
+  const linked = pairs.filter((p) => p.target === t.statementHash)
+  const checks = followups.filter((c) => c.target === t.statementHash)
+  assert.equal(linked.length, 1)
+  assert.equal(checks.length, 1)
+  const [pair] = linked
+  const [check] = checks
+  assert.equal(pair.phase, 5)
+  assert.equal(pair.family, sha(t.family))
+  assert.equal(check.family, pair.family)
+  assert.equal(pair.results.whole.status, 'rejected')
+  assert.equal(pair.results.retrieval.status, 'rejected')
+  assert(check.baseline || check.matched)
+  for (const trial of [check.baseline, check.matched])
+    assert(trial === null || (trial.verified === false && trial.limit === false))
+  return t
 }
 const reserved = /\b(?:candidate|PSGoal|PSProgress|ps_progress|sorryAx)\b/
 export function render(t: Task, proof: string) {

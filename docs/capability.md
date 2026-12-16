@@ -4,9 +4,13 @@
 
 ## Selecting a hard case
 
-The selector rebuilds the Phase 5 [PutnamBench](https://github.com/trishullab/PutnamBench/tree/5fb50bbcdc24954889e571005dee91c199384360/lean4) development panel and re-audits the 96 recorded outcomes. Among B6 statements require one and only one with four actual Lean rejections across the first attempt, continuation, fresh medium repair and fresh extra-high repair. Unusable responses do not count as mathematical failures. Require the original binders, namespace openings, quantified statement and pinned archive digest. The incomplete proof and a one-line automation control must fail before dispatch. The preparation step sends no earlier proofs, reference solutions or problem-specific hints to the writer.
+The selector rebuilds the Phase 5 [PutnamBench](https://github.com/trishullab/PutnamBench/tree/5fb50bbcdc24954889e571005dee91c199384360/lean4) development panel and re-audits the 96 recorded outcomes. Require four actual Lean rejections across the first attempt, continuation, fresh medium repair and fresh extra-high repair. Unusable responses do not count as mathematical failures. Require the original binders, namespace openings, quantified statement and pinned archive digest.
 
-This rule was designed after inspecting historical outcome labels. The selected task has been exposed. Exam position and previous failures are difficulty indicators for this system. Do not report a held-out success rate or an isolated effect of increased effort. Do not change the selection rule if this run fails.
+The original unique B6 case was solved during offline recovery before binding a writer budget. Keep it for recovery and replay only. The original rehearsal cannot start a live run under the revised policy. Spending more on a known solution would give an ambiguous answer to the research question.
+
+For the first prospective run require the unique A6 case from a different family, with no near-duplicate statement, that also entered Phase 15. Re-audit the later ledgers. Both Phase 15 attempts must have been rejected by Lean. Phase 16 must contain at least one checked attempt, with no success or checker limit. Bind the three histories into the manifest. Missing evidence, ambiguity or a successful follow-up blocks the run. The incomplete proof and a one-line automation control must fail before dispatch. The writer sees the statement without earlier scripts, reference solutions or problem-specific hints.
+
+These rules were designed after inspecting historical outcome labels. Both development tasks have past exposure. Exam position and previous failures are difficulty indicators for this system. Do not report a held-out success rate or an isolated effect of increased effort. Do not change the selection rule if this run fails.
 
 ## Search policy
 
@@ -24,7 +28,7 @@ A profile is a ceiling and grants no authority. Require a separate allowance for
 
 ## Local operation
 
-Use the original checkout with pinned Mathlib, Docker and the private Phase 5 ledger intact. A fresh clone can run synthetic tests. The development campaign cannot be reconstructed from public files alone.
+Use the original checkout with pinned Mathlib, Docker and the private Phase 5, 15 and 16 audit inputs intact. A fresh clone can run synthetic tests. The development campaign cannot be reconstructed from public files alone.
 
 ```sh
 node --test tests/capability.test.ts
