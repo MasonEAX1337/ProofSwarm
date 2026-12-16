@@ -44,7 +44,7 @@ The [adaptive two-writer handoff](docs/checked-handoff.md#adaptive-handoff-on-pu
 
 The [three-strategy pilot](docs/comparison.md) completed an audited comparison on one fresh development family. ProofSwarm proposed a reduction and Lean checked it under an explicit assumption. A persistent solo writer, two independent parallel writers and a team sharing a verified lemma each paid for the same opening under equal limits. The ledger and archived checks replayed independently. One family establishes feasibility only.
 
-The next decision is when to use a checked lemma to finish the opening proof automatically. [The roadmap](docs/autonomous-research-roadmap.md#next-decision--can-the-team-earn-its-cost-on-new-families) separates that engineering test from the evidence required to change the default strategy.
+The [Left to Solve comparison](docs/left-to-solve-ladder.md) tests automatic assembly from up to two independently checked lemmas against a persistent writer and independent parallel search. All three strategies start from the original theorem and pay for their own planning. [The roadmap](docs/autonomous-research-roadmap.md#next-decision--can-the-team-earn-its-cost-on-new-families) separates that engineering test from the evidence required to change the default strategy.
 
 ## How a proof earns credit
 

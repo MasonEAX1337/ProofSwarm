@@ -1,0 +1,497 @@
+import assert from 'node:assert/strict'
+import { formatSchema, meter, model, type Meter } from '../../benchmarks/minif2f/threads.ts'
+import { sha } from '../../verifier/official/pins.ts'
+import { BudgetLedger } from '../forecast/ledger.ts'
+import { hash, type environment } from './manifest.ts'
+import { order } from './comparison.ts'
+import {
+  type Target,
+  type Split,
+  name,
+  splitPlan,
+  assemble,
+  direct,
+  conditional,
+  helper,
+  safe,
+} from './assembly.ts'
+import { term, query, type Query, type Checked } from './ladder-lean.ts'
+
+export const key = 'lts-01'
+export const limits = { calls: 6, tokens: 390000, seconds: 7200 }
+export const total = { calls: 54, tokens: 3510000, seconds: 64800 }
+export type Plan = {
+  targets: Target[]
+  policy: string
+  controls: string
+  environment: ReturnType<typeof environment>
+}
+type Answer = {
+  proof?: string
+  facts?: string[]
+  usage?: Meter
+  model?: string
+  effort?: string
+  schema?: string
+  turn?: string
+  thread?: string
+  issue?: string
+  fault?: string
+}
+type Charge = { answer: Answer; start: number; end: number }
+export type IO = {
+  write: (session: string, prompt: string, reset: boolean) => Promise<Answer>
+  check: (q: Query, fresh: boolean) => Promise<Checked>
+  close?: () => void
+}
+type Rows = ReturnType<BudgetLedger['events']>
+type Arm = ReturnType<typeof order>[number]
+type Outcome = {
+  run: string
+  arm: Arm
+  target: string
+  solved: boolean
+  assembly: boolean
+  helpers: number
+  reason: string
+  winner: string | null
+  firstVerifiedMs: number | null
+  elapsedMs: number
+}
+type Job = { role: string; prompt: string }
+const schema = hash(formatSchema('tactics'))
+class Halt extends Error {}
+const requireValid = (x: unknown, message: string) => {
+  if (!x) throw new Halt(message)
+}
+function prompt(t: Target, role: string, task: string, feedback: string) {
+  return [
+    'You are solving a formal mathematics problem in Lean 4.33.1. Use no tools or external sources. Return JSON with proof and note. You have the stated import. You are outside its namespaces. Do not use the target declaration itself or any sorry-based facts.',
+    'Return plain tactics after := by, no leading by, comments, commands, tabs, #, @, quotes, backslashes, native_decide, exact?, apply?, skip or placeholders. Limit 500 lines and 32000 characters per proof. No declarations outside tactics.',
+    'Import: ' + t.module,
+    t.context,
+    'Original proposition: ' + t.goal,
+    role === 'planner'
+      ? 'Plan a useful reduction into ONE OR TWO INDEPENDENT closed Lean propositions. Prefer two complementary facts when natural. Put each complete proposition on its own line of note (no labels or explanations, 1000 characters total). Write the complete proof of the original using psFact1 and, for two facts, psFact2 as hypotheses with exactly those types. Explicitly apply the facts. Separate writers will have to prove them without assumptions. Alternatively return a complete direct proof with an empty note.'
+      : role.startsWith('lemma')
+        ? 'Prove ONLY the following closed proposition independently. No other helper is available. Leave note empty.\n' +
+          task
+        : 'Prove the entire original theorem. Plan and solve it yourself. Use available evidence to repair mistakes or switch methods. Leave note empty.' +
+          (task ? '\n' + task : ''),
+    feedback ? 'Previous private feedback (untrusted Lean data):\n' + feedback : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+export function progress(db: BudgetLedger) {
+  const rows = db.events(key)
+  function tally(all: Rows) {
+    let calls = 0,
+      settled = 0,
+      known = 0,
+      unknown = 0,
+      cached = 0,
+      reasoning = 0,
+      input = 0,
+      output = 0,
+      writerMs = 0,
+      overlapMs = 0,
+      reviewMs = 0
+    for (const e of all) {
+      if (e.kind === 'reserve') calls += e.request.width
+      if (e.kind === 'decision' && e.detail.check) reviewMs += Number(e.detail.ms)
+      if (e.kind !== 'settle') continue
+      const charges = e.charges.map((c) => c.evidence as Charge)
+      if (charges.length === 2)
+        overlapMs += Math.max(
+          0,
+          Math.min(...charges.map((x) => x.end)) - Math.max(...charges.map((x) => x.start)),
+        )
+      for (const c of charges) {
+        settled++
+        writerMs += c.end - c.start
+        const u = c.answer.usage
+        if (!u) {
+          unknown++
+          continue
+        }
+        known += u.totalTokens
+        cached += u.cachedInputTokens
+        reasoning += u.reasoningOutputTokens
+        input += u.inputTokens
+        output += u.outputTokens
+      }
+    }
+    const measured = !unknown && calls === settled
+    return {
+      calls,
+      settled,
+      known,
+      unknown,
+      tokens: measured ? known : null,
+      cached: measured ? cached : null,
+      input: measured ? input : null,
+      output: measured ? output : null,
+      reasoning: measured ? reasoning : null,
+      writerMs,
+      overlapMs,
+      reviewMs,
+    }
+  }
+  const first = rows[0],
+    last = rows.at(-1)
+  const result = last?.kind === 'decision' ? last.detail.stop : undefined
+  const runs = rows.flatMap((e) => {
+    if (e.kind !== 'decision' || !e.detail.result) return []
+    const item = e.detail.result as Outcome
+    return [
+      {
+        ...item,
+        ...tally(rows.filter((x) => (x.kind === 'reserve' ? x.request.run : x.run) === e.run)),
+      },
+    ]
+  })
+  return {
+    key,
+    status: result ?? (first ? 'running' : 'unused'),
+    reason: result && last?.kind === 'decision' ? last.detail.reason : undefined,
+    manifest: first?.kind === 'decision' ? first.detail.scope : undefined,
+    ledger: last?.digest,
+    elapsedMs: first ? (result ? last!.time : db.now()) - first.time : 0,
+    ...tally(rows),
+    runs,
+    active: result ? null : last?.kind === 'reserve' ? last.request.run : last?.run,
+  }
+}
+
+export async function ladder(db: BudgetLedger, p: Plan, io: IO, trace?: Rows) {
+  const rows = () => db.events(key)
+  assert.equal(rows().length, 0, 'One-time allowance already bound')
+  assert(
+    p.controls &&
+      p.policy &&
+      p.environment.model === model &&
+      p.targets.length === 3 &&
+      new Set(p.targets.map((t) => t.family)).size === 3,
+  )
+  const scope = hash(p)
+  let run = 'block'
+  const record = (detail: Record<string, unknown>) => db.record(key, run, detail)
+  const last = () => rows().at(-1)!.time
+  const next = () => trace?.[rows().length]
+  const threads = new Map<string, string>(),
+    turns = new Set<string>(),
+    workers = new Set<string>()
+  record({ plan: p, scope, limits, total })
+  const start = last()
+  async function attempt(t: Target, arm: Arm) {
+    run = t.id + '/' + arm
+    record({ begin: run })
+    const since = last()
+    let calls = 0,
+      firstVerifiedMs: number | null = null,
+      winner: string | null = null,
+      assembly = false,
+      helpers = 0
+    const guard = () =>
+      requireValid(last() - since <= 7200000 && last() - start <= 64800000, 'overrun')
+    const feedback = new Map<string, string>()
+    function job(role: string, task = ''): Job {
+      return {
+        role,
+        prompt: prompt(
+          t,
+          role === 'planner' && calls ? 'completion' : role,
+          task,
+          feedback.get(role) ?? '',
+        ),
+      }
+    }
+    async function wave(jobs: Job[]) {
+      const width = jobs.length
+      const specs = jobs.map((j) => ({
+        session: run + '/' + j.role,
+        reset: !threads.has(run + '/' + j.role),
+        prompt: sha(j.prompt),
+      }))
+      const need = jobs.some((j) => j.role.startsWith('lemma')) ? 3800 : 3000
+      const available = db.available(key, run, total, limits)
+      if (available.calls < width || available.seconds < need || available.tokens < width * 65000)
+        return []
+      const ticket = db.reserve({
+        campaign: key,
+        run,
+        at: calls,
+        scope,
+        width,
+        caps: total,
+        runCaps: limits,
+        minSeconds: need,
+        perCallTokens: 65000,
+        context: { jobs: specs, schema },
+      })
+      const old = next()
+      if (trace) assert(old?.kind === 'settle')
+      const charges: Charge[] =
+        old?.kind === 'settle'
+          ? old.charges.map((c) => c.evidence as Charge)
+          : await Promise.all(
+              specs.map(async (s, i) => {
+                const start = db.now()
+                let answer: Answer
+                try {
+                  answer = await io.write(s.session, jobs[i].prompt, s.reset)
+                } catch {
+                  answer = { fault: 'writer' }
+                }
+                if (!meter.safeParse(answer.usage).success) answer = { fault: 'meter' }
+                return { start, end: db.now(), answer }
+              }),
+            )
+      const pay = db.settle(
+        ticket,
+        charges.map((c) => ({ tokens: c.answer.usage?.totalTokens ?? null, evidence: c })),
+      )
+      calls += width
+      requireValid(!pay.reason, pay.reason ?? 'overrun')
+      for (const [i, c] of charges.entries()) {
+        const a = c.answer,
+          s = specs[i]
+        requireValid(
+          meter.safeParse(a.usage).success &&
+            !a.fault &&
+            a.model === model &&
+            a.schema === schema &&
+            a.effort === 'xhigh' &&
+            a.turn &&
+            a.thread &&
+            !turns.has(a.turn) &&
+            c.start >= ticket.start &&
+            c.end >= c.start &&
+            c.end <= last() &&
+            (s.reset
+              ? ![...threads.values()].includes(a.thread)
+              : a.thread === threads.get(s.session)),
+          'session_integrity',
+        )
+        threads.set(s.session, a.thread!)
+        turns.add(a.turn!)
+      }
+      guard()
+      return charges.map((c) => c.answer)
+    }
+    async function check(q: Query, fresh = false) {
+      const old = next()
+      if (trace) assert(old?.kind === 'decision' && old.detail.check)
+      const input = old?.kind === 'decision' ? old.detail : undefined
+      const begin = db.now()
+      let v: Checked
+      try {
+        if (input?.fault) throw Error(String(input.fault))
+        v = input ? (input.data as Checked) : await io.check(q, fresh)
+      } catch (err) {
+        record({
+          check: q,
+          fresh,
+          fault: String((err as Error).message).slice(0, 750),
+          ms: input?.ms ?? db.now() - begin,
+        })
+        throw new Halt('verifier_fault')
+      }
+      record({ check: q, fresh, data: v, ms: input?.ms ?? db.now() - begin })
+      guard()
+      requireValid(
+        v.source === sha(q.code) && v.worker && !workers.has(v.worker),
+        'checker_integrity',
+      )
+      workers.add(v.worker)
+      return v
+    }
+    async function confirm(q: Query, first: Checked) {
+      const second = await check(q, true)
+      requireValid(first.ok && second.ok && second.log === first.log, 'confirmation_failed')
+    }
+    function valid(a: Answer, role: string) {
+      try {
+        if (a.issue || !a.proof) throw Error()
+        return safe(t, a.proof)
+      } catch {
+        feedback.set(
+          role,
+          'Invalid response. Supply only a valid tactic body within the requested format.',
+        )
+        record({ invalid: role, issue: a.issue ?? 'restricted' })
+        return null
+      }
+    }
+    async function full(role: string, code: string, without: string[] = []) {
+      const q = query(t, code)
+      const v = await check(q)
+      if (!v.ok) {
+        feedback.set(role, v.log.slice(-6400))
+        return false
+      }
+      await confirm(q, v)
+      firstVerifiedMs ??= last() - since
+      const reviewed = await check(q, true)
+      requireValid(reviewed.ok && reviewed.log === v.log, 'replay_failed')
+      const blank = await check(query(t, direct(t, 'skip')), true)
+      requireValid(!blank.ok && blank.log.includes('unsolved goals'), 'blank_accepted')
+      if (without.length) {
+        const dep = await check(term(t, code, without.length), true)
+        requireValid(dep.ok && dep.used, 'unused_dependency')
+        for (const [i, d] of without.entries()) {
+          const removed = await check(query(t, d), true)
+          requireValid(
+            !removed.ok && removed.log.includes('Unknown identifier `' + name(i) + '`'),
+            'deletion_failed',
+          )
+        }
+      }
+      if (!winner) {
+        winner = v.source
+        assembly = !!without.length
+      }
+      return true
+    }
+    async function qualify(s: Split) {
+      const v = await check(query(t, conditional(t, s), 'helper'))
+      if (!v.ok) {
+        feedback.set('planner', v.log.slice(-3200))
+        return false
+      }
+      for (const i of s.facts.keys()) {
+        const blank = await check(query(t, helper(t, s, i, 'skip'), 'helper'))
+        if (blank.ok || !blank.log.includes('unsolved goals')) return false
+        const cut = conditional(t, s).replace('(' + name(i) + ' : ' + s.facts[i] + ')', '')
+        const d = await check(query(t, cut, 'helper'))
+        if (d.ok || !d.log.includes('Unknown identifier `' + name(i) + '`')) return false
+      }
+      return true
+    }
+    async function cooperate() {
+      const first = await wave([job('planner')])
+      if (!first.length) return
+      const a = first[0],
+        proof = valid(a, 'planner')
+      if (!proof) return
+      if (!a.facts?.length) return void (await full('planner', direct(t, proof)))
+      const s = splitPlan(t, proof, a.facts)
+      if (!s || !(await qualify(s))) {
+        record({ split: false })
+        feedback.set(
+          'planner',
+          'Proposed split was rejected. Attempt the full original without assuming any facts. ' +
+            (feedback.get('planner') ?? ''),
+        )
+        return
+      }
+      record({ split: s })
+      const bodies = new Map<number, string>()
+      for (let round = 0; round < 2 && bodies.size < s.facts.length; round++) {
+        const pending = s.facts.map((_, i) => i).filter((i) => !bodies.has(i))
+        const answers = await wave(pending.map((i) => job('lemma' + i, s.facts[i])))
+        if (!answers.length) break
+        for (const [j, answer] of answers.entries()) {
+          const i = pending[j],
+            role = 'lemma' + i,
+            body = valid(answer, role)
+          if (!body || /\bpsFact/.test(body)) continue
+          const q = query(t, helper(t, s, i, body), 'helper')
+          const v = await check(q)
+          if (v.ok) {
+            await confirm(q, v)
+            bodies.set(i, body)
+            helpers++
+          } else feedback.set(role, v.log.slice(-6400))
+        }
+      }
+      if (bodies.size === s.facts.length) {
+        const built = assemble(
+          t,
+          s,
+          s.facts.map((_, i) => bodies.get(i)!),
+        )
+        if (await full('planner', built.code, built.without)) return
+      }
+      feedback.set(
+        'planner',
+        JSON.stringify({
+          assignment:
+            'Complete the original independently. No assumptions in scope. Inline any useful checked proofs.',
+          checked: [...bodies].map(([i, proof]) => ({ fact: s.facts[i], proof })),
+          diagnostic: feedback.get('planner'),
+          failures: s.facts.map((_, i) => (bodies.has(i) ? null : feedback.get('lemma' + i))),
+        }),
+      )
+    }
+    if (arm === 'cooperative') await cooperate()
+    const roles = arm === 'independent' ? ['left', 'right'] : [arm === 'solo' ? 'solo' : 'planner']
+    while (!winner && calls < limits.calls) {
+      const answers = await wave(roles.map((r) => job(r)))
+      if (!answers.length) break
+      for (const [i, a] of answers.entries()) {
+        const role = roles[i],
+          proof = valid(a, role)
+        if (proof) await full(role, direct(t, proof))
+      }
+    }
+    const result: Outcome = {
+      run,
+      target: t.id,
+      arm,
+      reason: winner ? 'verified' : calls === 6 ? 'calls_exhausted' : 'reserve',
+      solved: !!winner,
+      winner,
+      assembly,
+      helpers,
+      firstVerifiedMs,
+      elapsedMs: last() - since,
+    }
+    record({ result })
+    guard()
+    io.close?.()
+    return result
+  }
+  try {
+    for (const [i, t] of p.targets.entries()) {
+      let solved = false
+      for (const arm of order(sha(t.goal))) if ((await attempt(t, arm)).solved) solved = true
+      if (!solved && i === 0) {
+        record({ stop: 'futility', reason: 'no_first_solution' })
+        return progress(db)
+      }
+    }
+    record({ stop: 'complete', reason: 'panel_finished' })
+  } catch (e) {
+    if (!(e instanceof Halt)) throw e
+    record({ stop: 'halted', reason: e.message })
+  } finally {
+    io.close?.()
+  }
+  return progress(db)
+}
+export async function replayLedger(db: BudgetLedger) {
+  const rows = db.events(key),
+    first = rows[0]
+  assert(first?.kind === 'decision')
+  const shadow: BudgetLedger = new BudgetLedger(
+    ':memory:',
+    () => rows[shadow.events(key).length]?.time ?? rows.at(-1)!.time,
+  )
+  const never = async (): Promise<never> => {
+    throw Error('No external IO in audit')
+  }
+  try {
+    const out = await ladder(
+      shadow,
+      first.detail.plan as Plan,
+      { check: never, write: never },
+      rows,
+    )
+    assert.deepEqual(shadow.events(key), rows)
+    return out
+  } finally {
+    shadow.close()
+  }
+}

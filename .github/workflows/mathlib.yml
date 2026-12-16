@@ -65,6 +65,7 @@ on:
       - 'tests/handoff.test.ts'
       - 'tests/campaign-decomposition.test.ts'
       - 'tests/comparison.test.ts'
+      - 'tests/ladder.test.ts'
       - 'tests/recover.test.ts'
       - 'server/mathlib.ts'
       - 'server/lemmas.ts'
@@ -141,6 +142,7 @@ on:
       - 'tests/handoff.test.ts'
       - 'tests/campaign-decomposition.test.ts'
       - 'tests/comparison.test.ts'
+      - 'tests/ladder.test.ts'
       - 'tests/recover.test.ts'
       - 'server/mathlib.ts'
       - 'server/lemmas.ts'
@@ -184,7 +186,7 @@ jobs:
       - name: Rehearse a campaign on pinned controls without model access
         run: |
           npm run campaign -- rehearse --preset first
-          node --test tests/transfer.test.ts tests/capability.test.ts tests/scaling.test.ts tests/challenge.test.ts tests/handoff.test.ts tests/recover.test.ts tests/campaign-decomposition.test.ts tests/comparison.test.ts
+          node --test tests/transfer.test.ts tests/capability.test.ts tests/scaling.test.ts tests/challenge.test.ts tests/handoff.test.ts tests/recover.test.ts tests/campaign-decomposition.test.ts tests/comparison.test.ts tests/ladder.test.ts
       - name: Validate the pinned miniF2F subset and sandbox controls without solving held-out tasks
         run: |
           npm run panel -- fetch
