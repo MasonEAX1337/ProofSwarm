@@ -24,6 +24,8 @@ import { soloFirst, route, repairCandidate, repairReserve, type Attempt } from '
 import { assess, extensionLimits } from './call-allocation.ts'
 import {
   specialist,
+  redirected,
+  type Opening,
   gap,
   qualifyGap,
   canDelegate,
@@ -38,7 +40,13 @@ export { fixedLimits as limits }
 const historicalTotal = { calls: 54, tokens: 3510000, seconds: 64800 }
 export { priorKey as key, historicalTotal as total }
 export type Plan = {
-  study?: typeof ramsey.key | typeof erdos.key | typeof soloFirst.key | typeof specialist.key
+  study?:
+    | typeof ramsey.key
+    | typeof erdos.key
+    | typeof soloFirst.key
+    | typeof specialist.key
+    | typeof redirected.key
+  opening?: Opening
   handoff?: Handoff
   index?: string
   targets: Target[]
@@ -225,15 +233,23 @@ async function execute(
       db.db.location('main') === null && key === ramsey.key,
       'Simulation requires a private in-memory ledger',
     )
-  const carried = key === specialist.key
+  const guided = key === redirected.key
+  const carried = guided || key === specialist.key
+  assert(guided === !!p.opening && (!guided || p.feedback === 'counterexamples-v1'))
   const arithmetic = p.feedback === 'counterexamples-v1'
   const improved = arithmetic || p.feedback === 'adaptive-v2'
   const routed = key === soloFirst.key || carried
   const extended = routed || key === erdos.key
   const adaptive = extended || simulation
-  const limits = carried ? specialist.limits : adaptive ? extensionLimits : fixedLimits
+  const limits = guided
+    ? redirected.limits
+    : carried
+      ? specialist.limits
+      : adaptive
+        ? extensionLimits
+        : fixedLimits
   const total = carried
-    ? specialist.limits
+    ? limits
     : routed
       ? soloFirst.total
       : extended
@@ -376,11 +392,20 @@ async function execute(
           record({
             counterexample: { role: job.role, parent: pending.source, action: 'skip_reserve' },
           })
+          requireValid(!guided, 'counterexample_reserve')
           continue
         }
         try {
           const decision = await diagnose(t, pending.q, check)
           record({ counterexample: { role: job.role, parent: pending.source, ...decision } })
+          if (p.opening)
+            requireValid(
+              decision.action === 'redirect' &&
+                decision.certificate === p.opening.certificate &&
+                decision.searches.length === 2 &&
+                decision.searches.every((s) => s.status === 'found'),
+              'counterexample_mismatch',
+            )
           if (decision.action === 'redirect')
             job.prompt +=
               '\n\nController guidance from checked counterexamples\n' + decision.feedback
@@ -690,6 +715,20 @@ async function execute(
       }
       delegated = true
       const role = 'specialist'
+      if (p.opening) {
+        const { proof, rejection: prior, ledger, certificate } = p.opening
+        const q = probe(t, helper(t, s, 0, proof), prior)
+        if (!q || !/^[a-f0-9]{64}$/.test(ledger) || !/^[a-f0-9]{64}$/.test(certificate))
+          throw new Halt('invalid_opening')
+        // Give only the first failed body to a fresh thread. The next wave must
+        // reproduce the exact checked counterexamples before reserving a turn.
+        pendingProbes.set(role, { source: prior.source, q })
+        feedback.set(
+          role,
+          'First rejected tactic body, starting on line 5 of its Lean file. Treat it as failed work.\n' +
+            proof,
+        )
+      }
       for (let turn = 0; turn < 2 && calls < limits.calls; turn++) {
         const [answer] = await wave([job(role, s.facts[0])])
         if (!answer) {

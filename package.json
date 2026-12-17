@@ -10,6 +10,7 @@
     "recover": "node benchmarks/campaign/recover.ts",
     "scaling": "node benchmarks/campaign/scaling.ts",
     "solo-first": "node benchmarks/campaign/ladder.ts solo-first",
+    "redirected": "node benchmarks/campaign/ladder.ts redirected",
     "specialist": "node benchmarks/campaign/ladder.ts specialist",
     "erdos358": "node benchmarks/campaign/ladder.ts erdos358",
     "ramsey": "node benchmarks/campaign/ladder.ts ramsey",

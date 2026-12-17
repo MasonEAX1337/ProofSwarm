@@ -19,6 +19,17 @@ export const specialist = {
   writerSeconds: 1800,
   limits: { calls: 2, tokens: 130000, seconds: 7200 },
 } as const
+// Separate, one-shot follow-up. Never reopen the two-turn specialist study.
+export const redirected = {
+  key: 'redirected-01',
+  limits: { calls: 1, tokens: 65000, seconds: 7200 },
+} as const
+export type Opening = {
+  ledger: string
+  proof: string
+  rejection: Checked
+  certificate: string
+}
 export type Handoff = { parent: string; source: string; split: Split; threads: string[] }
 
 // No planning call. Reserve the four qualification checks and a complete

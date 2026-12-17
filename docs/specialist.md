@@ -40,3 +40,15 @@ npm run specialist -- replay
 ```
 
 Report the parent and incremental costs separately, whether a specialist was dispatched, any confirmed lemma, assembly and deletion outcomes, and the precise stop reason. Preserve rejections and distinguish a mathematical failure from a malformed reply or operational interruption.
+
+## One fresh attempt with checked counterexamples
+
+**Question.** Can a fresh specialist avoid a refuted inference and supply a sound alternative? This exposed feasibility test has its own binding, `redirected-01`. Both earlier allowances stay closed.
+
+Freeze the original reduction, target and import. Audit the first specialist's ledger, its first submitted proof and its independent replay. Reconstruct the [counterexample decision](counterexamples.md) from the saved offline checks. Rehearse the target and handoff controls under the new revision. On the live clock, repeat qualification, extract both failed branches again and require two fresh acceptances of the exact same certificate. Abort before dispatch on any discrepancy. Give a fresh session the original closed lemma, the first rejected tactic body and the newly checked guidance. Exclude the second attempt, parent solution, other session history and external tools.
+
+One ChatGPT-authenticated Codex writer at extra-high effort may use **one call, 65,000 reported tokens and 7,200 elapsed seconds**. Require at least 6,480 seconds before the three diagnostic checks and 5,340 seconds before dispatch. Retain the 1,800-second writer deadline, post-call accounting and all ordinary assembly and verification controls. Stop after the response, on a limit or on an integrity failure. No retries, replacements or paid fallback.
+
+Classify the submitted proof separately from its Lean verdict. A changed approach must use a materially different construction or a new argument for a stronger bound that addresses both examples. Renaming variables, suppressing the cases or retrying the same unsupported inference does not qualify. Distinguish a proposed strategy from a justified bound, a checked lemma and a replayed original. Missing references and invalid submissions are separate failure modes. An inconclusive result closes the attempt. Investigate the specific bottleneck offline before considering further inference. One response cannot establish a causal effect.
+
+With the original private archive, use `npm run redirected -- status`, `rehearse`, `audit` and `replay`. The specialist start syntax above applies to the redirected command only with a separate unused grant and its own sealed manifest. The archived sources, prompts and results stay local.

@@ -25,9 +25,9 @@ import {
 } from '../../server/campaign/ladder.ts'
 import { benchmark, buildIndex, inventoryNames } from './solo-first.ts'
 import { soloFirst } from '../../server/campaign/solo-first.ts'
-import { specialist, qualifyGap } from '../../server/campaign/late-handoff.ts'
+import { specialist, redirected, qualifyGap } from '../../server/campaign/late-handoff.ts'
 import { benchmarkCounterexamples, counterexampleControls } from './counterexamples.ts'
-import { parent, benchmarkHandoff } from './specialist.ts'
+import { parent, guidedParent, benchmarkHandoff } from './specialist.ts'
 import { erdos, submission } from '../../server/campaign/erdos358.ts'
 import {
   shadowAllocation,
@@ -57,13 +57,15 @@ import { researchSubmission } from '../../server/proofs.ts'
 
 process.umask(0o077)
 const argv = process.argv.slice(2)
-const carried = argv[0] === 'specialist'
+const guided = argv[0] === 'redirected'
+const carried = guided || argv[0] === 'specialist'
+const recovery = guided ? redirected : specialist
 const routed = argv[0] === 'solo-first'
 const adaptive = carried || routed || argv[0] === 'erdos358'
 const single = adaptive || argv[0] === 'ramsey'
 if (single) argv.shift()
 const key = carried
-  ? specialist.key
+  ? recovery.key
   : routed
     ? soloFirst.key
     : adaptive
@@ -72,7 +74,7 @@ const key = carried
         ? ramsey.key
         : prior
 const total = carried
-  ? specialist.limits
+  ? recovery.limits
   : routed
     ? soloFirst.total
     : adaptive
@@ -80,7 +82,7 @@ const total = carried
       : single
         ? ramsey.total
         : priorTotal
-const limits = carried ? specialist.limits : adaptive ? extensionLimits : fixedLimits
+const limits = carried ? recovery.limits : adaptive ? extensionLimits : fixedLimits
 const mode = carried || routed ? 'adaptive' : adaptive ? 'extended' : undefined
 const dir = join(root, key),
   receipt = join(root, 'receipts', key + '.json')
@@ -125,6 +127,7 @@ async function build() {
     'docs/left-to-solve-ladder.md',
   ])
   const common = { ...config, limits, total, versions }
+  if (guided) return { ...(await guidedParent(db, config.environment.image)), ...common }
   if (carried)
     return {
       ...(await parent(db, config.environment.image)).plan,
@@ -316,13 +319,15 @@ async function audit() {
   assert.equal(hash(frozen.plan), r.manifest)
   assert.equal(hash(frozen.evidence), frozen.plan.controls)
   if (carried) {
-    const parentPlan = (await parent(db, frozen.plan.environment.image)).plan
+    const parentPlan = guided
+      ? await guidedParent(db, frozen.plan.environment.image)
+      : (await parent(db, frozen.plan.environment.image)).plan
     const feedback = frozen.plan.feedback
     assert(feedback === 'counterexamples-v1' || feedback === parentPlan.feedback)
     for (const [field, value] of Object.entries({ ...parentPlan, feedback }))
       assert.deepEqual(frozen.plan[field], value)
-    assert.deepEqual(frozen.plan.limits, specialist.limits)
-    assert.deepEqual(frozen.plan.total, specialist.limits)
+    assert.deepEqual(frozen.plan.limits, recovery.limits)
+    assert.deepEqual(frozen.plan.total, recovery.limits)
     const path = frozen.evidence.path
     assert(Array.isArray(path.checks))
     assert.deepEqual(path, await gate(parentPlan.targets[0], parentPlan.handoff, path.checks))
@@ -438,6 +443,7 @@ async function replay() {
 }
 try {
   const [cmd, ...args] = argv
+  if (guided) assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
   if (cmd !== 'start') assert(!args.length)
   const result =
     cmd === 'status'
@@ -445,11 +451,11 @@ try {
       : cmd === 'audit'
         ? await audit()
         : await runner(db).run(key, async () => {
-            if (carried && cmd === 'counterexample-controls') {
+            if (carried && !guided && cmd === 'counterexample-controls') {
               assertPinned()
               return counterexampleControls(independent)
             }
-            if (carried && cmd === 'counterexamples') {
+            if (carried && !guided && cmd === 'counterexamples') {
               assertPinned()
               const r = await audit()
               assert(
@@ -457,7 +463,7 @@ try {
               )
               return benchmarkCounterexamples(db, environment().image, independent)
             }
-            if (carried && cmd === 'benchmark') {
+            if (carried && !guided && cmd === 'benchmark') {
               assertPinned()
               return benchmarkHandoff(db, environment().image, independent)
             }

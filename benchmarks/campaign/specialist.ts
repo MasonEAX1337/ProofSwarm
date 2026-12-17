@@ -9,10 +9,18 @@ import { byId } from '../../server/official.ts'
 import { hash } from '../../server/campaign/manifest.ts'
 import { read, root } from '../../server/campaign/store.ts'
 import { replayLedger, type Plan } from '../../server/campaign/ladder.ts'
-import { gap, qualifyGap, setupOnly, specialist } from '../../server/campaign/late-handoff.ts'
+import {
+  gap,
+  qualifyGap,
+  setupOnly,
+  specialist,
+  redirected,
+} from '../../server/campaign/late-handoff.ts'
 import { measuredSites, replayLog } from '../../server/campaign/ladder-recovery.ts'
 import { soloFirst, route } from '../../server/campaign/solo-first.ts'
 import { type Query, type Checked } from '../../server/campaign/ladder-lean.ts'
+import { helper } from '../../server/campaign/assembly.ts'
+import { diagnose, probe } from '../../server/campaign/counterexamples.ts'
 import { inventoryNames } from './solo-first.ts'
 
 // The approved subproblem is fixed independently of the selection heuristic.
@@ -156,5 +164,91 @@ export async function benchmarkHandoff(
     setup: setup.length,
     afterRepeat: setup.slice(2).reduce((n, c) => n + c.tokens!, 0),
     ms: Date.now() - start,
+  }
+}
+
+// Reconstruct the opening from the first settled answer, its independent
+// replay and the offline benchmark. Never pass later work to the writer.
+export async function guidedParent(db: BudgetLedger, image: string) {
+  const { plan } = await parent(db, image)
+  const key = specialist.key
+  const report = await replayLedger(db, key)
+  const rows = db.events(key),
+    first = rows[0]
+  assert(
+    first?.kind === 'decision' &&
+      report.status === 'futility' &&
+      report.calls === 2 &&
+      report.tokens !== null,
+  )
+  const prior = first.detail.plan as Plan & { versions: typeof versions }
+  const receipt = read(join(root, 'receipts', key + '.json'))
+  assert.equal(report.manifest, hash(prior))
+  assert.equal(receipt.manifest, report.manifest)
+  assert.equal(receipt.ledger, report.ledger)
+  assert.deepEqual(rows, read(join(root, key, 'events.json')))
+  assert.deepEqual(prior.handoff, plan.handoff)
+  assert.deepEqual(prior.targets, plan.targets)
+  assert.deepEqual(prior.versions, versions)
+  assert.equal(prior.environment.image, image)
+  const answers = rows.flatMap((e) =>
+    e.kind === 'settle'
+      ? e.charges.map((c) => c.evidence!.answer as { proof: string; thread: string })
+      : [],
+  )
+  const [{ proof, thread }] = answers
+  assert(
+    thread && answers.every((a) => a.thread === thread) && !plan.handoff.threads.includes(thread),
+  )
+  const code = helper(plan.targets[0], plan.handoff.split, 0, proof)
+  const checks = rows.flatMap((e) =>
+    e.kind === 'decision' && e.detail.check
+      ? [{ q: e.detail.check as Query, v: e.detail.data as Checked }]
+      : [],
+  )
+  const index = checks.findIndex((c) => c.q.code === code)
+  assert(index === 4 && checks[index].q.kind === 'helper')
+  const rejection = checks[index].v
+  assert(!rejection.ok && rejection.source === sha(code))
+  assert.equal(readFileSync(join(root, key, 'sources', rejection.source + '.lean'), 'utf8'), code)
+  const { replay } = read(join(root, 'checks', 'specialist', 'replay.json'))
+  assert.match(replay, /^[a-f0-9]{64}$/)
+  const audit = read(join(root, 'checks', key + '-replay-' + replay + '.json'))
+  assert(hash(audit) === replay && audit.ledger === report.ledger && audit.calls === 0)
+  const { worker, ...replayed } = audit.results[index]
+  assert(worker && !checks.some((c) => c.v.worker === worker))
+  assert.deepEqual({ ...replayed, worker: rejection.worker }, rejection)
+  const benchmark = read(join(root, 'checks', 'counterexamples', 'benchmark-final.json')).receipt
+  assert.match(benchmark, /^[a-f0-9]{64}$/)
+  const saved = read(join(root, 'checks', 'counterexamples-' + benchmark + '.json'))
+  assert(
+    hash(saved) === benchmark && saved.summary.ledger === report.ledger && saved.image === image,
+  )
+  const result = saved.results[0]
+  assert(result.parent === rejection.source && result.action === 'redirect')
+  // The live check must regenerate this certificate. Saved prompt text is
+  // never trusted or copied into the opening.
+  let next = 0
+  const decision = await diagnose(
+    plan.targets[0],
+    probe(plan.targets[0], code, rejection)!,
+    async (q) => {
+      const id = saved.checks[next++]
+      assert.match(id, /^[a-f0-9]{64}$/)
+      const check = read(join(root, 'checks', 'counterexample-' + id + '.json'))
+      assert(hash(check) === id && check.v.source === sha(q.code))
+      assert.deepEqual(check.q, q)
+      return check.v
+    },
+  )
+  assert(decision.action === 'redirect' && decision.certificate === result.certificate)
+  assert(decision.searches.length === 2 && decision.searches.every((s) => s.status === 'found'))
+  return {
+    ...plan,
+    study: redirected.key,
+    feedback: 'counterexamples-v1' as const,
+    handoff: { ...plan.handoff, threads: [...plan.handoff.threads, thread] },
+    history: { ...plan.history, recovery: report.manifest, recoveryReplay: replay, benchmark },
+    opening: { ledger: report.ledger!, proof, rejection, certificate: decision.certificate },
   }
 }

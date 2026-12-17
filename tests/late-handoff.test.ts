@@ -3,12 +3,13 @@ import { test } from 'node:test'
 import { sha } from '../verifier/official/pins.ts'
 import { BudgetLedger } from '../server/forecast/ledger.ts'
 import { hash } from '../server/campaign/manifest.ts'
-import { direct, splitPlan, type Target } from '../server/campaign/assembly.ts'
+import { direct, helper, splitPlan, type Target } from '../server/campaign/assembly.ts'
 import { ladder, replayLedger, type IO, type Plan } from '../server/campaign/ladder.ts'
 import { formatSchema, model } from '../benchmarks/minif2f/threads.ts'
 import { soloFirst } from '../server/campaign/solo-first.ts'
 import { rejectionFeedback } from '../server/campaign/ladder-recovery.ts'
-import { gap, specialist, canDelegate } from '../server/campaign/late-handoff.ts'
+import { certificate, type Branch } from '../server/campaign/counterexamples.ts'
+import { gap, specialist, canDelegate, redirected } from '../server/campaign/late-handoff.ts'
 
 const t: Target = { ...soloFirst.target, family: 'fixture' }
 const fact = '2 + 2 = 4'
@@ -74,12 +75,43 @@ test('only a single located local proof can be promoted from an unchanged direct
     assert(!canDelegate({ ...left, ...low }))
 })
 const names = ['Nat.mul_comm']
+const failedBody = 'intro x\n  omega\n  omega'
+const branches: Branch[] = [6, 7].map((line) => ({
+  line,
+  vars: ['x'],
+  premises: [['prime', 'x']],
+  goal: ['lt', 'x', 2],
+}))
+const digest = sha(
+  certificate(
+    t,
+    branches.map((branch) => ({ branch, values: [2] })),
+  ),
+)
 async function exercise(mode: string, carried = false) {
-  const arithmetic = mode.startsWith('arithmetic')
+  const guided = mode.startsWith('guided')
+  const arithmetic = guided || mode.startsWith('arithmetic')
   let now = 1000
   const db = new BudgetLedger(':memory:', arithmetic ? () => now : undefined)
   const plan: Plan = {
-    study: carried ? specialist.key : soloFirst.key,
+    study: guided ? redirected.key : carried ? specialist.key : soloFirst.key,
+    ...(guided
+      ? {
+          opening: {
+            ledger: 'b'.repeat(64),
+            proof: failedBody,
+            certificate: mode === 'guided-drift' ? '0'.repeat(64) : digest,
+            rejection: {
+              worker: 'prior',
+              ok: false,
+              log: 'failed',
+              source: sha(helper(t, split, 0, failedBody)),
+              feedback:
+                'Line 6, column 4: omega could not prove the goal:\nLine 7, column 4: omega could not prove the goal:',
+            },
+          },
+        }
+      : {}),
     feedback: arithmetic ? 'counterexamples-v1' : 'adaptive-v2',
     targets: [t],
     ...(carried
@@ -121,11 +153,16 @@ async function exercise(mode: string, carried = false) {
               : proof
       const total = mode === 'overrun' ? 130001 : mode === 'reserve' ? 65001 : 2200
       return {
-        proof: arithmetic ? 'intro ' + (turn === 1 ? 'x' : 'y') + '\n  omega' : body,
+        proof:
+          mode === 'guided-win'
+            ? 'rfl'
+            : arithmetic
+              ? 'intro ' + (turn === 1 ? 'x' : 'y') + '\n  omega'
+              : body,
         model,
         effort: 'xhigh',
         turn: String(++n),
-        thread: mode === 'reuse' ? 'old' : session,
+        thread: mode === 'reuse' || mode === 'guided-reuse' ? 'old' : session,
         schema: hash(formatSchema('tactics')),
         usage:
           mode === 'unknown'
@@ -143,13 +180,18 @@ async function exercise(mode: string, carried = false) {
       const code = q.code,
         bad = code.match(/exact bad(\d)/)
       const blank = code.includes('  skip\n')
+      if (mode === 'guided-low' && q.kind === 'term') now += 800000
       if (arithmetic && q.kind === 'snapshot')
         return {
           ok: false,
           log: 'snapshot',
           worker: String(++n),
           source: sha(code),
-          branches: [{ line: 6, vars: ['x'], premises: [['prime', 'x']], goal: ['lt', 'x', 2] }],
+          branches: guided
+            ? mode === 'guided-missing'
+              ? branches.slice(0, 1)
+              : branches
+            : [{ line: 6, vars: ['x'], premises: [['prime', 'x']], goal: ['lt', 'x', 2] }],
         }
       if (arithmetic && /intro [xy]/.test(code))
         return {
@@ -300,4 +342,36 @@ test('steer only a funded second specialist turn and replay the same decision wi
     assert.doesNotMatch(alt.inputs.get('specialist')![1], /Change strategy/)
     if (mode === 'arithmetic-low') assert(!JSON.stringify(alt.rows).includes('ps_snapshot'))
   }
+})
+
+test('a fresh specialist sees the first rejection and both confirmed examples before its only call', async () => {
+  const { inputs, rows, result } = await exercise('guided', true)
+  const prompts = inputs.get('specialist')!
+  assert.equal(prompts.length, 1)
+  assert(prompts[0].includes(failedBody) && prompts[0].includes(fact))
+  assert(!prompts[0].includes('broken') && !prompts[0].includes(t.goal))
+  assert.match(prompts[0], /Change strategy/)
+  assert.match(prompts[0], /Line 6 .*x=2/)
+  assert.match(prompts[0], /Line 7 .*x=2/)
+  assert.equal(result.calls, 1)
+  assert.equal(result.runs[0].helpers, 0)
+  assert(!result.runs[0].solved)
+  const ticket = rows.find((e) => e.kind === 'reserve')!
+  assert.deepEqual(ticket.request.caps, { calls: 1, tokens: 65000, seconds: 7200 })
+  assert.equal(ticket.request.minSeconds, 5340)
+  assert.equal(ticket.request.perCallTokens, 65000)
+  const win = await exercise('guided-win', true)
+  assert(win.result.runs[0].solved && win.result.runs[0].assembly)
+  assert.equal(win.result.calls, 1)
+})
+test('insufficient reserve, stale or incomplete evidence cannot unlock a guided call', async () => {
+  for (const mode of ['guided-drift', 'guided-missing', 'guided-low']) {
+    const { inputs, result } = await exercise(mode, true)
+    assert.equal(inputs.size, 0)
+    assert.equal(result.calls, 0)
+    assert.equal(result.status, 'halted')
+  }
+  const prior = await exercise('guided-reuse', true)
+  assert.equal(prior.result.reason, 'session_integrity')
+  assert.equal(prior.result.calls, 1)
 })
