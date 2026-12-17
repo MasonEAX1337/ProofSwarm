@@ -52,3 +52,27 @@ One ChatGPT-authenticated Codex writer at extra-high effort may use **one call, 
 Classify the submitted proof separately from its Lean verdict. A changed approach must use a materially different construction or a new argument for a stronger bound that addresses both examples. Renaming variables, suppressing the cases or retrying the same unsupported inference does not qualify. Distinguish a proposed strategy from a justified bound, a checked lemma and a replayed original. Missing references and invalid submissions are separate failure modes. An inconclusive result closes the attempt. Investigate the specific bottleneck offline before considering further inference. One response cannot establish a causal effect.
 
 With the original private archive, use `npm run redirected -- status`, `rehearse`, `audit` and `replay`. The specialist start syntax above applies to the redirected command only with a separate unused grant and its own sealed manifest. The archived sources, prompts and results stay local.
+
+## Prime-counting specialist
+
+The one-time study `prime-counting-01` asks whether one persistent specialist can finish the exposed development case using a weaker requirement. The controller recovers the exact audited split. It verifies the earlier ledgers, replay receipts, target, import, upstream revisions and source digests. It excludes all earlier thread identities. The new writer receives only its closed assignment, the submission contract, checked arithmetic and Mathlib signatures, a possible direction and feedback from its own session.
+
+**Qualification.** [Generate the counting formulation](../server/campaign/exploration.ts) with strict endpoints. An increase in the count between the rounded endpoints selects a prime in the required interval. Only arbitrarily large prime endpoints need to work. Check in Lean that the earlier eventual assumption implies this property and that it is equivalent to the prime-pair assignment. This changes the available proof techniques. It gives no evidence that the task is easier.
+
+[Search periodic floor weights](../server/campaign/prime-counting.ts) with period at most 30. Require integer balance, values in {0, 1} on a whole period and an initial run of ones. Screen the leading coefficient of the corresponding log-factorial expression against the prospective Chebyshev remainder by comparing integer powers. Lean must independently check the universal floor inequalities and numerical margin. The writer must establish every analytic consequence in the submitted proof. No unchecked lemma is injected into the environment.
+
+Rehearse the statement identity, blank and routine controls. Check the conditional original, blank prerequisite, missing binder and compiled dependency. Then check the logical links, arithmetic certificate and fixed signature list. Repeat the last seven checks on the live clock and require the support text to match the sealed digest before spending. Retain all sources privately. Neither the prior conditional proof nor a reference solution enters the prompt.
+
+**Budget and stopping rule.** One fresh ChatGPT-authenticated Codex session at extra-high effort, one isolated verifier at a time, at most six calls, 390,000 total reported tokens and 10,800 elapsed seconds. Keep the specialist's 1,800-second turn limit, 65,000-token reservation and 5,340-second full reserve for each turn. Post-call metering permits a final overshoot. Count all input including cached input, with reasoning already included in output. Stop immediately on an overrun, unknown usage, integrity or environment failure, insufficient reserve, verified completion or duplicate rejected proof. No paid fallback, automatic retry, new session or replacement assignment.
+
+After the opening, stop after two consecutive repairs without a new low in the number of Lean errors. Measure the whole compiler error stream before clipping feedback. Resource limits and invalid submissions cannot establish progress. The existing repeated invalid-output rule still applies. This scheduling signal has no proof value. Use the existing automatic assembly, original verification, fresh replay, dependency and deletion requirements. A single exposed case cannot establish an advantage over another strategy.
+
+```sh
+node --test tests/prime-counting.test.ts tests/late-handoff.test.ts
+npm run prime-counting -- status
+npm run prime-counting -- rehearse
+# Only with the separately granted, unused allowance for this study
+npm run prime-counting -- start "$MANIFEST" --live --accept-reported-metering
+npm run prime-counting -- audit
+npm run prime-counting -- replay
+```

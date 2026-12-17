@@ -21,6 +21,8 @@ import { soloFirst, route } from '../../server/campaign/solo-first.ts'
 import { type Query, type Checked } from '../../server/campaign/ladder-lean.ts'
 import { helper } from '../../server/campaign/assembly.ts'
 import { diagnose, probe } from '../../server/campaign/counterexamples.ts'
+import { counting } from '../../server/campaign/prime-counting.ts'
+import { countingReduction } from '../../server/campaign/exploration.ts'
 import { inventoryNames } from './solo-first.ts'
 
 // The approved subproblem is fixed independently of the selection heuristic.
@@ -250,5 +252,78 @@ export async function guidedParent(db: BudgetLedger, image: string) {
     handoff: { ...plan.handoff, threads: [...plan.handoff.threads, thread] },
     history: { ...plan.history, recovery: report.manifest, recoveryReplay: replay, benchmark },
     opening: { ledger: report.ledger!, proof, rejection, certificate: decision.certificate },
+  }
+}
+
+// Derive the new assignment from the same audited reduction and close the
+// prior writer identities. No rejected body enters this specialist's prompt.
+export async function countingParent(db: BudgetLedger, image: string) {
+  const base = await guidedParent(db, image)
+  const key = redirected.key
+  const report = await replayLedger(db, key)
+  const rows = db.events(key),
+    first = rows[0]
+  assert(
+    first?.kind === 'decision' &&
+      report.status === 'futility' &&
+      report.settled === 1 &&
+      report.calls === 1 &&
+      report.tokens !== null,
+  )
+  const p = first.detail.plan as Plan & { versions: typeof versions }
+  assert.equal(report.manifest, hash(p))
+  assert.equal(p.environment.image, image)
+  assert.deepEqual(p.versions, versions)
+  for (const [field, value] of Object.entries(base))
+    assert.deepEqual((first.detail.plan as Record<string, unknown>)[field], value)
+  assert.deepEqual(rows, read(join(root, key, 'events.json')))
+  assert.deepEqual(report, read(join(root, key, 'report.json')))
+  const receipt = read(join(root, 'receipts', key + '.json'))
+  assert.equal(receipt.manifest, report.manifest)
+  assert.equal(receipt.ledger, report.ledger)
+  const { replay } = read(join(root, 'checks', 'redirected', 'replay.json'))
+  assert.match(replay, /^[a-f0-9]{64}$/)
+  const evidence = read(join(root, 'checks', key + '-replay-' + replay + '.json'))
+  assert(hash(evidence) === replay && evidence.ledger === report.ledger && evidence.calls === 0)
+  const checked = rows.flatMap((r) =>
+    r.kind === 'decision' && r.detail.check
+      ? [{ q: r.detail.check as Query, v: r.detail.data as Checked }]
+      : [],
+  )
+  const workers = new Set(checked.map((c) => c.v.worker))
+  assert(checked.length === evidence.results.length && workers.size === checked.length)
+  for (const [i, { q, v }] of checked.entries()) {
+    const copy = evidence.results[i]
+    assert(copy.worker && !workers.has(copy.worker) && v.source === sha(q.code))
+    workers.add(copy.worker)
+    assert.equal(readFileSync(join(root, key, 'sources', v.source + '.lean'), 'utf8'), q.code)
+    assert.deepEqual({ ...copy, worker: v.worker }, v)
+  }
+  const threads = rows.flatMap((e) =>
+    e.kind === 'settle'
+      ? e.charges.map((c) => (c.evidence!.answer as { thread: string }).thread)
+      : [],
+  )
+  assert(threads.length === 1 && threads[0] && !base.handoff.threads.includes(threads[0]))
+  const original = base.handoff.split
+  const route = countingReduction(base.targets[0], original)
+  assert(route)
+  return {
+    study: counting.key,
+    feedback: 'counterexamples-v2' as const,
+    targets: base.targets,
+    countingParent: original,
+    history: {
+      ...base.history,
+      redirected: report.manifest,
+      redirectedLedger: report.ledger,
+      redirectedReplay: replay,
+      assignment: sha(route.split.facts[0]),
+    },
+    handoff: {
+      ...base.handoff,
+      split: route.split,
+      threads: [...base.handoff.threads, ...threads],
+    },
   }
 }

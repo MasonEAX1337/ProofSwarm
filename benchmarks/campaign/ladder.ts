@@ -31,7 +31,8 @@ import {
   benchmarkCounterexamples,
   counterexampleControls,
 } from './counterexamples.ts'
-import { parent, guidedParent, benchmarkHandoff } from './specialist.ts'
+import { counting, countingSupport } from '../../server/campaign/prime-counting.ts'
+import { parent, guidedParent, countingParent, benchmarkHandoff } from './specialist.ts'
 import { erdos, submission } from '../../server/campaign/erdos358.ts'
 import {
   shadowAllocation,
@@ -62,8 +63,9 @@ import { researchSubmission } from '../../server/proofs.ts'
 process.umask(0o077)
 const argv = process.argv.slice(2)
 const guided = argv[0] === 'redirected'
-const carried = guided || argv[0] === 'specialist'
-const recovery = guided ? redirected : specialist
+const focused = argv[0] === 'prime-counting'
+const carried = focused || guided || argv[0] === 'specialist'
+const recovery = focused ? counting : guided ? redirected : specialist
 const routed = argv[0] === 'solo-first'
 const adaptive = carried || routed || argv[0] === 'erdos358'
 const single = adaptive || argv[0] === 'ramsey'
@@ -102,6 +104,7 @@ async function build() {
   const config = policy([
     ...(carried ? ['benchmarks/campaign/specialist.ts', 'docs/specialist.md'] : []),
     'server/campaign/late-handoff.ts',
+    'server/campaign/prime-counting.ts',
     ...(routed || carried
       ? [
           'benchmarks/campaign/counterexample.lean',
@@ -134,6 +137,7 @@ async function build() {
     'docs/left-to-solve-ladder.md',
   ])
   const common = { ...config, limits, total, versions }
+  if (focused) return { ...(await countingParent(db, config.environment.image)), ...common }
   if (guided) return { ...(await guidedParent(db, config.environment.image)), ...common }
   if (carried)
     return {
@@ -212,6 +216,16 @@ async function exercise(t: Target) {
   }
   return { synthetic: true, reduction, example, dep, deletions }
 }
+function sealPlan(base: Awaited<ReturnType<typeof build>>, evidence: { path: object }) {
+  const path = evidence.path
+  if ('study' in base && base.study === counting.key) {
+    assert('supportDigest' in path && typeof path.supportDigest === 'string')
+    assert.match(path.supportDigest, /^[a-f0-9]{64}$/)
+    return { ...base, supportDigest: path.supportDigest, controls: hash(evidence) }
+  }
+  return { ...base, controls: hash(evidence) }
+}
+
 async function rehearse() {
   unused()
   const b = await build(),
@@ -220,10 +234,18 @@ async function rehearse() {
     checks.push(await preflight(t, mode))
     console.error('Passed statement and controls', t.id)
   }
-  const path = 'handoff' in b ? await gate(b.targets[0], b.handoff) : await exercise(b.targets[0])
+  const path =
+    'handoff' in b
+      ? await gate(
+          b.targets[0],
+          b.handoff,
+          undefined,
+          'countingParent' in b ? b.countingParent : undefined,
+        )
+      : await exercise(b.targets[0])
   const evidence = { calls: 0, checks, path }
   assert.deepEqual(await build(), b)
-  const plan = { ...b, controls: hash(evidence) },
+  const plan = sealPlan(b, evidence),
     manifest = hash(plan)
   mkdirSync(join(root, 'previews'), { recursive: true, mode: 0o700 })
   retain(preview(manifest), { plan, evidence })
@@ -240,15 +262,26 @@ async function rehearse() {
       : {}),
   }
 }
-async function gate(t: Target, h: NonNullable<Plan['handoff']>, recorded?: Checked[]) {
+async function gate(
+  t: Target,
+  h: NonNullable<Plan['handoff']>,
+  recorded?: Checked[],
+  original?: Plan['countingParent'],
+) {
   const checks: Checked[] = []
-  const passed = await qualifyGap(t, h.split, async (q) => {
+  const verify = async (q: Query) => {
     const v = recorded ? recorded[checks.length] : independent(q)
     assert(v?.worker && v.source === sha(q.code) && !checks.some((x) => x.worker === v.worker))
     checks.push(v)
     return v
-  })
-  assert(passed && checks.length === 4)
+  }
+  assert((await qualifyGap(t, h.split, verify)) && checks.length === 4)
+  if (original) {
+    const packet = await countingSupport(t, original, h.split, verify)
+    assert(packet)
+    assert.equal(checks.length, 7)
+    return { source: h.source, checks, supportDigest: sha(packet) }
+  }
   return { source: h.source, checks }
 }
 function live(p: Plan) {
@@ -326,9 +359,11 @@ async function audit() {
   assert.equal(hash(frozen.plan), r.manifest)
   assert.equal(hash(frozen.evidence), frozen.plan.controls)
   if (carried) {
-    const parentPlan = guided
-      ? await guidedParent(db, frozen.plan.environment.image)
-      : (await parent(db, frozen.plan.environment.image)).plan
+    const parentPlan = focused
+      ? await countingParent(db, frozen.plan.environment.image)
+      : guided
+        ? await guidedParent(db, frozen.plan.environment.image)
+        : (await parent(db, frozen.plan.environment.image)).plan
     const feedback = frozen.plan.feedback
     assert(
       (!guided && feedback === 'counterexamples-v2') ||
@@ -341,7 +376,16 @@ async function audit() {
     assert.deepEqual(frozen.plan.total, recovery.limits)
     const path = frozen.evidence.path
     assert(Array.isArray(path.checks))
-    assert.deepEqual(path, await gate(parentPlan.targets[0], parentPlan.handoff, path.checks))
+    assert.deepEqual(
+      path,
+      await gate(
+        parentPlan.targets[0],
+        parentPlan.handoff,
+        path.checks,
+        frozen.plan.countingParent,
+      ),
+    )
+    if (focused) assert.equal(frozen.plan.supportDigest, path.supportDigest)
   }
   for (const row of e)
     if (row.kind === 'decision' && row.detail.check) {
@@ -383,12 +427,22 @@ async function start(args: string[]) {
       evidence.path.deletions.length === 2 && evidence.path.deletions.every((v: Checked) => !v.ok),
     )
   }
-  assert.deepEqual(plan, { ...(await build()), controls: hash(evidence) })
+  assert.deepEqual(plan, sealPlan(await build(), evidence))
   assert(evidence.calls === 0 && evidence.checks.length === plan.targets.length)
   if (carried) {
     assert('handoff' in plan)
     assert(Array.isArray(evidence.path.checks))
-    assert.deepEqual(evidence.path, await gate(plan.targets[0], plan.handoff, evidence.path.checks))
+    assert.deepEqual(
+      evidence.path,
+      await gate(
+        plan.targets[0],
+        plan.handoff,
+        evidence.path.checks,
+        'countingParent' in plan ? plan.countingParent : undefined,
+      ),
+    )
+    if (focused)
+      assert('supportDigest' in plan && plan.supportDigest === evidence.path.supportDigest)
   } else assert(evidence.path.synthetic && evidence.path.dep.used)
   for (const [i, v] of evidence.checks.entries())
     assert(v.id === plan.targets[i].id && v.identity.ok && !v.blank.ok && !v.simple.ok)
@@ -433,6 +487,7 @@ async function replay() {
     )
     workers.add(v.worker)
     if (enhanced) {
+      assert.equal(v.errors, old.errors)
       assert.deepEqual(v.branches, old.branches)
       assert.deepEqual(v.probe?.sites, old.probe?.sites)
       assert.equal(v.probe?.feedback, old.probe?.feedback)
@@ -457,6 +512,7 @@ async function replay() {
 }
 try {
   const [cmd, ...args] = argv
+  if (focused) assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
   if (guided) assert(['status', 'rehearse', 'start', 'audit', 'replay', 'explore'].includes(cmd))
   if (guided && cmd === 'explore') assert(args.length <= 1)
   else if (cmd !== 'start') assert(!args.length)

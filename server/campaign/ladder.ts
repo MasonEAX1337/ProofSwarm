@@ -19,6 +19,7 @@ import {
 import { term, query, type Query, type Checked } from './ladder-lean.ts'
 
 import { alternatives, remember, verifyConstruction } from './exploration.ts'
+import { counting, countingSupport } from './prime-counting.ts'
 import { diagnose, probe } from './counterexamples.ts'
 import { erdos, formatReminder, reserveSeconds } from './erdos358.ts'
 import { soloFirst, route, repairCandidate, repairReserve, type Attempt } from './solo-first.ts'
@@ -47,6 +48,9 @@ export type Plan = {
     | typeof soloFirst.key
     | typeof specialist.key
     | typeof redirected.key
+    | typeof counting.key
+  countingParent?: Split
+  supportDigest?: string
   opening?: Opening
   handoff?: Handoff
   index?: string
@@ -241,7 +245,9 @@ async function execute(
       'Simulation requires a private in-memory ledger',
     )
   const guided = key === redirected.key
-  const carried = guided || key === specialist.key
+  const focused = key === counting.key
+  const carried = focused || guided || key === specialist.key
+  assert(focused === !!p.countingParent && (!focused || p.feedback === 'counterexamples-v2'))
   assert(guided === !!p.opening && (!guided || p.feedback === 'counterexamples-v1'))
   const exploring = p.feedback === 'counterexamples-v2'
   const arithmetic = exploring || p.feedback === 'counterexamples-v1'
@@ -249,13 +255,15 @@ async function execute(
   const routed = key === soloFirst.key || carried
   const extended = routed || key === erdos.key
   const adaptive = extended || simulation
-  const limits = guided
-    ? redirected.limits
-    : carried
-      ? specialist.limits
-      : adaptive
-        ? extensionLimits
-        : fixedLimits
+  const limits = focused
+    ? counting.limits
+    : guided
+      ? redirected.limits
+      : carried
+        ? specialist.limits
+        : adaptive
+          ? extensionLimits
+          : fixedLimits
   const total = carried
     ? limits
     : routed
@@ -766,6 +774,13 @@ async function execute(
       }
       delegated = true
       const role = 'specialist'
+      if (p.countingParent) {
+        const support = await countingSupport(t, p.countingParent, s, check)
+        if (!support) throw new Halt('counting_support_failed')
+        requireValid(sha(support) === p.supportDigest, 'counting_support_drift')
+        record({ countingSupport: sha(support) })
+        feedback.set(role, support)
+      }
       if (p.opening) {
         const { proof, rejection: prior, ledger, certificate } = p.opening
         const q = probe(t, helper(t, s, 0, proof), prior)
@@ -780,7 +795,23 @@ async function execute(
             proof,
         )
       }
-      for (let turn = 0; turn < 2 && calls < limits.calls; turn++) {
+      // Count the full diagnostic stream before clipping the prompt. An invalid reply or a
+      // resource error never resets the counter for consecutive failed repairs.
+      let best = Infinity,
+        stale = 0
+      function stalled(v?: Checked) {
+        if (!focused) return false
+        const errors = v?.errors ?? null
+        if (errors !== null && errors < best) {
+          best = errors
+          stale = 0
+        } else if (calls > 1) stale++
+        record({ repairProgress: { errors, stale } })
+        if (stale < 2) return false
+        allocationStop = 'stalled'
+        return true
+      }
+      for (let turn = 0; turn < (focused ? limits.calls : 2) && calls < limits.calls; turn++) {
         const [answer] = await wave([job(role, s.facts[0], false, s)])
         if (!answer) {
           allocationStop = 'reserve'
@@ -788,8 +819,12 @@ async function execute(
         }
         const proof = valid(answer, role)
         if (retired.has(role)) break
-        if (!proof) continue
+        if (!proof) {
+          if (stalled()) break
+          continue
+        }
         if (/\bpsFact/.test(proof)) {
+          if (stalled()) break
           feedback.set(
             role,
             'Use no external assumptions or helper names. Prove the closed lemma directly.',
@@ -797,11 +832,13 @@ async function execute(
           continue
         }
         const q = query(t, helper(t, s, 0, proof), 'helper')
+        if (focused) q.countErrors = true
         if (duplicate(role, q.code)) break
         const v = await check(q)
         if (!v.ok) {
           rejected.push({ session: role, source: v.source, log: v.log })
           rejection(role, q.code, v)
+          if (stalled(v)) break
           continue
         }
         await confirm(q, v)

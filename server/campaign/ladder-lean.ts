@@ -4,15 +4,22 @@ import { byId } from '../official.ts'
 import { officialWorker, helperWorker } from '../mathlib.ts'
 import { inspectHelper } from '../lemmas.ts'
 import { snapshots, type Branch } from './counterexamples.ts'
+import { signatureSource, parseSignatures } from './prime-counting.ts'
 import { workerBudget } from './erdos358.ts'
 import { rejectionFeedback, locatedDiagnostics, type Diagnostic } from './ladder-recovery.ts'
 import { name, originalType, importLine, direct, type Target } from './assembly.ts'
 
-export type Query = { id: string; kind: 'full' | 'helper' | 'term' | 'snapshot'; code: string }
+export type Query = {
+  id: string
+  kind: 'full' | 'helper' | 'term' | 'snapshot' | 'signatures'
+  code: string
+  countErrors?: true
+}
 export type Checked = Diagnostic & {
   ok: boolean
   source: string
   worker: string
+  errors?: number | null
   feedback?: string
   branches?: Branch[]
   used?: boolean
@@ -79,6 +86,11 @@ export async function runCheck(q: Query, mode?: Mode): Promise<Checked> {
     const log = r.log.match(/^'OMA\.solution' [^\n]+/m)![0]
     return { source, worker: r.worker, ok: r.ok, log, receipt: r.receipt }
   }
+  if (q.kind === 'signatures') {
+    assert(mode === 'adaptive' && q.code === signatureSource(t.official.module))
+    const raw = await helperWorker(t.official.module, q.code, time())
+    return { source, worker: raw.worker, ok: true, log: parseSignatures(raw.code, raw.out) }
+  }
   if (q.kind === 'snapshot') {
     assert(mode === 'adaptive')
     const raw = await helperWorker(t.official.module, q.code, time())
@@ -105,7 +117,14 @@ export async function runCheck(q: Query, mode?: Mode): Promise<Checked> {
     throw Error('Helper infrastructure failure')
   const v = { source, worker: raw.worker, ok: result.ok, log: result.log }
   if (mode === 'adaptive' && !result.ok && raw.code === 1 && q.kind === 'helper') {
-    return { ...v, feedback: locatedDiagnostics(raw.out).feedback }
+    const { sites, feedback } = locatedDiagnostics(raw.out)
+    if (q.countErrors) {
+      const exhausted = /maximum number of heartbeats|timeout|maximum recursion depth/i.test(
+        raw.out,
+      )
+      return { ...v, feedback, errors: exhausted ? null : sites.length }
+    }
+    return { ...v, feedback }
   }
   if (q.kind !== 'term') return v
   assert(result.ok)
