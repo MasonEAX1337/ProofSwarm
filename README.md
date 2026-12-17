@@ -50,6 +50,8 @@ The [adaptive call allocator](docs/left-to-solve-ladder.md#adaptive-call-allocat
 
 The [solo-first strategy](docs/solo-first.md) uses Lean feedback to decide when a persistent writer should request help. A missing reference can trigger a single checked local edit. If progress stalls, the writer can ask up to two helpers to prove a verified reduction. Run `node --test tests/solo-first.test.ts` to exercise these decisions without inference. The strategy is experimental.
 
+[Late delegation](docs/specialist.md) lets the controller isolate one missing lemma from a failed proof even after the planning window closes. Lean checks that the rest of the proof works and uses that assumption before a fresh writer receives the lemma. The controller also recovers clipped diagnostics and stops repeated ineffective submissions within each session.
+
 ## How a proof earns credit
 
 1. **Select.** Fix the original statement, imports, toolchain, exposure history, policy and budget. Check that the statement loads and an incomplete proof fails.

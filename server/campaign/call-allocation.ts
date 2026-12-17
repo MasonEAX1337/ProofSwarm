@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { sha } from '../../verifier/official/pins.ts'
 import { direct, type Target } from './assembly.ts'
 import type { Checked, Query } from './ladder-lean.ts'
-import { errorCount } from './ladder-recovery.ts'
+import { measuredSites } from './ladder-recovery.ts'
 export { errorCount } from './ladder-recovery.ts'
 import { soloFirst, repairReserve } from './solo-first.ts'
 import { erdos, reserveSeconds } from './erdos358.ts'
@@ -177,11 +177,11 @@ export function assess(
     if (!e.detail.check || !e.detail.data) continue
     const q = e.detail.check as Query
     const v = e.detail.data as Checked
-    if (q.kind === 'full' && !e.detail.fresh && !v.ok && !v.probe) {
+    if (q.kind === 'full' && !e.detail.fresh && !v.ok && (!v.probe || v.probe.sites)) {
       const item = wave.find((x) => x.source === v.source && !matched.has(x))
       if (item) {
         matched.add(item)
-        item.errors = errorCount(v.log, extended)
+        item.errors = measuredSites(v, extended)?.length
       }
     }
     if (

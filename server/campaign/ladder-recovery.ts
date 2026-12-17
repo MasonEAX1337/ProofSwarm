@@ -16,51 +16,79 @@ import {
 import type { Checked } from './ladder-lean.ts'
 
 type Probe = { code: number; worker: string; out: string }
-type Diagnostic = { log: string; probe?: { worker: string; digest: string } }
+type Site = [number, number]
+export type Diagnostic = {
+  log: string
+  probe?: { worker: string; digest: string; sites?: Site[]; feedback?: string }
+}
+const exhausted = /maximum number of heartbeats|deterministic.*timeout|maximum recursion depth/i
+function locations(log: string): Site[] {
+  return Array.from(log.matchAll(/^OMASubmission_\d+\.lean:(\d+):(\d+): error:/gm), (m) => [
+    Number(m[1]),
+    Number(m[2]),
+  ])
+}
+// Preserve the primary verdict. Only a complete location list can drive decisions.
+export function measuredSites(v: Diagnostic, extended = true) {
+  if (v.probe) return v.probe.sites
+  if (errorCount(v.log, extended)) return locations(v.log)
+}
+export function locatedDiagnostics(out: string) {
+  const sites: Site[] = []
+  const errors: string[] = []
+  for (const line of out.trim().split('\n')) {
+    const m = JSON.parse(line)
+    if (m.severity !== 'error') continue
+    assert(
+      m.fileName === 'Helper.lean' &&
+        Number.isSafeInteger(m.pos?.line) &&
+        m.pos.line > 0 &&
+        Number.isSafeInteger(m.pos.column) &&
+        m.pos.column >= 0 &&
+        typeof m.data === 'string' &&
+        m.data.length &&
+        !infrastructure.test(m.data),
+      'Invalid Lean diagnostic',
+    )
+    sites.push([m.pos.line, m.pos.column])
+    errors.push('Line ' + m.pos.line + ', column ' + m.pos.column + ': ' + m.data.slice(0, 1400))
+  }
+  assert(errors.length, 'Missing Lean diagnostic')
+  return { sites, feedback: errors.join('\n').slice(0, 5800) }
+}
+const infrastructure =
+  /failed to load|failed to import|unknown module|out of memory|stack overflow|internal error|killed|interrupted|panic/i
 // Called only on official rejections. The official shell retains a 6000-character
-// suffix. Recover the actual error in an isolated diagnostic process when the
-// suffix lost all source locations. This path never grants acceptance.
+// suffix. New plans recover partial suffixes too. Preserve the old response
+// shape when replaying frozen plans. This path never grants acceptance.
 export async function rejectionFeedback(
   log: string,
   probe: () => Promise<Probe>,
+  recoverPartial = false,
 ): Promise<Diagnostic> {
   const prefix = 'does not compile\n'
   const fail = () => Error('Non-mathematical checker failure: ' + log.slice(-550))
-  const infra =
-    /failed to load|failed to import|unknown module|out of memory|stack overflow|internal error|killed|interrupted|panic/i
-  if (infra.test(log)) throw fail()
+  if (infrastructure.test(log)) throw fail()
+  const clipped = log.startsWith(prefix) && Array.from(log.slice(prefix.length)).length === 6000
   if (
-    leanFailure(log) ||
+    (leanFailure(log) && !(clipped && recoverPartial)) ||
     /^lint: /.test(log) ||
     (log.startsWith(prefix) &&
       /maximum number of heartbeats|deterministic timeout|maximum recursion depth/i.test(log))
   )
     return { log }
-  if (!log.startsWith(prefix) || Array.from(log.slice(prefix.length)).length !== 6000) throw fail()
+  if (!clipped) throw fail()
   const raw = await probe()
   if (raw.code !== 1 || !raw.worker) throw fail()
-  const errors: string[] = []
-  for (const line of raw.out.trim().split('\n')) {
-    const m = JSON.parse(line)
-    if (m.severity !== 'error') continue
-    if (
-      m.fileName !== 'Helper.lean' ||
-      !Number.isSafeInteger(m.pos?.line) ||
-      m.pos.line <= 0 ||
-      !Number.isSafeInteger(m.pos.column) ||
-      m.pos.column < 0 ||
-      typeof m.data !== 'string' ||
-      !m.data ||
-      infra.test(m.data)
-    )
-      throw fail()
-    errors.push('Line ' + m.pos.line + ', column ' + m.pos.column + ': ' + m.data.slice(0, 1400))
+  const { sites, feedback } = locatedDiagnostics(raw.out)
+  const receipt = { worker: raw.worker, digest: sha(raw.out) }
+  if (recoverPartial) {
+    const visible = locations(log)
+    if (visible.length)
+      assert.deepEqual(sites.slice(-visible.length), visible, 'Inconsistent Lean diagnostic suffix')
+    return { log, probe: { ...receipt, feedback, ...(exhausted.test(raw.out) ? {} : { sites }) } }
   }
-  if (!errors.length) throw fail()
-  return {
-    log: prefix + errors.join('\n').slice(0, 5800),
-    probe: { worker: raw.worker, digest: sha(raw.out) },
-  }
+  return { log: prefix + feedback, probe: receipt }
 }
 
 const restrictedHints: Record<Restriction, string> = {
@@ -145,11 +173,7 @@ export function replayLog(log: string) {
 }
 
 export function errorCount(log: string, extended = false) {
-  if (
-    extended &&
-    /maximum number of heartbeats|deterministic.*timeout|maximum recursion depth/i.test(log)
-  )
-    return
+  if (extended && exhausted.test(log)) return
   const start = 'does not compile\n'
   if (!log.startsWith(start) || Array.from(log.slice(start.length)).length >= 6000) return
   const n = log.match(/^OMASubmission_\d+\.lean:\d+:\d+: error:/gm)?.length

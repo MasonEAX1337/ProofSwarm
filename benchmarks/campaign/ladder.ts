@@ -25,6 +25,8 @@ import {
 } from '../../server/campaign/ladder.ts'
 import { benchmark, buildIndex, inventoryNames } from './solo-first.ts'
 import { soloFirst } from '../../server/campaign/solo-first.ts'
+import { specialist, qualifyGap } from '../../server/campaign/late-handoff.ts'
+import { parent, benchmarkHandoff } from './specialist.ts'
 import { erdos, submission } from '../../server/campaign/erdos358.ts'
 import {
   shadowAllocation,
@@ -40,6 +42,7 @@ import {
   term,
   type Query,
   type Checked,
+  type Mode,
 } from '../../server/campaign/ladder-lean.ts'
 import {
   assemble,
@@ -53,14 +56,31 @@ import { researchSubmission } from '../../server/proofs.ts'
 
 process.umask(0o077)
 const argv = process.argv.slice(2)
+const carried = argv[0] === 'specialist'
 const routed = argv[0] === 'solo-first'
-const adaptive = routed || argv[0] === 'erdos358'
+const adaptive = carried || routed || argv[0] === 'erdos358'
 const single = adaptive || argv[0] === 'ramsey'
 if (single) argv.shift()
-const key = routed ? soloFirst.key : adaptive ? erdos.key : single ? ramsey.key : prior
-const total = routed ? soloFirst.total : adaptive ? erdos.total : single ? ramsey.total : priorTotal
-const limits = adaptive ? extensionLimits : fixedLimits
-const mode = adaptive ? 'extended' : undefined
+const key = carried
+  ? specialist.key
+  : routed
+    ? soloFirst.key
+    : adaptive
+      ? erdos.key
+      : single
+        ? ramsey.key
+        : prior
+const total = carried
+  ? specialist.limits
+  : routed
+    ? soloFirst.total
+    : adaptive
+      ? erdos.total
+      : single
+        ? ramsey.total
+        : priorTotal
+const limits = carried ? specialist.limits : adaptive ? extensionLimits : fixedLimits
+const mode = carried || routed ? 'adaptive' : adaptive ? 'extended' : undefined
 const dir = join(root, key),
   receipt = join(root, 'receipts', key + '.json')
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
@@ -68,14 +88,12 @@ const preview = (digest: string) => join(root, 'previews', key + '-' + digest + 
 function unused() {
   assert(!db.events(key).length && !existsSync(receipt) && !existsSync(dir), 'Already bound')
 }
-function build() {
+async function build() {
   assertPinned()
-  const previous = single
-    ? { rows: db.events(prior), receipt: read(join(root, 'receipts', prior + '.json')) }
-    : undefined
-  const { targets: ts, history } = targets(key, previous)
   const config = policy([
-    ...(routed
+    ...(carried ? ['benchmarks/campaign/specialist.ts', 'docs/specialist.md'] : []),
+    'server/campaign/late-handoff.ts',
+    ...(routed || carried
       ? [
           'benchmarks/campaign/solo-first.ts',
           'benchmarks/campaign/repair-names.lean',
@@ -99,9 +117,15 @@ function build() {
     'benchmarks/campaign/ladder-worker.ts',
     'docs/left-to-solve-ladder.md',
   ])
+  const common = { ...config, limits, total, versions }
+  if (carried) return { ...(await parent(db, config.environment.image)).plan, ...common }
+  const previous = single
+    ? { rows: db.events(prior), receipt: read(join(root, 'receipts', prior + '.json')) }
+    : undefined
+  const { targets: ts, history } = targets(key, previous)
   return {
     ...(routed
-      ? { study: soloFirst.key, feedback: 'solo-first' as const, index: hash(inventoryNames()) }
+      ? { study: soloFirst.key, feedback: 'adaptive-v2' as const, index: hash(inventoryNames()) }
       : adaptive
         ? { study: erdos.key, feedback: 'diagnostic-v3' as const }
         : single
@@ -109,13 +133,10 @@ function build() {
           : { feedback: 'diagnostic-v2' as const }),
     targets: ts,
     history,
-    ...config,
-    limits,
-    total,
-    versions,
+    ...common,
   }
 }
-function independent(q: Query, workerMode: 'diagnostic' | 'extended' | undefined = mode): Checked {
+function independent(q: Query, workerMode: Mode | undefined = mode): Checked {
   const home = mkdtempSync(join(tmpdir(), 'proofswarm-lts-'))
   try {
     const host = execFileSync(
@@ -167,15 +188,15 @@ async function exercise(t: Target) {
 }
 async function rehearse() {
   unused()
-  const b = build(),
+  const b = await build(),
     checks = []
   for (const t of b.targets) {
     checks.push(await preflight(t, mode))
     console.error('Passed statement and controls', t.id)
   }
-  const path = await exercise(b.targets[0])
+  const path = 'handoff' in b ? await gate(b.targets[0], b.handoff) : await exercise(b.targets[0])
   const evidence = { calls: 0, checks, path }
-  assert.deepEqual(build(), b)
+  assert.deepEqual(await build(), b)
   const plan = { ...b, controls: hash(evidence) },
     manifest = hash(plan)
   mkdirSync(join(root, 'previews'), { recursive: true, mode: 0o700 })
@@ -188,7 +209,21 @@ async function rehearse() {
     limits,
     total,
     environment: b.environment,
+    ...('handoff' in b
+      ? { source: b.handoff.source, statement: sha(b.handoff.split.facts[0]) }
+      : {}),
   }
+}
+async function gate(t: Target, h: NonNullable<Plan['handoff']>, recorded?: Checked[]) {
+  const checks: Checked[] = []
+  const passed = await qualifyGap(t, h.split, async (q) => {
+    const v = recorded ? recorded[checks.length] : independent(q)
+    assert(v?.worker && v.source === sha(q.code) && !checks.some((x) => x.worker === v.worker))
+    checks.push(v)
+    return v
+  })
+  assert(passed && checks.length === 4)
+  return { source: h.source, checks }
 }
 function live(p: Plan) {
   const sessions = new Map<string, ReturnType<typeof writerProcess>>()
@@ -206,7 +241,9 @@ function live(p: Plan) {
           response,
           cumulative: _,
           ...meta
-        } = await sessions.get(session)!.ask(prompt, 900000)
+        } = await sessions
+          .get(session)!
+          .ask(prompt, carried ? specialist.writerSeconds * 1000 : 900000)
         const parsed: ReturnType<typeof submission> = adaptive
           ? submission(response)
           : researchSubmission(response)
@@ -262,6 +299,16 @@ async function audit() {
   const frozen = read(preview(String(r.manifest)))
   assert.equal(hash(frozen.plan), r.manifest)
   assert.equal(hash(frozen.evidence), frozen.plan.controls)
+  if (carried) {
+    const parentPlan = (await parent(db, frozen.plan.environment.image)).plan
+    for (const [field, value] of Object.entries(parentPlan))
+      assert.deepEqual(frozen.plan[field], value)
+    assert.deepEqual(frozen.plan.limits, specialist.limits)
+    assert.deepEqual(frozen.plan.total, specialist.limits)
+    const path = frozen.evidence.path
+    assert(Array.isArray(path.checks))
+    assert.deepEqual(path, await gate(parentPlan.targets[0], parentPlan.handoff, path.checks))
+  }
   for (const row of e)
     if (row.kind === 'decision' && row.detail.check) {
       const q = row.detail.check as Query
@@ -284,7 +331,7 @@ async function start(args: string[]) {
   assert(!process.env.CI && (await signedIn()), 'ChatGPT authentication required')
   const { plan, evidence } = read(preview(digest))
   assert.equal(hash(plan), digest)
-  if (single) assert.equal((await replayLedger(db, prior)).status, 'halted')
+  if (single && !carried) assert.equal((await replayLedger(db, prior)).status, 'halted')
   if (routed) {
     const last = await replayLedger(db, erdos.key)
     assert(
@@ -292,7 +339,7 @@ async function start(args: string[]) {
         last.ledger === read(join(root, 'receipts', erdos.key + '.json')).ledger,
     )
   }
-  if (adaptive) {
+  if (adaptive && !carried) {
     const previous = await replayLedger(db, ramsey.key)
     assert(
       previous.status === 'halted' &&
@@ -302,13 +349,13 @@ async function start(args: string[]) {
       evidence.path.deletions.length === 2 && evidence.path.deletions.every((v: Checked) => !v.ok),
     )
   }
-  assert.deepEqual(plan, { ...build(), controls: hash(evidence) })
-  assert(
-    evidence.calls === 0 &&
-      evidence.path.synthetic &&
-      evidence.path.dep.used &&
-      evidence.checks.length === plan.targets.length,
-  )
+  assert.deepEqual(plan, { ...(await build()), controls: hash(evidence) })
+  assert(evidence.calls === 0 && evidence.checks.length === plan.targets.length)
+  if (carried) {
+    assert('handoff' in plan)
+    assert(Array.isArray(evidence.path.checks))
+    assert.deepEqual(evidence.path, await gate(plan.targets[0], plan.handoff, evidence.path.checks))
+  } else assert(evidence.path.synthetic && evidence.path.dep.used)
   for (const [i, v] of evidence.checks.entries())
     assert(v.id === plan.targets[i].id && v.identity.ok && !v.blank.ok && !v.simple.ok)
   mkdirSync(join(dir, 'sources'), { recursive: true, mode: 0o700 })
@@ -326,7 +373,9 @@ async function replay() {
   const ev = db.events(key)
   const workers = new Set(
     ev.flatMap((e) =>
-      e.kind === 'decision' && e.detail.data ? [(e.detail.data as Checked).worker] : [],
+      e.kind === 'decision' && e.detail.data
+        ? [(e.detail.data as Checked).worker, (e.detail.data as Checked).probe?.worker]
+        : [],
     ),
   )
   const results = []
@@ -336,7 +385,10 @@ async function replay() {
       old = e.detail.data as Checked
     const code = readFileSync(join(dir, 'sources', old.source + '.lean'), 'utf8')
     assert.equal(code, q.code)
-    const v = independent({ ...q, code })
+    const v = independent(
+      { ...q, code },
+      p.feedback === 'adaptive-v2' ? 'adaptive' : adaptive ? 'extended' : undefined,
+    )
     assert(
       !workers.has(v.worker) &&
         v.source === old.source &&
@@ -345,6 +397,15 @@ async function replay() {
         replayLog(v.log) === replayLog(old.log),
     )
     workers.add(v.worker)
+    if (p.feedback === 'adaptive-v2') {
+      assert.deepEqual(v.probe?.sites, old.probe?.sites)
+      assert.equal(v.probe?.feedback, old.probe?.feedback)
+      assert.equal(v.feedback, old.feedback)
+      if (v.probe) {
+        assert(!workers.has(v.probe.worker))
+        workers.add(v.probe.worker)
+      }
+    }
     results.push(v)
   }
   const data = { ledger: r.ledger, results, calls: 0 }
@@ -367,12 +428,16 @@ try {
       : cmd === 'audit'
         ? await audit()
         : await runner(db).run(key, async () => {
+            if (carried && cmd === 'benchmark') {
+              assertPinned()
+              return benchmarkHandoff(db, environment().image, independent)
+            }
             if (routed && cmd === 'index') return buildIndex()
             if (routed && cmd === 'benchmark') return benchmark(db, inventoryNames(), independent)
             if (cmd === 'rehearse') return rehearse()
             if (cmd === 'start') return start(args)
             if (cmd === 'replay') return replay()
-            if (cmd === 'comparison' && adaptive) {
+            if (cmd === 'comparison' && adaptive && !carried) {
               await audit()
               return compareCheckpoint(db.events(key))
             }

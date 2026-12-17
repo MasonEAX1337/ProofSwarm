@@ -4,18 +4,17 @@ import { byId } from '../official.ts'
 import { officialWorker, helperWorker } from '../mathlib.ts'
 import { inspectHelper } from '../lemmas.ts'
 import { workerBudget } from './erdos358.ts'
-import { rejectionFeedback } from './ladder-recovery.ts'
+import { rejectionFeedback, locatedDiagnostics, type Diagnostic } from './ladder-recovery.ts'
 import { name, originalType, importLine, direct, type Target } from './assembly.ts'
 
 export type Query = { id: string; kind: 'full' | 'helper' | 'term'; code: string }
-export type Checked = {
+export type Checked = Diagnostic & {
   ok: boolean
   source: string
   worker: string
-  log: string
+  feedback?: string
   used?: boolean
   receipt?: unknown
-  probe?: { worker: string; digest: string }
 }
 export function query(t: Target, code: string, kind: Query['kind'] = 'full'): Query {
   return { id: t.id, code, kind }
@@ -42,11 +41,16 @@ export function term(t: Target, code: string, count: number, partialIndex?: numb
     'term',
   )
 }
-export async function runCheck(q: Query, mode?: 'diagnostic' | 'extended'): Promise<Checked> {
+export type Mode = 'diagnostic' | 'extended' | 'adaptive'
+export async function runCheck(q: Query, mode?: Mode): Promise<Checked> {
   if (mode === 'diagnostic') assert(q.kind === 'helper')
   const start = Date.now()
   const time = () =>
-    mode === 'extended' ? workerBudget(Date.now() - start) : mode === 'diagnostic' ? 360000 : 180000
+    mode === 'extended' || mode === 'adaptive'
+      ? workerBudget(Date.now() - start)
+      : mode === 'diagnostic'
+        ? 360000
+        : 180000
   const t = byId(q.id)
   assert(
     t?.official && !t.official.reference && q.code.startsWith('import ' + t.official.module + '\n'),
@@ -55,8 +59,15 @@ export async function runCheck(q: Query, mode?: 'diagnostic' | 'extended'): Prom
   if (q.kind === 'full') {
     const r = await officialWorker(t, q.code, time())
     if (!r.ok) {
-      const why = await rejectionFeedback(r.log, () =>
-        helperWorker(t.official!.module, q.code + '#print axioms OMA.solution\n', time()),
+      const why = await rejectionFeedback(
+        r.log,
+        () =>
+          helperWorker(
+            t.official!.module,
+            mode === 'adaptive' ? q.code : q.code + '#print axioms OMA.solution\n',
+            time(),
+          ),
+        mode === 'adaptive',
       )
       if (why.probe) assert.notEqual(r.worker, why.probe.worker)
       return { source, worker: r.worker, ok: false, ...why }
@@ -78,6 +89,9 @@ export async function runCheck(q: Query, mode?: 'diagnostic' | 'extended'): Prom
   )
     throw Error('Helper infrastructure failure')
   const v = { source, worker: raw.worker, ok: result.ok, log: result.log }
+  if (mode === 'adaptive' && !result.ok && raw.code === 1 && q.kind === 'helper') {
+    return { ...v, feedback: locatedDiagnostics(raw.out).feedback }
+  }
   if (q.kind !== 'term') return v
   assert(result.ok)
   const line = q.code.split('\n').findIndex((x) => x === 'run_cmd do') + 1
@@ -93,7 +107,7 @@ export async function runCheck(q: Query, mode?: 'diagnostic' | 'extended'): Prom
   return { ...v, used: reports[0].data === 'all dependencies present' }
 }
 
-export async function preflight(t: Target, mode?: 'extended') {
+export async function preflight(t: Target, mode?: 'extended' | 'adaptive') {
   const identity = query(
     t,
     importLine(t) +

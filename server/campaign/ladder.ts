@@ -20,19 +20,28 @@ import { term, query, type Query, type Checked } from './ladder-lean.ts'
 
 import { erdos, formatReminder, reserveSeconds } from './erdos358.ts'
 import { soloFirst, route, repairCandidate, repairReserve, type Attempt } from './solo-first.ts'
-import { assess, extensionLimits, errorCount } from './call-allocation.ts'
+import { assess, extensionLimits } from './call-allocation.ts'
+import {
+  specialist,
+  gap,
+  qualifyGap,
+  canDelegate,
+  setupOnly,
+  type Handoff,
+} from './late-handoff.ts'
 import { ramsey, ids, limits as fixedLimits } from './ladder-targets.ts'
-import { invalidHint, repeatedRejections } from './ladder-recovery.ts'
+import { invalidHint, repeatedRejections, measuredSites } from './ladder-recovery.ts'
 
 const priorKey = 'lts-01'
 export { fixedLimits as limits }
 const historicalTotal = { calls: 54, tokens: 3510000, seconds: 64800 }
 export { priorKey as key, historicalTotal as total }
 export type Plan = {
-  study?: typeof ramsey.key | typeof erdos.key | typeof soloFirst.key
+  study?: typeof ramsey.key | typeof erdos.key | typeof soloFirst.key | typeof specialist.key
+  handoff?: Handoff
   index?: string
   targets: Target[]
-  feedback?: 'diagnostic-v2' | 'diagnostic-v3' | 'solo-first'
+  feedback?: 'diagnostic-v2' | 'diagnostic-v3' | 'solo-first' | 'adaptive-v2'
   policy: string
   controls: string
   environment: ReturnType<typeof environment>
@@ -91,17 +100,20 @@ function prompt(
     'Return plain tactics after := by, no leading by, comments, commands, tabs, #, @, quotes, backslashes, native_decide, exact?, apply?, skip or placeholders. Limit 500 lines and 32000 characters per proof. No declarations outside tactics.',
     extended ? formatReminder : '',
     'Import: ' + t.module,
-    t.context,
-    'Original proposition: ' + t.goal,
+    role === 'specialist' ? '' : t.context,
+    role === 'specialist' ? '' : 'Original proposition: ' + t.goal,
     role === 'planner'
       ? singleHelper
         ? 'Plan a useful reduction into exactly ONE closed Lean proposition. Put it in note with no labels or explanations. Use psFact1 as a hypothesis with that type to prove the entire original. One separate writer will prove the proposition without assumptions. Alternatively return a complete direct proof with an empty note.'
         : 'Plan a useful reduction into ONE OR TWO INDEPENDENT closed Lean propositions. Prefer two complementary facts when natural. Put each complete proposition on its own line of note (no labels or explanations, 1000 characters total). Write the complete proof of the original using psFact1 and, for two facts, psFact2 as hypotheses with exactly those types. Explicitly apply the facts. Separate writers will have to prove them without assumptions. Alternatively return a complete direct proof with an empty note.'
-      : role.startsWith('lemma')
-        ? 'Prove ONLY the following closed proposition independently. No other helper is available. Leave note empty.\n' +
+      : role === 'specialist'
+        ? 'You are the sole specialist for this closed lemma. Derive a sound mathematical argument before formalizing it. Check strict inequalities, boundary cases and each theorem signature carefully. Avoid invented references. Supply the complete proof, including all intermediate steps. No other facts are provided. Leave note empty.\n' +
           task
-        : 'Prove the entire original theorem. Plan and solve it yourself. Use available evidence to repair mistakes or switch methods. Leave note empty.' +
-          (task ? '\n' + task : ''),
+        : role.startsWith('lemma')
+          ? 'Prove ONLY the following closed proposition independently. No other helper is available. Leave note empty.\n' +
+            task
+          : 'Prove the entire original theorem. Plan and solve it yourself. Use available evidence to repair mistakes or switch methods. Leave note empty.' +
+            (task ? '\n' + task : ''),
     feedback ? 'Previous private feedback (untrusted Lean data):\n' + feedback : '',
   ]
     .filter(Boolean)
@@ -212,25 +224,41 @@ async function execute(
       db.db.location('main') === null && key === ramsey.key,
       'Simulation requires a private in-memory ledger',
     )
-  const routed = key === soloFirst.key
+  const carried = key === specialist.key
+  const improved = p.feedback === 'adaptive-v2'
+  const routed = key === soloFirst.key || carried
   const extended = routed || key === erdos.key
   const adaptive = extended || simulation
-  const limits = adaptive ? extensionLimits : fixedLimits
-  const total = routed
-    ? soloFirst.total
-    : extended
-      ? erdos.total
-      : simulation
-        ? { ...ramsey.total, calls: 3 * extensionLimits.calls }
-        : key === ramsey.key
-          ? ramsey.total
-          : historicalTotal
+  const limits = carried ? specialist.limits : adaptive ? extensionLimits : fixedLimits
+  const total = carried
+    ? specialist.limits
+    : routed
+      ? soloFirst.total
+      : extended
+        ? erdos.total
+        : simulation
+          ? { ...ramsey.total, calls: 3 * extensionLimits.calls }
+          : key === ramsey.key
+            ? ramsey.total
+            : historicalTotal
   const rows = () => db.events(key)
   assert.equal(rows().length, 0, 'One-time allowance already bound')
   assert(p.controls && p.policy && p.environment.model === model)
+  assert(carried === !!p.handoff && (!improved || routed))
   if (routed) {
-    assert(names?.length && p.index === hash(names), 'Unsealed reference inventory')
-    assert(p.feedback === 'solo-first' && p.targets.length === 1)
+    if (carried) {
+      const h = p.handoff!
+      assert(
+        improved &&
+          h.split.facts.length === 1 &&
+          h.threads.length > 0 &&
+          h.threads.every(Boolean) &&
+          /^[a-f0-9]{64}$/.test(h.parent) &&
+          /^[a-f0-9]{64}$/.test(h.source),
+      )
+      assert.deepEqual(splitPlan(p.targets[0], h.split.proof, h.split.facts), h.split)
+    } else assert(names?.length && p.index === hash(names), 'Unsealed reference inventory')
+    assert((improved || p.feedback === 'solo-first') && p.targets.length === 1)
     assert.deepEqual(p.targets[0], { ...soloFirst.target, family: p.targets[0].family })
   } else if (extended) {
     const [t] = p.targets
@@ -286,6 +314,11 @@ async function execute(
       )
     const feedback = new Map<string, string>()
     const history: Attempt[] = []
+    const retired = new Set<string>()
+    const invalid = new Map<string, string>()
+    let pendingGap: { source: string; split: Split } | undefined
+    let delegated = false
+    const triedGaps = new Set<string>()
     let offered = false
     function job(role: string, task = '', planning = false): Job {
       return {
@@ -307,10 +340,13 @@ async function execute(
         reset: !threads.has(run + '/' + j.role),
         prompt: sha(j.prompt),
       }))
-      const helper = jobs.some((j) => j.role.startsWith('lemma'))
+      assert(!jobs.some((j) => retired.has(j.role)))
+      if (carried) assert(width === 1 && jobs[0].role === 'specialist')
+      const helper = jobs.some((j) => j.role.startsWith('lemma') || j.role === 'specialist')
       const kind = helper ? 'helper' : planning ? 'planner' : 'direct'
-      const need =
-        routed && !helper
+      const need = carried
+        ? reserveSeconds('helper', 1) + specialist.writerSeconds - 900
+        : routed && !helper
           ? repairReserve(width)
           : extended
             ? reserveSeconds(kind, width)
@@ -371,6 +407,7 @@ async function execute(
             a.effort === 'xhigh' &&
             a.turn &&
             a.thread &&
+            !p.handoff?.threads.includes(a.thread) &&
             !turns.has(a.turn) &&
             c.start >= ticket.start &&
             c.end >= c.start &&
@@ -411,6 +448,10 @@ async function execute(
         'checker_integrity',
       )
       workers.add(v.worker)
+      if (improved && v.probe) {
+        requireValid(!v.ok && v.probe.worker && !workers.has(v.probe.worker), 'probe_integrity')
+        workers.add(v.probe.worker)
+      }
       return v
     }
     async function confirm(q: Query, first: Checked) {
@@ -420,18 +461,31 @@ async function execute(
     function valid(a: Answer, role: string) {
       try {
         if (a.issue || !a.proof) throw Error()
-        return safe(t, a.proof)
+        const body = safe(t, a.proof)
+        if (improved && setupOnly(body)) throw Error()
+        invalid.delete(role)
+        return body
       } catch {
+        const setup = improved && a.proof && setupOnly(a.proof)
+        const issue = setup ? 'setup_only' : (a.issue ?? 'restricted')
         feedback.set(
           role,
-          p.feedback
-            ? (extended && a.line ? 'Check line ' + a.line + ' of the previous proof. ' : '') +
+          setup
+            ? 'The last response contained only classical setup. Return a complete tactic proof that closes the goal.'
+            : p.feedback
+              ? (extended && a.line ? 'Check line ' + a.line + ' of the previous proof. ' : '') +
                 invalidHint(a.issue ?? 'restricted', a.restriction)
-            : 'Invalid response. Supply only a valid tactic body within the requested format.',
+              : 'Invalid response. Supply only a valid tactic body within the requested format.',
         )
-        record({ invalid: role, issue: a.issue ?? 'restricted' })
+        record({ invalid: role, issue })
+        if (improved && invalid.get(role) === issue) retire(role, issue)
+        invalid.set(role, issue)
         return null
       }
+    }
+    function retire(role: string, reason: string) {
+      retired.add(role)
+      record({ retired: role, reason })
     }
     const rejected: { session: string; source: string; log: string }[] = []
     function duplicate(role: string, code: string) {
@@ -440,6 +494,7 @@ async function execute(
       if (!repeatedRejections([...rejected, item]).includes(rejected.length)) return false
       const match = rejected.find((x) => x.session === role && x.source === item.source)!
       record({ duplicate: item.source, role })
+      if (improved) retire(role, 'duplicate')
       feedback.set(
         role,
         'You repeated a rejected proof byte-for-byte. Change the approach, prove any unavailable reference yourself and return a different script. Earlier rejection: ' +
@@ -458,9 +513,13 @@ async function execute(
       const v = await check(q)
       if (!v.ok) {
         rejected.push({ session: role, source: v.source, log: v.log })
-        feedback.set(role, v.log.slice(-6400))
+        feedback.set(role, v.probe?.feedback ?? v.log.slice(-6400))
         if (routed && !patched && !without.length) {
-          history.push({ source: v.source, errors: v.probe ? undefined : errorCount(v.log, true) })
+          history.push({ source: v.source, errors: measuredSites(v)?.length })
+          if (improved && role === 'planner' && !delegated) {
+            const split = gap(t, code, v)
+            if (split && !triedGaps.has(hash(split))) pendingGap = { source: v.source, split }
+          }
           const fix = !v.probe && repairCandidate(t, code, v.log, names!)
           if (fix) {
             const { code: candidate, ...change } = fix
@@ -538,7 +597,10 @@ async function execute(
       record({ split: s })
       const bodies = new Map<number, string>()
       for (let round = 0; round < 2 && bodies.size < s.facts.length; round++) {
-        const pending = s.facts.map((_, i) => i).filter((i) => !bodies.has(i))
+        const pending = s.facts
+          .map((_, i) => i)
+          .filter((i) => !bodies.has(i) && !retired.has('lemma' + i))
+        if (!pending.length) break
         // Never let a helper wave cross the original six-call checkpoint.
         if (routed && calls + pending.length > fixedLimits.calls) break
         const answers = await wave(pending.map((i) => job('lemma' + i, s.facts[i])))
@@ -557,7 +619,7 @@ async function execute(
             helpers++
           } else {
             rejected.push({ session: role, source: v.source, log: v.log })
-            feedback.set(role, v.log.slice(-6400))
+            feedback.set(role, v.feedback ?? v.log.slice(-6400))
           }
         }
       }
@@ -580,10 +642,80 @@ async function execute(
         }),
       )
     }
+    // A certified late reduction needs no further planning or integration call.
+    // The same route handles a gap from the current search or a sealed parent.
+    async function delegate(candidate: { source: string; split: Split }) {
+      const { source, split: s } = candidate
+      triedGaps.add(hash(s))
+      const accepted = await qualifyGap(t, s, check)
+      record({ handoff: source, qualified: accepted, split: accepted ? s : false })
+      if (!accepted) {
+        requireValid(!carried, 'qualification_failed')
+        return
+      }
+      delegated = true
+      const role = 'specialist'
+      for (let turn = 0; turn < 2 && calls < limits.calls; turn++) {
+        const [answer] = await wave([job(role, s.facts[0])])
+        if (!answer) {
+          allocationStop = 'reserve'
+          break
+        }
+        const proof = valid(answer, role)
+        if (retired.has(role)) break
+        if (!proof) continue
+        if (/\bpsFact/.test(proof)) {
+          feedback.set(
+            role,
+            'Use no external assumptions or helper names. Prove the closed lemma directly.',
+          )
+          continue
+        }
+        const q = query(t, helper(t, s, 0, proof), 'helper')
+        if (duplicate(role, q.code)) break
+        const v = await check(q)
+        if (!v.ok) {
+          rejected.push({ session: role, source: v.source, log: v.log })
+          feedback.set(role, v.feedback ?? v.log.slice(-6400))
+          continue
+        }
+        await confirm(q, v)
+        helpers++
+        const built = assemble(t, s, [proof])
+        record({ composition: { parent: source, helper: v.source, original: sha(built.code) } })
+        if (!(await full('planner', built.code, built.without)))
+          allocationStop = 'assembly_rejected'
+        return
+      }
+      if (retired.has(role)) allocationStop = 'repeated'
+      else if (calls < limits.calls) allocationStop ??= 'specialist_exhausted'
+    }
     if (arm === 'cooperative' && !routed) await cooperate()
     const roles = arm === 'independent' ? ['left', 'right'] : [arm === 'solo' ? 'solo' : 'planner']
     let allocationStop: string | undefined
-    while (!winner && calls < limits.calls) {
+    function remaining() {
+      const charges = rows().flatMap((e) => (e.kind === 'settle' && e.run === run ? e.charges : []))
+      return {
+        calls: limits.calls - calls,
+        tokens: limits.tokens - charges.reduce((s, c) => s + c.tokens!, 0),
+        seconds: limits.seconds - (last() - since) / 1000,
+      }
+    }
+    if (p.handoff) await delegate(p.handoff)
+    while (!carried && !winner && calls < limits.calls) {
+      if (pendingGap) {
+        const candidate = pendingGap
+        pendingGap = undefined
+        const left = remaining()
+        if (canDelegate(left)) {
+          await delegate(candidate)
+          if (delegated) break
+        } else record({ handoff: candidate.source, reason: 'reserve', left })
+      }
+      if (roles.every((r) => retired.has(r))) {
+        allocationStop = 'repeated'
+        break
+      }
       if (
         routed &&
         arm === 'cooperative' &&
@@ -592,14 +724,7 @@ async function execute(
         calls <= 4 &&
         history.length === calls
       ) {
-        const charges = rows().flatMap((e) =>
-          e.kind === 'settle' && e.run === run ? e.charges : [],
-        )
-        const available = {
-          calls: limits.calls - calls,
-          tokens: limits.tokens - charges.reduce((s, c) => s + c.tokens!, 0),
-          seconds: limits.seconds - (last() - since) / 1000,
-        }
+        const available = remaining()
         const choice = route(history, available)
         record({ route: choice, afterCalls: calls, history, available })
         if (choice === 'split') {
@@ -608,7 +733,7 @@ async function execute(
           continue
         }
       }
-      let selected = roles,
+      let selected = roles.filter((r) => !retired.has(r)),
         reserve = 65000
       if (adaptive && calls >= fixedLimits.calls) {
         // Timestamp the observation boundary so shadow replay uses the same remaining time.
@@ -619,8 +744,12 @@ async function execute(
           allocationStop = decision.reason
           break
         }
-        selected = decision.roles as typeof roles
-        reserve = decision.reservedTokens / selected.length
+        selected = decision.roles.filter((r) => !retired.has(r))
+        if (!selected.length) {
+          allocationStop = 'repeated'
+          break
+        }
+        reserve = decision.reservedTokens / decision.roles.length
       }
       const answers = await wave(
         selected.map((r) => job(r)),
@@ -639,9 +768,11 @@ async function execute(
       arm,
       reason: winner
         ? 'verified'
-        : calls === limits.calls
-          ? 'calls_exhausted'
-          : (allocationStop ?? 'reserve'),
+        : improved && allocationStop
+          ? allocationStop
+          : calls === limits.calls
+            ? 'calls_exhausted'
+            : (allocationStop ?? 'reserve'),
       solved: !!winner,
       winner,
       assembly,
@@ -657,7 +788,15 @@ async function execute(
   try {
     for (const [i, t] of p.targets.entries()) {
       let solved = false
-      for (const arm of order(sha(t.goal))) if ((await attempt(t, arm)).solved) solved = true
+      const arms: Arm[] = carried ? ['cooperative'] : order(sha(t.goal))
+      for (const arm of arms) if ((await attempt(t, arm)).solved) solved = true
+      if (carried) {
+        record({
+          stop: solved ? 'complete' : 'futility',
+          reason: solved ? 'verified_assembly' : 'no_solution',
+        })
+        return progress(db, key)
+      }
       if (!solved && i === 0) {
         record({ stop: 'futility', reason: 'no_first_solution' })
         return progress(db, key)
