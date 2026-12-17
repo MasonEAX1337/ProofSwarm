@@ -4,6 +4,9 @@ import assert from 'node:assert/strict'
 import { sha } from '../../verifier/official/pins.ts'
 import { direct, type Target } from './assembly.ts'
 import type { Checked, Query } from './ladder-lean.ts'
+import { errorCount } from './ladder-recovery.ts'
+export { errorCount } from './ladder-recovery.ts'
+import { soloFirst, repairReserve } from './solo-first.ts'
 import { erdos, reserveSeconds } from './erdos358.ts'
 import { limits } from './ladder-targets.ts'
 import type { BudgetLedger } from '../forecast/ledger.ts'
@@ -21,20 +24,19 @@ type Inputs = {
   state: 'verified' | 'checked' | 'fault'
   elapsedMs: number
   extended?: boolean
+  pendingIntegration?: boolean
+  repairs?: boolean
 }
 export const extensionLimits = { ...limits, calls: 2 * limits.calls }
-export function errorCount(log: string, extended = false) {
-  if (
-    extended &&
-    /maximum number of heartbeats|deterministic.*timeout|maximum recursion depth/i.test(log)
-  )
-    return
-  const start = 'does not compile\n'
-  if (!log.startsWith(start) || Array.from(log.slice(start.length)).length >= 6000) return
-  const n = log.match(/^OMASubmission_\d+\.lean:\d+:\d+: error:/gm)?.length
-  if (n && n === log.match(/error:/g)?.length) return n
-}
-export function allocate({ arm, history, state, elapsedMs, extended }: Inputs) {
+export function allocate({
+  arm,
+  history,
+  state,
+  elapsedMs,
+  extended,
+  pendingIntegration,
+  repairs,
+}: Inputs) {
   const stop = (reason: string) => ({ roles: [] as string[], reason, reservedTokens: 0 })
   if (
     state === 'fault' ||
@@ -55,10 +57,17 @@ export function allocate({ arm, history, state, elapsedMs, extended }: Inputs) {
   const ranked = candidates
     .flatMap((role) => {
       const own = history.filter((x) => x.role === role)
-      const last = own.at(-1)
+      // A deferred split may use call six for the first checked prerequisite.
+      // In that case the most recent direct submission predates the planning turn.
+      const pending =
+        role === 'planner' &&
+        pendingIntegration &&
+        history.length === limits.calls &&
+        history.some((x) => x.confirmed)
+      const last = own.at(pending ? -2 : -1)
       if (!last?.source || !Number.isSafeInteger(last.errors) || !last.errors || last.errors < 1)
         return []
-      const earlier = own.slice(0, -1)
+      const earlier = own.slice(0, pending ? -2 : -1)
       if (earlier.some((x) => x.source === last.source)) return []
       const best = Math.min(...earlier.flatMap((x) => (x.errors ? [x.errors] : [])))
       const gain = Number.isFinite(best) && best > last.errors
@@ -85,7 +94,11 @@ export function allocate({ arm, history, state, elapsedMs, extended }: Inputs) {
   for (const x of ranked) {
     const next = Math.max(perCall, x.reserve)
     if (
-      (extended && seconds < reserveSeconds('direct', roles.length + 1)) ||
+      (extended &&
+        seconds <
+          (repairs
+            ? repairReserve(roles.length + 1)
+            : reserveSeconds('direct', roles.length + 1))) ||
       history.length + roles.length + 1 > extensionLimits.calls ||
       (roles.length + 1) * next > left
     )
@@ -186,7 +199,31 @@ export function assess(
     previous = v
   }
   if (pending) state = 'fault'
-  const decision = allocate({ arm, elapsedMs: now - first.time, state, history, extended })
+  const split = local.findLastIndex((e) => e.kind === 'decision' && !!e.detail.split)
+  const repairs =
+    rows[0]?.kind === 'decision' &&
+    (rows[0].detail.plan as { study?: string })?.study === soloFirst.key
+  const pendingIntegration =
+    split >= 0 &&
+    repairs &&
+    !local
+      .slice(split + 1)
+      .some(
+        (e) =>
+          e.kind === 'reserve' &&
+          (e.request.context.jobs as { session: string }[]).some((j) =>
+            j.session.endsWith('/planner'),
+          ),
+      )
+  const decision = allocate({
+    arm,
+    elapsedMs: now - first.time,
+    state,
+    history,
+    extended,
+    pendingIntegration,
+    repairs,
+  })
   return { run, afterCalls: history.length, ...decision }
 }
 
@@ -225,7 +262,9 @@ export function compareCheckpoint(rows: Rows) {
     end = rows.at(-1)
   assert(
     first?.kind === 'decision' &&
-      (first.detail.plan as { study: string }).study === erdos.key &&
+      [erdos.key, soloFirst.key].some(
+        (key) => key === (first.detail.plan as { study: string }).study,
+      ) &&
       end?.kind === 'decision' &&
       end.detail.stop,
   )
@@ -262,6 +301,19 @@ export function compareCheckpoint(rows: Rows) {
     const final = tally(events, false)
     const six = checkpoint < 0 ? final : tally(events.slice(0, checkpoint + 1), true)
     assert(six.calls <= limits.calls)
+    const choices = events.flatMap((e) =>
+      e.kind === 'decision' && e.detail.route
+        ? [{ afterCalls: e.detail.afterCalls, action: e.detail.route }]
+        : [],
+    )
+    const edits = events.flatMap((e) =>
+      e.kind === 'decision' && e.detail.repair ? [e.detail.repair as { candidate: string }] : [],
+    )
+    const settled = rows[result]
+    const outcome =
+      settled?.kind === 'decision'
+        ? (settled.detail.result as { winner: string | null; helpers: number; assembly: boolean })
+        : undefined
     const decisions = events.flatMap((e) =>
       e.kind === 'decision' && e.detail.allocation ? [e.detail.allocation] : [],
     )
@@ -275,6 +327,19 @@ export function compareCheckpoint(rows: Rows) {
           final.tokens === null || six.tokens === null ? null : final.tokens - six.tokens,
         extraMs: final.elapsedMs - six.elapsedMs,
         decisions,
+        ...((first.detail.plan as { study: string }).study === soloFirst.key
+          ? {
+              routing: {
+                choices,
+                proposedRepairs: edits.length,
+                wonByRepair: outcome
+                  ? edits.some((edit) => edit.candidate === outcome.winner)
+                  : null,
+                checkedHelpers: outcome?.helpers ?? null,
+                assembled: outcome?.assembly ?? null,
+              },
+            }
+          : {}),
       },
     ]
   })

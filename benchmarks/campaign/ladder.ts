@@ -23,6 +23,8 @@ import {
   type Plan,
   type IO,
 } from '../../server/campaign/ladder.ts'
+import { benchmark, buildIndex, inventoryNames } from './solo-first.ts'
+import { soloFirst } from '../../server/campaign/solo-first.ts'
 import { erdos, submission } from '../../server/campaign/erdos358.ts'
 import {
   shadowAllocation,
@@ -51,11 +53,12 @@ import { researchSubmission } from '../../server/proofs.ts'
 
 process.umask(0o077)
 const argv = process.argv.slice(2)
-const adaptive = argv[0] === 'erdos358'
+const routed = argv[0] === 'solo-first'
+const adaptive = routed || argv[0] === 'erdos358'
 const single = adaptive || argv[0] === 'ramsey'
 if (single) argv.shift()
-const key = adaptive ? erdos.key : single ? ramsey.key : prior
-const total = adaptive ? erdos.total : single ? ramsey.total : priorTotal
+const key = routed ? soloFirst.key : adaptive ? erdos.key : single ? ramsey.key : prior
+const total = routed ? soloFirst.total : adaptive ? erdos.total : single ? ramsey.total : priorTotal
 const limits = adaptive ? extensionLimits : fixedLimits
 const mode = adaptive ? 'extended' : undefined
 const dir = join(root, key),
@@ -72,6 +75,14 @@ function build() {
     : undefined
   const { targets: ts, history } = targets(key, previous)
   const config = policy([
+    ...(routed
+      ? [
+          'benchmarks/campaign/solo-first.ts',
+          'benchmarks/campaign/repair-names.lean',
+          'server/campaign/solo-first.ts',
+          'docs/solo-first.md',
+        ]
+      : []),
     'server/campaign/assembly.ts',
     'server/campaign/erdos358.ts',
     'server/campaign/call-allocation.ts',
@@ -89,11 +100,13 @@ function build() {
     'docs/left-to-solve-ladder.md',
   ])
   return {
-    ...(adaptive
-      ? { study: erdos.key, feedback: 'diagnostic-v3' as const }
-      : single
-        ? { study: ramsey.key, feedback: 'diagnostic-v2' as const }
-        : { feedback: 'diagnostic-v2' as const }),
+    ...(routed
+      ? { study: soloFirst.key, feedback: 'solo-first' as const, index: hash(inventoryNames()) }
+      : adaptive
+        ? { study: erdos.key, feedback: 'diagnostic-v3' as const }
+        : single
+          ? { study: ramsey.key, feedback: 'diagnostic-v2' as const }
+          : { feedback: 'diagnostic-v2' as const }),
     targets: ts,
     history,
     ...config,
@@ -205,7 +218,7 @@ function live(p: Plan) {
             ...(parsed.restriction ? { restriction: parsed.restriction } : {}),
           }
         const facts =
-          session.endsWith('/planner') && reset && parsed.notes.trim()
+          session.endsWith('/planner') && (reset || routed) && parsed.notes.trim()
             ? parsed.notes
                 .trim()
                 .split(/\r?\n/)
@@ -240,7 +253,7 @@ function files() {
     .map((f) => [f, sha(readFileSync(join(dir, 'sources', f)))])
 }
 async function audit() {
-  const r = await replayLedger(db, key)
+  const r = await replayLedger(db, key, routed ? inventoryNames() : undefined)
   const e = db.events(key)
   assert.deepEqual(r, progress(db, key))
   assert.deepEqual(read(join(dir, 'events.json')), e)
@@ -272,6 +285,13 @@ async function start(args: string[]) {
   const { plan, evidence } = read(preview(digest))
   assert.equal(hash(plan), digest)
   if (single) assert.equal((await replayLedger(db, prior)).status, 'halted')
+  if (routed) {
+    const last = await replayLedger(db, erdos.key)
+    assert(
+      last.status === 'complete' &&
+        last.ledger === read(join(root, 'receipts', erdos.key + '.json')).ledger,
+    )
+  }
   if (adaptive) {
     const previous = await replayLedger(db, ramsey.key)
     assert(
@@ -292,7 +312,7 @@ async function start(args: string[]) {
   for (const [i, v] of evidence.checks.entries())
     assert(v.id === plan.targets[i].id && v.identity.ok && !v.blank.ok && !v.simple.ok)
   mkdirSync(join(dir, 'sources'), { recursive: true, mode: 0o700 })
-  const r = await ladder(db, plan, live(plan))
+  const r = await ladder(db, plan, live(plan), routed ? inventoryNames() : undefined)
   retain(join(dir, 'events.json'), db.events(key))
   retain(join(dir, 'report.json'), r)
   retain(receipt, { manifest: digest, ledger: r.ledger, files: files() })
@@ -347,6 +367,8 @@ try {
       : cmd === 'audit'
         ? await audit()
         : await runner(db).run(key, async () => {
+            if (routed && cmd === 'index') return buildIndex()
+            if (routed && cmd === 'benchmark') return benchmark(db, inventoryNames(), independent)
             if (cmd === 'rehearse') return rehearse()
             if (cmd === 'start') return start(args)
             if (cmd === 'replay') return replay()

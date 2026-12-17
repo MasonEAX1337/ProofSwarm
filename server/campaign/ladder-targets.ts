@@ -5,6 +5,7 @@ import { oma, versions, sha } from '../../verifier/official/pins.ts'
 import type { BudgetLedger } from '../forecast/ledger.ts'
 import { hash, inventory } from './manifest.ts'
 import { byId, moduleContext } from '../official.ts'
+import { soloFirst } from './solo-first.ts'
 import { erdos } from './erdos358.ts'
 import type { Target } from './assembly.ts'
 
@@ -53,6 +54,22 @@ export function targets(key: string, previous?: { rows: Rows; receipt: Receipt }
     id: string
     difficulty: number
   }[]
+  if (key === soloFirst.key) {
+    const t = soloFirst.target
+    const x = pool.candidates.find((q) => q.id === t.id)
+    const m = byId(t.id)?.official
+    assert(
+      x &&
+        x.module === t.module &&
+        x.cohort === 'Known' &&
+        m &&
+        !m.reference &&
+        m.target === 'type_of% @' + t.decl,
+    )
+    assert.equal(catalog.find((q) => q.id === t.id)?.difficulty, t.difficulty)
+    const panel = [{ ...t, family: x.family }]
+    return checkHistory(pool, panel)
+  }
   const panel = ids.map((id, i): Target => {
     const x = pool.candidates.find((v) => v.id === id),
       t = byId(id)
@@ -92,6 +109,15 @@ export function targets(key: string, previous?: { rows: Rows; receipt: Receipt }
     assert(previous)
     selection = unoffered(previous.rows, previous.receipt, panel[position], position)
   }
+  return checkHistory(pool, targets, selection, previous?.receipt)
+}
+
+function checkHistory(
+  pool: ReturnType<typeof inventory>,
+  targets: Target[],
+  selection = '',
+  receipt?: Receipt,
+) {
   const files = globSync('.data/**/*.sqlite').sort()
   for (const file of files) {
     const db = new DatabaseSync(file, { readOnly: true })
@@ -124,5 +150,5 @@ export function targets(key: string, previous?: { rows: Rows; receipt: Receipt }
       db.close()
     }
   }
-  return { targets, history: sha(JSON.stringify([files, pool, previous?.receipt])) }
+  return { targets, history: sha(JSON.stringify([files, pool, receipt])) }
 }

@@ -19,7 +19,8 @@ import {
 import { term, query, type Query, type Checked } from './ladder-lean.ts'
 
 import { erdos, formatReminder, reserveSeconds } from './erdos358.ts'
-import { assess, extensionLimits } from './call-allocation.ts'
+import { soloFirst, route, repairCandidate, repairReserve, type Attempt } from './solo-first.ts'
+import { assess, extensionLimits, errorCount } from './call-allocation.ts'
 import { ramsey, ids, limits as fixedLimits } from './ladder-targets.ts'
 import { invalidHint, repeatedRejections } from './ladder-recovery.ts'
 
@@ -28,9 +29,10 @@ export { fixedLimits as limits }
 const historicalTotal = { calls: 54, tokens: 3510000, seconds: 64800 }
 export { priorKey as key, historicalTotal as total }
 export type Plan = {
-  study?: typeof ramsey.key | typeof erdos.key
+  study?: typeof ramsey.key | typeof erdos.key | typeof soloFirst.key
+  index?: string
   targets: Target[]
-  feedback?: 'diagnostic-v2' | 'diagnostic-v3'
+  feedback?: 'diagnostic-v2' | 'diagnostic-v3' | 'solo-first'
   policy: string
   controls: string
   environment: ReturnType<typeof environment>
@@ -76,7 +78,14 @@ class Halt extends Error {}
 const requireValid = (x: unknown, message: string) => {
   if (!x) throw new Halt(message)
 }
-function prompt(t: Target, role: string, task: string, feedback: string, extended: boolean) {
+function prompt(
+  t: Target,
+  role: string,
+  task: string,
+  feedback: string,
+  extended: boolean,
+  singleHelper = false,
+) {
   return [
     'You are solving a formal mathematics problem in Lean 4.33.1. Use no tools or external sources. Return JSON with proof and note. You have the stated import. You are outside its namespaces. Do not use the target declaration itself or any sorry-based facts.',
     'Return plain tactics after := by, no leading by, comments, commands, tabs, #, @, quotes, backslashes, native_decide, exact?, apply?, skip or placeholders. Limit 500 lines and 32000 characters per proof. No declarations outside tactics.',
@@ -85,7 +94,9 @@ function prompt(t: Target, role: string, task: string, feedback: string, extende
     t.context,
     'Original proposition: ' + t.goal,
     role === 'planner'
-      ? 'Plan a useful reduction into ONE OR TWO INDEPENDENT closed Lean propositions. Prefer two complementary facts when natural. Put each complete proposition on its own line of note (no labels or explanations, 1000 characters total). Write the complete proof of the original using psFact1 and, for two facts, psFact2 as hypotheses with exactly those types. Explicitly apply the facts. Separate writers will have to prove them without assumptions. Alternatively return a complete direct proof with an empty note.'
+      ? singleHelper
+        ? 'Plan a useful reduction into exactly ONE closed Lean proposition. Put it in note with no labels or explanations. Use psFact1 as a hypothesis with that type to prove the entire original. One separate writer will prove the proposition without assumptions. Alternatively return a complete direct proof with an empty note.'
+        : 'Plan a useful reduction into ONE OR TWO INDEPENDENT closed Lean propositions. Prefer two complementary facts when natural. Put each complete proposition on its own line of note (no labels or explanations, 1000 characters total). Write the complete proof of the original using psFact1 and, for two facts, psFact2 as hypotheses with exactly those types. Explicitly apply the facts. Separate writers will have to prove them without assumptions. Alternatively return a complete direct proof with an empty note.'
       : role.startsWith('lemma')
         ? 'Prove ONLY the following closed proposition independently. No other helper is available. Leave note empty.\n' +
           task
@@ -178,8 +189,8 @@ export function progress(db: BudgetLedger, key: string = priorKey) {
   }
 }
 
-export async function ladder(db: BudgetLedger, p: Plan, io: IO) {
-  return execute(db, p, io, false)
+export async function ladder(db: BudgetLedger, p: Plan, io: IO, names?: readonly string[]) {
+  return execute(db, p, io, false, undefined, names)
 }
 
 // Exercise the actual dispatcher and verifier contracts with synthetic IO.
@@ -187,27 +198,41 @@ export async function ladder(db: BudgetLedger, p: Plan, io: IO) {
 export async function simulateExtensions(db: BudgetLedger, p: Plan, io: IO) {
   return execute(db, p, io, true)
 }
-async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, trace?: Rows) {
+async function execute(
+  db: BudgetLedger,
+  p: Plan,
+  io: IO,
+  simulation: boolean,
+  trace?: Rows,
+  names?: readonly string[],
+) {
   const key = p.study ?? priorKey
   if (simulation)
     assert(
       db.db.location('main') === null && key === ramsey.key,
       'Simulation requires a private in-memory ledger',
     )
-  const extended = key === erdos.key
+  const routed = key === soloFirst.key
+  const extended = routed || key === erdos.key
   const adaptive = extended || simulation
   const limits = adaptive ? extensionLimits : fixedLimits
-  const total = extended
-    ? erdos.total
-    : simulation
-      ? { ...ramsey.total, calls: 3 * extensionLimits.calls }
-      : key === ramsey.key
-        ? ramsey.total
-        : historicalTotal
+  const total = routed
+    ? soloFirst.total
+    : extended
+      ? erdos.total
+      : simulation
+        ? { ...ramsey.total, calls: 3 * extensionLimits.calls }
+        : key === ramsey.key
+          ? ramsey.total
+          : historicalTotal
   const rows = () => db.events(key)
   assert.equal(rows().length, 0, 'One-time allowance already bound')
   assert(p.controls && p.policy && p.environment.model === model)
-  if (extended) {
+  if (routed) {
+    assert(names?.length && p.index === hash(names), 'Unsealed reference inventory')
+    assert(p.feedback === 'solo-first' && p.targets.length === 1)
+    assert.deepEqual(p.targets[0], { ...soloFirst.target, family: p.targets[0].family })
+  } else if (extended) {
     const [t] = p.targets
     assert(
       p.feedback === 'diagnostic-v3' &&
@@ -260,19 +285,22 @@ async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, t
         'overrun',
       )
     const feedback = new Map<string, string>()
-    function job(role: string, task = ''): Job {
+    const history: Attempt[] = []
+    let offered = false
+    function job(role: string, task = '', planning = false): Job {
       return {
         role,
         prompt: prompt(
           t,
-          role === 'planner' && calls ? 'completion' : role,
+          role === 'planner' && (routed ? !planning : calls > 0) ? 'completion' : role,
           task,
           feedback.get(role) ?? '',
           extended,
+          routed && planning && calls === 4,
         ),
       }
     }
-    async function wave(jobs: Job[], perCallTokens = 65000) {
+    async function wave(jobs: Job[], perCallTokens = 65000, planning = false) {
       const width = jobs.length
       const specs = jobs.map((j) => ({
         session: run + '/' + j.role,
@@ -280,8 +308,15 @@ async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, t
         prompt: sha(j.prompt),
       }))
       const helper = jobs.some((j) => j.role.startsWith('lemma'))
-      const kind = helper ? 'helper' : !calls && jobs[0].role === 'planner' ? 'planner' : 'direct'
-      const need = extended ? reserveSeconds(kind, width) : helper ? 3800 : 3000
+      const kind = helper ? 'helper' : planning ? 'planner' : 'direct'
+      const need =
+        routed && !helper
+          ? repairReserve(width)
+          : extended
+            ? reserveSeconds(kind, width)
+            : helper
+              ? 3800
+              : 3000
       const available = db.available(key, run, total, limits)
       if (
         available.calls < width ||
@@ -412,13 +447,36 @@ async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, t
       )
       return true
     }
-    async function full(role: string, code: string, without: string[] = []) {
+    async function full(
+      role: string,
+      code: string,
+      without: string[] = [],
+      patched = false,
+    ): Promise<boolean> {
       if (duplicate(role, code)) return false
       const q = query(t, code)
       const v = await check(q)
       if (!v.ok) {
         rejected.push({ session: role, source: v.source, log: v.log })
         feedback.set(role, v.log.slice(-6400))
+        if (routed && !patched && !without.length) {
+          history.push({ source: v.source, errors: v.probe ? undefined : errorCount(v.log, true) })
+          const fix = !v.probe && repairCandidate(t, code, v.log, names!)
+          if (fix) {
+            const { code: candidate, ...change } = fix
+            record({ repair: { role, parent: v.source, candidate: sha(candidate), ...change } })
+            if (await full(role, candidate, [], true)) return true
+            feedback.set(
+              role,
+              v.log.slice(-4400) +
+                '\nThe checker also rejected a mechanical edit from ' +
+                change.from +
+                ' to ' +
+                change.to +
+                '.',
+            )
+          }
+        }
         return false
       }
       await confirm(q, v)
@@ -460,14 +518,15 @@ async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, t
       return true
     }
     async function cooperate() {
-      const first = await wave([job('planner')])
+      const late = routed && calls === 4
+      const first = await wave([job('planner', '', true)], 65000, true)
       if (!first.length) return
       const a = first[0],
         proof = valid(a, 'planner')
       if (!proof) return
       if (!a.facts?.length) return void (await full('planner', direct(t, proof)))
       const s = splitPlan(t, proof, a.facts)
-      if (!s || !(await qualify(s))) {
+      if (!s || (late && s.facts.length !== 1) || !(await qualify(s))) {
         record({ split: false })
         feedback.set(
           'planner',
@@ -480,6 +539,8 @@ async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, t
       const bodies = new Map<number, string>()
       for (let round = 0; round < 2 && bodies.size < s.facts.length; round++) {
         const pending = s.facts.map((_, i) => i).filter((i) => !bodies.has(i))
+        // Never let a helper wave cross the original six-call checkpoint.
+        if (routed && calls + pending.length > fixedLimits.calls) break
         const answers = await wave(pending.map((i) => job('lemma' + i, s.facts[i])))
         if (!answers.length) break
         for (const [j, answer] of answers.entries()) {
@@ -519,10 +580,34 @@ async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, t
         }),
       )
     }
-    if (arm === 'cooperative') await cooperate()
+    if (arm === 'cooperative' && !routed) await cooperate()
     const roles = arm === 'independent' ? ['left', 'right'] : [arm === 'solo' ? 'solo' : 'planner']
     let allocationStop: string | undefined
     while (!winner && calls < limits.calls) {
+      if (
+        routed &&
+        arm === 'cooperative' &&
+        !offered &&
+        calls >= 2 &&
+        calls <= 4 &&
+        history.length === calls
+      ) {
+        const charges = rows().flatMap((e) =>
+          e.kind === 'settle' && e.run === run ? e.charges : [],
+        )
+        const available = {
+          calls: limits.calls - calls,
+          tokens: limits.tokens - charges.reduce((s, c) => s + c.tokens!, 0),
+          seconds: limits.seconds - (last() - since) / 1000,
+        }
+        const choice = route(history, available)
+        record({ route: choice, afterCalls: calls, history, available })
+        if (choice === 'split') {
+          offered = true
+          await cooperate()
+          continue
+        }
+      }
       let selected = roles,
         reserve = 65000
       if (adaptive && calls >= fixedLimits.calls) {
@@ -587,7 +672,11 @@ async function execute(db: BudgetLedger, p: Plan, io: IO, simulation: boolean, t
   }
   return progress(db, key)
 }
-export async function replayLedger(db: BudgetLedger, key: string = priorKey) {
+export async function replayLedger(
+  db: BudgetLedger,
+  key: string = priorKey,
+  names?: readonly string[],
+) {
   const rows = db.events(key),
     first = rows[0]
   assert(first?.kind === 'decision')
@@ -606,6 +695,7 @@ export async function replayLedger(db: BudgetLedger, key: string = priorKey) {
       { check: never, write: never },
       first.detail.simulation === true,
       rows,
+      names,
     )
     assert.deepEqual(shadow.events(key), rows)
     return out

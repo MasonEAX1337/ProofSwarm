@@ -171,13 +171,25 @@ const contestScript = readFileSync(
 )
 export const contestWorkerHash = sha(contestScript)
 
-// Only the fixed theorem-name inventory needs a larger stdout buffer.
+// Only the fixed name inventories need a larger stdout buffer.
 // User submissions and all verdicts still go through execute's normal cap.
 export async function theoremNames(timeout = 180000) {
-  if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 180000)
+  return nameInventory(timeout, false)
+}
+export async function repairNames() {
+  return nameInventory(360000, true)
+}
+async function nameInventory(timeout: number, repair: boolean) {
+  if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > (repair ? 360000 : 180000))
     throw Error('Invalid inventory timeout')
   assertPinned()
-  const code = readFileSync(new URL('../benchmarks/minif2f/premises.lean', import.meta.url), 'utf8')
+  const code = readFileSync(
+    new URL(
+      repair ? '../benchmarks/campaign/repair-names.lean' : '../benchmarks/minif2f/premises.lean',
+      import.meta.url,
+    ),
+    'utf8',
+  )
   const name = 'proofswarm-' + randomUUID()
   const script = 'set -e\n(\n' + contestScript + '\n)\ncat /tmp/PSNames'
   const args = [

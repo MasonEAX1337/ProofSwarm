@@ -48,6 +48,8 @@ The [Left to Solve comparison](docs/left-to-solve-ladder.md) tests automatic ass
 
 The [adaptive call allocator](docs/left-to-solve-ladder.md#adaptive-call-allocation) can review a completed assignment and show which writers would earn another turn within the same time and token limits. The [Erdős 358 comparison](docs/left-to-solve-ladder.md#prospective-erdős-358-comparison) tests this rule on one pinned theorem. It keeps the first six calls as a baseline and accounts for each additional wave separately.
 
+The [solo-first strategy](docs/solo-first.md) uses Lean feedback to decide when a persistent writer should request help. A missing reference can trigger a single checked local edit. If progress stalls, the writer can ask up to two helpers to prove a verified reduction. Run `node --test tests/solo-first.test.ts` to exercise these decisions without inference. The strategy is experimental.
+
 ## How a proof earns credit
 
 1. **Select.** Fix the original statement, imports, toolchain, exposure history, policy and budget. Check that the statement loads and an incomplete proof fails.

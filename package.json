@@ -9,6 +9,7 @@
     "build": "tsc && vite build",
     "recover": "node benchmarks/campaign/recover.ts",
     "scaling": "node benchmarks/campaign/scaling.ts",
+    "solo-first": "node benchmarks/campaign/ladder.ts solo-first",
     "erdos358": "node benchmarks/campaign/ladder.ts erdos358",
     "ramsey": "node benchmarks/campaign/ladder.ts ramsey",
     "ladder": "node benchmarks/campaign/ladder.ts",

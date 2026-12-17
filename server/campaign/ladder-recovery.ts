@@ -143,3 +143,15 @@ export function replayLog(log: string) {
     .replace(/OMA_AUDIT_[\da-f]{32}/g, 'OMA_AUDIT')
     .replace(/^OMASubmission_\d+\.lean:(?=\d+:\d+: )/gm, 'OMASubmission.lean:')
 }
+
+export function errorCount(log: string, extended = false) {
+  if (
+    extended &&
+    /maximum number of heartbeats|deterministic.*timeout|maximum recursion depth/i.test(log)
+  )
+    return
+  const start = 'does not compile\n'
+  if (!log.startsWith(start) || Array.from(log.slice(start.length)).length >= 6000) return
+  const n = log.match(/^OMASubmission_\d+\.lean:\d+:\d+: error:/gm)?.length
+  if (n && n === log.match(/error:/g)?.length) return n
+}
