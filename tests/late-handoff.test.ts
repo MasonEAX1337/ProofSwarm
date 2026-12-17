@@ -75,10 +75,12 @@ test('only a single located local proof can be promoted from an unchanged direct
 })
 const names = ['Nat.mul_comm']
 async function exercise(mode: string, carried = false) {
-  const db = new BudgetLedger(':memory:')
+  const arithmetic = mode.startsWith('arithmetic')
+  let now = 1000
+  const db = new BudgetLedger(':memory:', arithmetic ? () => now : undefined)
   const plan: Plan = {
     study: carried ? specialist.key : soloFirst.key,
-    feedback: 'adaptive-v2',
+    feedback: arithmetic ? 'counterexamples-v1' : 'adaptive-v2',
     targets: [t],
     ...(carried
       ? { handoff: { parent: 'a'.repeat(64), source: sha(src), split, threads: ['old'] } }
@@ -99,6 +101,7 @@ async function exercise(mode: string, carried = false) {
       inputs.set(role, calls)
       const specialist = role === 'specialist'
       const turn = calls.length
+      if (mode === 'arithmetic-low') now += 800000
       const body = specialist
         ? mode === 'repeat'
           ? 'classical'
@@ -118,7 +121,7 @@ async function exercise(mode: string, carried = false) {
               : proof
       const total = mode === 'overrun' ? 130001 : mode === 'reserve' ? 65001 : 2200
       return {
-        proof: body,
+        proof: arithmetic ? 'intro ' + (turn === 1 ? 'x' : 'y') + '\n  omega' : body,
         model,
         effort: 'xhigh',
         turn: String(++n),
@@ -136,10 +139,36 @@ async function exercise(mode: string, carried = false) {
               },
       }
     },
-    async check(q) {
+    async check(q, fresh) {
       const code = q.code,
         bad = code.match(/exact bad(\d)/)
       const blank = code.includes('  skip\n')
+      if (arithmetic && q.kind === 'snapshot')
+        return {
+          ok: false,
+          log: 'snapshot',
+          worker: String(++n),
+          source: sha(code),
+          branches: [{ line: 6, vars: ['x'], premises: [['prime', 'x']], goal: ['lt', 'x', 2] }],
+        }
+      if (arithmetic && /intro [xy]/.test(code))
+        return {
+          ok: false,
+          log: 'omega',
+          worker: String(++n),
+          source: sha(code),
+          feedback: 'Line 6, column 4: omega could not prove the goal:',
+        }
+      if (
+        (mode === 'arithmetic-fail' || (mode === 'arithmetic-drift' && fresh)) &&
+        code.includes('psCounterexamples')
+      )
+        return {
+          ok: false,
+          log: 'failed',
+          worker: String(++n),
+          source: sha(code),
+        }
       const cut =
         code.includes('psFact1') &&
         !code.includes('theorem psFact1 ') &&
@@ -250,4 +279,25 @@ test('recover a multiline statement or an inline proof only when the error is in
     split,
   )
   assert.equal(gap(t, inline, { ...rejection, source: sha(inline), log: log(6) }), null)
+})
+
+test('steer only a funded second specialist turn and replay the same decision without model IO', async () => {
+  const { inputs, rows, result } = await exercise('arithmetic', true)
+  const [first, second] = inputs.get('specialist')!
+  assert.doesNotMatch(first, /Change strategy/)
+  assert.match(second, /Change strategy/)
+  assert.match(second, /x=2/)
+  assert.equal(result.calls, 2)
+  assert.equal(result.runs[0].helpers, 0)
+  assert.equal(result.runs[0].solved, false)
+  assert.equal(rows.filter((e) => e.kind === 'decision' && e.detail.counterexample).length, 1)
+  const drift = await exercise('arithmetic-drift', true)
+  assert.equal(drift.result.calls, 1)
+  assert.equal(drift.result.reason, 'counterexample_integrity')
+  for (const mode of ['arithmetic-low', 'arithmetic-fail']) {
+    const alt = await exercise(mode, true)
+    assert.equal(alt.result.calls, 2)
+    assert.doesNotMatch(alt.inputs.get('specialist')![1], /Change strategy/)
+    if (mode === 'arithmetic-low') assert(!JSON.stringify(alt.rows).includes('ps_snapshot'))
+  }
 })

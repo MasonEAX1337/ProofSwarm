@@ -322,6 +322,8 @@ The linked specification governs the full conjunction of requirements. Passing a
 
 ### Next decision · can the team earn its cost on new families?
 
+**D14 · Test a failed inference before asking for another repair.** Two specialist attempts relied on invalid local implications. [Bounded counterexample detection](counterexamples.md) reconstructs arithmetic branches, checks concrete witnesses in Lean and redirects a funded follow-up toward stronger hypotheses or a different construction. Keep the original rejection. Require a verified full theorem before crediting a solution. Replay can establish which feedback would change. A prospective comparison is required to measure whether the writer uses it effectively.
+
 **D13 · Check for a remaining lemma before ending a search.** A clipped diagnostic obscured an early routing decision. A later localized failure arrived after planning had closed. [Late delegation](specialist.md) recovers the diagnostic and tests a single closed prerequisite with the rest of the proof checked in advance. Retire repeated ineffective replies per writer. Keep this exposed recovery separate from the original study and require a new matched evaluation before changing the default.
 
 **D12 · Start solo and require evidence before buying coordination.** The [solo-first experiment](solo-first.md) gives every strategy the same bounded reference repair. Measure when a stalled writer requests a checked split, whether another writer contributes a necessary fact and what that costs relative to staying solo. An early routing window missed a later plateau in development history. Include a final one-helper option before the six-call checkpoint and keep those historical examples outside prospective evidence.

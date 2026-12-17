@@ -18,6 +18,7 @@ import {
 } from './assembly.ts'
 import { term, query, type Query, type Checked } from './ladder-lean.ts'
 
+import { diagnose, probe } from './counterexamples.ts'
 import { erdos, formatReminder, reserveSeconds } from './erdos358.ts'
 import { soloFirst, route, repairCandidate, repairReserve, type Attempt } from './solo-first.ts'
 import { assess, extensionLimits } from './call-allocation.ts'
@@ -41,7 +42,7 @@ export type Plan = {
   handoff?: Handoff
   index?: string
   targets: Target[]
-  feedback?: 'diagnostic-v2' | 'diagnostic-v3' | 'solo-first' | 'adaptive-v2'
+  feedback?: 'diagnostic-v2' | 'diagnostic-v3' | 'solo-first' | 'adaptive-v2' | 'counterexamples-v1'
   policy: string
   controls: string
   environment: ReturnType<typeof environment>
@@ -225,7 +226,8 @@ async function execute(
       'Simulation requires a private in-memory ledger',
     )
   const carried = key === specialist.key
-  const improved = p.feedback === 'adaptive-v2'
+  const arithmetic = p.feedback === 'counterexamples-v1'
+  const improved = arithmetic || p.feedback === 'adaptive-v2'
   const routed = key === soloFirst.key || carried
   const extended = routed || key === erdos.key
   const adaptive = extended || simulation
@@ -313,6 +315,13 @@ async function execute(
         'overrun',
       )
     const feedback = new Map<string, string>()
+    const pendingProbes = new Map<string, { source: string; q: Query }>()
+    function rejection(role: string, code: string, v: Checked) {
+      feedback.set(role, v.feedback ?? v.probe?.feedback ?? v.log.slice(-6400))
+      if (!arithmetic) return
+      const q = probe(t, code, v)
+      if (q) pendingProbes.set(role, { source: v.source, q })
+    }
     const history: Attempt[] = []
     const retired = new Set<string>()
     const invalid = new Map<string, string>()
@@ -335,11 +344,6 @@ async function execute(
     }
     async function wave(jobs: Job[], perCallTokens = 65000, planning = false) {
       const width = jobs.length
-      const specs = jobs.map((j) => ({
-        session: run + '/' + j.role,
-        reset: !threads.has(run + '/' + j.role),
-        prompt: sha(j.prompt),
-      }))
       assert(!jobs.some((j) => retired.has(j.role)))
       if (carried) assert(width === 1 && jobs[0].role === 'specialist')
       const helper = jobs.some((j) => j.role.startsWith('lemma') || j.role === 'specialist')
@@ -360,6 +364,37 @@ async function execute(
         available.tokens < width * perCallTokens
       )
         return []
+      // Only spend diagnostic time on a role already selected for another
+      // funded turn. Preserve the entire writer and final verification reserve.
+      for (const job of jobs) {
+        const pending = pendingProbes.get(job.role)
+        if (!pending) continue
+        pendingProbes.delete(job.role)
+        record({ diagnosticCheckpoint: pending.source, role: job.role })
+        const seconds = Math.min(remaining().seconds, total.seconds - (last() - start) / 1000)
+        if (seconds < need + 3 * 380) {
+          record({
+            counterexample: { role: job.role, parent: pending.source, action: 'skip_reserve' },
+          })
+          continue
+        }
+        try {
+          const decision = await diagnose(t, pending.q, check)
+          record({ counterexample: { role: job.role, parent: pending.source, ...decision } })
+          if (decision.action === 'redirect')
+            job.prompt +=
+              '\n\nController guidance from checked counterexamples\n' + decision.feedback
+        } catch (e) {
+          if (e instanceof Halt) throw e
+          throw new Halt('counterexample_integrity')
+        }
+      }
+      if (arithmetic && db.available(key, run, total, limits).seconds < need) return []
+      const specs = jobs.map((j) => ({
+        session: run + '/' + j.role,
+        reset: !threads.has(run + '/' + j.role),
+        prompt: sha(j.prompt),
+      }))
       const ticket = db.reserve({
         campaign: key,
         run,
@@ -513,7 +548,7 @@ async function execute(
       const v = await check(q)
       if (!v.ok) {
         rejected.push({ session: role, source: v.source, log: v.log })
-        feedback.set(role, v.probe?.feedback ?? v.log.slice(-6400))
+        if (!patched) rejection(role, code, v)
         if (routed && !patched && !without.length) {
           history.push({ source: v.source, errors: measuredSites(v)?.length })
           if (improved && role === 'planner' && !delegated) {
@@ -619,7 +654,7 @@ async function execute(
             helpers++
           } else {
             rejected.push({ session: role, source: v.source, log: v.log })
-            feedback.set(role, v.feedback ?? v.log.slice(-6400))
+            rejection(role, q.code, v)
           }
         }
       }
@@ -676,7 +711,7 @@ async function execute(
         const v = await check(q)
         if (!v.ok) {
           rejected.push({ session: role, source: v.source, log: v.log })
-          feedback.set(role, v.feedback ?? v.log.slice(-6400))
+          rejection(role, q.code, v)
           continue
         }
         await confirm(q, v)

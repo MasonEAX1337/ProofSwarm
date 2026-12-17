@@ -52,6 +52,8 @@ The [solo-first strategy](docs/solo-first.md) uses Lean feedback to decide when 
 
 [Late delegation](docs/specialist.md) lets the controller isolate one missing lemma from a failed proof even after the planning window closes. Lean checks that the rest of the proof works and uses that assumption before a fresh writer receives the lemma. The controller also recovers clipped diagnostics and stops repeated ineffective submissions within each session.
 
+[Counterexample detection](docs/counterexamples.md) checks whether a failed arithmetic step is actually false under the local hypotheses. When Lean confirms a witness twice, the next funded turn receives the values, the failed goal and a request to change the construction. Run `node --test tests/counterexamples.test.ts tests/late-handoff.test.ts` offline.
+
 ## How a proof earns credit
 
 1. **Select.** Fix the original statement, imports, toolchain, exposure history, policy and budget. Check that the statement loads and an incomplete proof fails.

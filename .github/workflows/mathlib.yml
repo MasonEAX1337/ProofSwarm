@@ -70,6 +70,8 @@ on:
       - 'tests/call-allocation.test.ts'
       - 'tests/erdos358.test.ts'
       - 'tests/solo-first.test.ts'
+      - 'tests/counterexamples.test.ts'
+      - 'tests/late-handoff.test.ts'
       - 'tests/recover.test.ts'
       - 'server/mathlib.ts'
       - 'server/lemmas.ts'
@@ -151,6 +153,8 @@ on:
       - 'tests/call-allocation.test.ts'
       - 'tests/erdos358.test.ts'
       - 'tests/solo-first.test.ts'
+      - 'tests/counterexamples.test.ts'
+      - 'tests/late-handoff.test.ts'
       - 'tests/recover.test.ts'
       - 'server/mathlib.ts'
       - 'server/lemmas.ts'
@@ -197,6 +201,8 @@ jobs:
         run: |
           npm run campaign -- rehearse --preset first
           node --test tests/transfer.test.ts tests/capability.test.ts tests/scaling.test.ts tests/challenge.test.ts tests/handoff.test.ts tests/recover.test.ts tests/campaign-decomposition.test.ts tests/comparison.test.ts tests/ladder.test.ts tests/ladder-recovery.test.ts tests/call-allocation.test.ts tests/erdos358.test.ts tests/solo-first.test.ts
+      - name: Check arithmetic counterexamples and abstention in isolated Lean workers
+        run: npm run specialist -- counterexample-controls
       - name: Validate the pinned miniF2F subset and sandbox controls without solving held-out tasks
         run: |
           npm run panel -- fetch

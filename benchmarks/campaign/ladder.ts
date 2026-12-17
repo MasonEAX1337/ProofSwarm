@@ -26,6 +26,7 @@ import {
 import { benchmark, buildIndex, inventoryNames } from './solo-first.ts'
 import { soloFirst } from '../../server/campaign/solo-first.ts'
 import { specialist, qualifyGap } from '../../server/campaign/late-handoff.ts'
+import { benchmarkCounterexamples, counterexampleControls } from './counterexamples.ts'
 import { parent, benchmarkHandoff } from './specialist.ts'
 import { erdos, submission } from '../../server/campaign/erdos358.ts'
 import {
@@ -83,6 +84,8 @@ const limits = carried ? specialist.limits : adaptive ? extensionLimits : fixedL
 const mode = carried || routed ? 'adaptive' : adaptive ? 'extended' : undefined
 const dir = join(root, key),
   receipt = join(root, 'receipts', key + '.json')
+if (carried && argv[0] === 'counterexample-controls')
+  mkdirSync('.data/forecast', { recursive: true, mode: 0o700 })
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const preview = (digest: string) => join(root, 'previews', key + '-' + digest + '.json')
 function unused() {
@@ -95,6 +98,10 @@ async function build() {
     'server/campaign/late-handoff.ts',
     ...(routed || carried
       ? [
+          'benchmarks/campaign/counterexample.lean',
+          'server/campaign/counterexample-search.ts',
+          'server/campaign/counterexamples.ts',
+          'docs/counterexamples.md',
           'benchmarks/campaign/solo-first.ts',
           'benchmarks/campaign/repair-names.lean',
           'server/campaign/solo-first.ts',
@@ -118,14 +125,23 @@ async function build() {
     'docs/left-to-solve-ladder.md',
   ])
   const common = { ...config, limits, total, versions }
-  if (carried) return { ...(await parent(db, config.environment.image)).plan, ...common }
+  if (carried)
+    return {
+      ...(await parent(db, config.environment.image)).plan,
+      feedback: 'counterexamples-v1' as const,
+      ...common,
+    }
   const previous = single
     ? { rows: db.events(prior), receipt: read(join(root, 'receipts', prior + '.json')) }
     : undefined
   const { targets: ts, history } = targets(key, previous)
   return {
     ...(routed
-      ? { study: soloFirst.key, feedback: 'adaptive-v2' as const, index: hash(inventoryNames()) }
+      ? {
+          study: soloFirst.key,
+          feedback: 'counterexamples-v1' as const,
+          index: hash(inventoryNames()),
+        }
       : adaptive
         ? { study: erdos.key, feedback: 'diagnostic-v3' as const }
         : single
@@ -301,7 +317,9 @@ async function audit() {
   assert.equal(hash(frozen.evidence), frozen.plan.controls)
   if (carried) {
     const parentPlan = (await parent(db, frozen.plan.environment.image)).plan
-    for (const [field, value] of Object.entries(parentPlan))
+    const feedback = frozen.plan.feedback
+    assert(feedback === 'counterexamples-v1' || feedback === parentPlan.feedback)
+    for (const [field, value] of Object.entries({ ...parentPlan, feedback }))
       assert.deepEqual(frozen.plan[field], value)
     assert.deepEqual(frozen.plan.limits, specialist.limits)
     assert.deepEqual(frozen.plan.total, specialist.limits)
@@ -370,6 +388,7 @@ async function replay() {
   assertPinned()
   const p = read(preview(String(r.manifest))).plan
   assert.equal(p.environment.image, environment().image)
+  const enhanced = p.feedback === 'adaptive-v2' || p.feedback === 'counterexamples-v1'
   const ev = db.events(key)
   const workers = new Set(
     ev.flatMap((e) =>
@@ -385,10 +404,7 @@ async function replay() {
       old = e.detail.data as Checked
     const code = readFileSync(join(dir, 'sources', old.source + '.lean'), 'utf8')
     assert.equal(code, q.code)
-    const v = independent(
-      { ...q, code },
-      p.feedback === 'adaptive-v2' ? 'adaptive' : adaptive ? 'extended' : undefined,
-    )
+    const v = independent({ ...q, code }, enhanced ? 'adaptive' : adaptive ? 'extended' : undefined)
     assert(
       !workers.has(v.worker) &&
         v.source === old.source &&
@@ -397,7 +413,8 @@ async function replay() {
         replayLog(v.log) === replayLog(old.log),
     )
     workers.add(v.worker)
-    if (p.feedback === 'adaptive-v2') {
+    if (enhanced) {
+      assert.deepEqual(v.branches, old.branches)
       assert.deepEqual(v.probe?.sites, old.probe?.sites)
       assert.equal(v.probe?.feedback, old.probe?.feedback)
       assert.equal(v.feedback, old.feedback)
@@ -428,6 +445,18 @@ try {
       : cmd === 'audit'
         ? await audit()
         : await runner(db).run(key, async () => {
+            if (carried && cmd === 'counterexample-controls') {
+              assertPinned()
+              return counterexampleControls(independent)
+            }
+            if (carried && cmd === 'counterexamples') {
+              assertPinned()
+              const r = await audit()
+              assert(
+                r.status === 'futility' && r.calls === 2 && r.settled === 2 && r.tokens !== null,
+              )
+              return benchmarkCounterexamples(db, environment().image, independent)
+            }
             if (carried && cmd === 'benchmark') {
               assertPinned()
               return benchmarkHandoff(db, environment().image, independent)
@@ -449,7 +478,7 @@ try {
               await audit()
               return reviewInterrupted(db.events(key), independent)
             }
-            throw Error('Expected status, rehearse, start, audit, replay, allocation or review')
+            throw Error('Unknown ladder command. See the study protocol for valid commands.')
           })
   console.log(JSON.stringify(result, null, 2))
 } finally {

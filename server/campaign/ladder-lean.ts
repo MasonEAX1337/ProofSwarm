@@ -3,16 +3,18 @@ import { sha } from '../../verifier/official/pins.ts'
 import { byId } from '../official.ts'
 import { officialWorker, helperWorker } from '../mathlib.ts'
 import { inspectHelper } from '../lemmas.ts'
+import { snapshots, type Branch } from './counterexamples.ts'
 import { workerBudget } from './erdos358.ts'
 import { rejectionFeedback, locatedDiagnostics, type Diagnostic } from './ladder-recovery.ts'
 import { name, originalType, importLine, direct, type Target } from './assembly.ts'
 
-export type Query = { id: string; kind: 'full' | 'helper' | 'term'; code: string }
+export type Query = { id: string; kind: 'full' | 'helper' | 'term' | 'snapshot'; code: string }
 export type Checked = Diagnostic & {
   ok: boolean
   source: string
   worker: string
   feedback?: string
+  branches?: Branch[]
   used?: boolean
   receipt?: unknown
 }
@@ -76,6 +78,19 @@ export async function runCheck(q: Query, mode?: Mode): Promise<Checked> {
     // Successful checker output includes a random audit nonce. Keep the verified axiom line.
     const log = r.log.match(/^'OMA\.solution' [^\n]+/m)![0]
     return { source, worker: r.worker, ok: r.ok, log, receipt: r.receipt }
+  }
+  if (q.kind === 'snapshot') {
+    assert(mode === 'adaptive')
+    const raw = await helperWorker(t.official.module, q.code, time())
+    locatedDiagnostics(raw.out)
+    const branches = snapshots(q.code, raw.code, raw.out)
+    return {
+      source,
+      worker: raw.worker,
+      ok: false,
+      log: 'Arithmetic branches ' + sha(JSON.stringify(branches)),
+      branches,
+    }
   }
   const decl = q.code.match(/#print axioms ([\w.]+)\n$/)?.[1]
   assert(decl)
