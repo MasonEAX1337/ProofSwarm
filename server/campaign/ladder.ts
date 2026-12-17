@@ -18,6 +18,7 @@ import {
 } from './assembly.ts'
 import { term, query, type Query, type Checked } from './ladder-lean.ts'
 
+import { alternatives, remember, verifyConstruction } from './exploration.ts'
 import { diagnose, probe } from './counterexamples.ts'
 import { erdos, formatReminder, reserveSeconds } from './erdos358.ts'
 import { soloFirst, route, repairCandidate, repairReserve, type Attempt } from './solo-first.ts'
@@ -50,7 +51,13 @@ export type Plan = {
   handoff?: Handoff
   index?: string
   targets: Target[]
-  feedback?: 'diagnostic-v2' | 'diagnostic-v3' | 'solo-first' | 'adaptive-v2' | 'counterexamples-v1'
+  feedback?:
+    | 'diagnostic-v2'
+    | 'diagnostic-v3'
+    | 'solo-first'
+    | 'adaptive-v2'
+    | 'counterexamples-v1'
+    | 'counterexamples-v2'
   policy: string
   controls: string
   environment: ReturnType<typeof environment>
@@ -90,7 +97,7 @@ type Outcome = {
   firstVerifiedMs: number | null
   elapsedMs: number
 }
-type Job = { role: string; prompt: string }
+type Job = { role: string; prompt: string; split?: Split }
 const schema = hash(formatSchema('tactics'))
 class Halt extends Error {}
 const requireValid = (x: unknown, message: string) => {
@@ -236,7 +243,8 @@ async function execute(
   const guided = key === redirected.key
   const carried = guided || key === specialist.key
   assert(guided === !!p.opening && (!guided || p.feedback === 'counterexamples-v1'))
-  const arithmetic = p.feedback === 'counterexamples-v1'
+  const exploring = p.feedback === 'counterexamples-v2'
+  const arithmetic = exploring || p.feedback === 'counterexamples-v1'
   const improved = arithmetic || p.feedback === 'adaptive-v2'
   const routed = key === soloFirst.key || carried
   const extended = routed || key === erdos.key
@@ -331,11 +339,12 @@ async function execute(
         'overrun',
       )
     const feedback = new Map<string, string>()
+    const patterns = new Map<string, string>()
     const pendingProbes = new Map<string, { source: string; q: Query }>()
     function rejection(role: string, code: string, v: Checked) {
       feedback.set(role, v.feedback ?? v.probe?.feedback ?? v.log.slice(-6400))
       if (!arithmetic) return
-      const q = probe(t, code, v)
+      const q = probe(t, code, v, exploring ? 'adaptive' : 'fixed')
       if (q) pendingProbes.set(role, { source: v.source, q })
     }
     const history: Attempt[] = []
@@ -345,8 +354,9 @@ async function execute(
     let delegated = false
     const triedGaps = new Set<string>()
     let offered = false
-    function job(role: string, task = '', planning = false): Job {
+    function job(role: string, task = '', planning = false, split?: Split): Job {
       return {
+        split,
         role,
         prompt: prompt(
           t,
@@ -356,6 +366,46 @@ async function execute(
           extended,
           routed && planning && calls === 4,
         ),
+      }
+    }
+    async function explore(job: Job, source: string, keys: string[], spareSeconds: () => number) {
+      const context = hash([job.role, job.split?.facts ?? t.goal])
+      const repeats = remember(patterns, context, source, keys)
+      if (repeats.length) {
+        record({ repeats, role: job.role, parent: source })
+        job.prompt +=
+          '\n' +
+          (repeats.some((r) => r.key.startsWith('linear '))
+            ? 'A previous attempt used the same arithmetic implication. Prove a stronger premise or change the inference.'
+            : 'A previous attempt used the same prime ratio pattern. Recheck the bounds or select witnesses differently.')
+      }
+      if (!job.split || !keys.some((key) => key.startsWith('prime-chain '))) return
+      // Each optional check must fit on its own. Never forward an
+      // incomplete qualification or consume the reserved writer time.
+      const reserve = new Error('construction reserve')
+      for (const route of alternatives(t, job.split)) {
+        const item = { kind: route.kind, role: job.role, parent: source }
+        try {
+          const suggestion = await verifyConstruction(t, route, async (q, fresh) => {
+            if (spareSeconds() < 380) throw reserve
+            return check(q, fresh)
+          })
+          record({
+            construction: {
+              ...item,
+              source: suggestion?.source ?? null,
+              action: suggestion ? 'suggest' : 'withhold',
+            },
+          })
+          if (suggestion) {
+            job.prompt += '\n' + suggestion.feedback
+            break
+          }
+        } catch (e) {
+          if (e !== reserve) throw e
+          record({ construction: { ...item, action: 'skip_reserve' } })
+          break
+        }
       }
     }
     async function wave(jobs: Job[], perCallTokens = 65000, planning = false) {
@@ -387,8 +437,8 @@ async function execute(
         if (!pending) continue
         pendingProbes.delete(job.role)
         record({ diagnosticCheckpoint: pending.source, role: job.role })
-        const seconds = Math.min(remaining().seconds, total.seconds - (last() - start) / 1000)
-        if (seconds < need + 3 * 380) {
+        const seconds = () => Math.min(remaining().seconds, total.seconds - (last() - start) / 1000)
+        if (seconds() < need + 3 * 380) {
           record({
             counterexample: { role: job.role, parent: pending.source, action: 'skip_reserve' },
           })
@@ -406,9 +456,10 @@ async function execute(
                 decision.searches.every((s) => s.status === 'found'),
               'counterexample_mismatch',
             )
-          if (decision.action === 'redirect')
-            job.prompt +=
-              '\n\nController guidance from checked counterexamples\n' + decision.feedback
+          if (decision.action !== 'redirect' && decision.action !== 'projection') continue
+          job.prompt += '\n\nController guidance from checked counterexamples\n' + decision.feedback
+          if (!exploring || !decision.patterns?.length) continue
+          await explore(job, pending.source, decision.patterns, () => seconds() - need)
         } catch (e) {
           if (e instanceof Halt) throw e
           throw new Halt('counterexample_integrity')
@@ -663,7 +714,7 @@ async function execute(
         if (!pending.length) break
         // Never let a helper wave cross the original six-call checkpoint.
         if (routed && calls + pending.length > fixedLimits.calls) break
-        const answers = await wave(pending.map((i) => job('lemma' + i, s.facts[i])))
+        const answers = await wave(pending.map((i) => job('lemma' + i, s.facts[i], false, s)))
         if (!answers.length) break
         for (const [j, answer] of answers.entries()) {
           const i = pending[j],
@@ -730,7 +781,7 @@ async function execute(
         )
       }
       for (let turn = 0; turn < 2 && calls < limits.calls; turn++) {
-        const [answer] = await wave([job(role, s.facts[0])])
+        const [answer] = await wave([job(role, s.facts[0], false, s)])
         if (!answer) {
           allocationStop = 'reserve'
           break

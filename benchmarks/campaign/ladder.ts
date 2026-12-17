@@ -26,7 +26,11 @@ import {
 import { benchmark, buildIndex, inventoryNames } from './solo-first.ts'
 import { soloFirst } from '../../server/campaign/solo-first.ts'
 import { specialist, redirected, qualifyGap } from '../../server/campaign/late-handoff.ts'
-import { benchmarkCounterexamples, counterexampleControls } from './counterexamples.ts'
+import {
+  benchmarkExploration,
+  benchmarkCounterexamples,
+  counterexampleControls,
+} from './counterexamples.ts'
 import { parent, guidedParent, benchmarkHandoff } from './specialist.ts'
 import { erdos, submission } from '../../server/campaign/erdos358.ts'
 import {
@@ -101,6 +105,9 @@ async function build() {
     ...(routed || carried
       ? [
           'benchmarks/campaign/counterexample.lean',
+          'benchmarks/campaign/arithmetic-slice.lean',
+          'server/campaign/exploration.ts',
+          'server/campaign/strategy.ts',
           'server/campaign/counterexample-search.ts',
           'server/campaign/counterexamples.ts',
           'docs/counterexamples.md',
@@ -131,7 +138,7 @@ async function build() {
   if (carried)
     return {
       ...(await parent(db, config.environment.image)).plan,
-      feedback: 'counterexamples-v1' as const,
+      feedback: 'counterexamples-v2' as const,
       ...common,
     }
   const previous = single
@@ -142,7 +149,7 @@ async function build() {
     ...(routed
       ? {
           study: soloFirst.key,
-          feedback: 'counterexamples-v1' as const,
+          feedback: 'counterexamples-v2' as const,
           index: hash(inventoryNames()),
         }
       : adaptive
@@ -323,7 +330,11 @@ async function audit() {
       ? await guidedParent(db, frozen.plan.environment.image)
       : (await parent(db, frozen.plan.environment.image)).plan
     const feedback = frozen.plan.feedback
-    assert(feedback === 'counterexamples-v1' || feedback === parentPlan.feedback)
+    assert(
+      (!guided && feedback === 'counterexamples-v2') ||
+        feedback === 'counterexamples-v1' ||
+        feedback === parentPlan.feedback,
+    )
     for (const [field, value] of Object.entries({ ...parentPlan, feedback }))
       assert.deepEqual(frozen.plan[field], value)
     assert.deepEqual(frozen.plan.limits, recovery.limits)
@@ -393,7 +404,10 @@ async function replay() {
   assertPinned()
   const p = read(preview(String(r.manifest))).plan
   assert.equal(p.environment.image, environment().image)
-  const enhanced = p.feedback === 'adaptive-v2' || p.feedback === 'counterexamples-v1'
+  const enhanced =
+    p.feedback === 'adaptive-v2' ||
+    p.feedback === 'counterexamples-v1' ||
+    p.feedback === 'counterexamples-v2'
   const ev = db.events(key)
   const workers = new Set(
     ev.flatMap((e) =>
@@ -443,14 +457,23 @@ async function replay() {
 }
 try {
   const [cmd, ...args] = argv
-  if (guided) assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
-  if (cmd !== 'start') assert(!args.length)
+  if (guided) assert(['status', 'rehearse', 'start', 'audit', 'replay', 'explore'].includes(cmd))
+  if (guided && cmd === 'explore') assert(args.length <= 1)
+  else if (cmd !== 'start') assert(!args.length)
   const result =
     cmd === 'status'
       ? progress(db, key)
       : cmd === 'audit'
         ? await audit()
         : await runner(db).run(key, async () => {
+            if (guided && cmd === 'explore') {
+              assertPinned()
+              const r = await audit()
+              assert(
+                r.status === 'futility' && r.calls === 1 && r.settled === 1 && r.tokens !== null,
+              )
+              return benchmarkExploration(db, environment().image, independent, args[0])
+            }
             if (carried && !guided && cmd === 'counterexample-controls') {
               assertPinned()
               return counterexampleControls(independent)

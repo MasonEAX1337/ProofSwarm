@@ -90,6 +90,12 @@ const digest = sha(
 )
 async function exercise(mode: string, carried = false) {
   const guided = mode.startsWith('guided')
+  const exploring = mode.startsWith('arithmetic-v2')
+  const task = exploring
+    ? splitPlan(t, 'exact psFact1', [
+        '∀ u : ℕ, ∃ v w : ℕ, Nat.Prime v ∧ Nat.Prime w ∧ u < v ∧ 5 * v < 3 * w ∧ w < 2 * v',
+      ])!
+    : split
   const arithmetic = guided || mode.startsWith('arithmetic')
   let now = 1000
   const db = new BudgetLedger(':memory:', arithmetic ? () => now : undefined)
@@ -112,10 +118,10 @@ async function exercise(mode: string, carried = false) {
           },
         }
       : {}),
-    feedback: arithmetic ? 'counterexamples-v1' : 'adaptive-v2',
+    feedback: exploring ? 'counterexamples-v2' : arithmetic ? 'counterexamples-v1' : 'adaptive-v2',
     targets: [t],
     ...(carried
-      ? { handoff: { parent: 'a'.repeat(64), source: sha(src), split, threads: ['old'] } }
+      ? { handoff: { parent: 'a'.repeat(64), source: sha(src), split: task, threads: ['old'] } }
       : { index: hash(names) }),
     policy: 'fixture',
     controls: 'test',
@@ -134,6 +140,7 @@ async function exercise(mode: string, carried = false) {
       const specialist = role === 'specialist'
       const turn = calls.length
       if (mode === 'arithmetic-low') now += 800000
+      if (mode === 'arithmetic-v2-reserve' && turn === 1) now += 500000
       const body = specialist
         ? mode === 'repeat'
           ? 'classical'
@@ -181,6 +188,41 @@ async function exercise(mode: string, carried = false) {
         bad = code.match(/exact bad(\d)/)
       const blank = code.includes('  skip\n')
       if (mode === 'guided-low' && q.kind === 'term') now += 800000
+      if (exploring && q.kind === 'snapshot') {
+        assert(code.includes('ps_slice; omega'))
+        return {
+          ok: false,
+          worker: String(++n),
+          source: sha(code),
+          log: 'snapshot',
+          branches: [
+            {
+              line: 6,
+              omitted: 1,
+              vars: ['a', 'b', 'c'],
+              premises: [
+                ['prime', 'a'],
+                ['prime', 'b'],
+                ['prime', 'c'],
+                ['lt', 700, 'a'],
+                ['lt', 'a', 'b'],
+                ['lt', 'b', 'c'],
+                ['le', 'b', ['mul', 2, 'a']],
+                ['le', 'c', ['mul', 2, 'b']],
+              ],
+              goal: 'False',
+            },
+          ],
+        }
+      }
+      if (exploring && code.includes('Nat.primeCounting')) {
+        if (mode === 'arithmetic-v2-reserve') now += 380000
+        if (
+          mode === 'arithmetic-v2-fallback' ||
+          (fresh && q.kind === 'helper' && mode === 'arithmetic-v2-drift')
+        )
+          return { ok: false, worker: String(++n), source: sha(code), log: 'invalid' }
+      }
       if (arithmetic && q.kind === 'snapshot')
         return {
           ok: false,
@@ -374,4 +416,41 @@ test('insufficient reserve, stale or incomplete evidence cannot unlock a guided 
   const prior = await exercise('guided-reuse', true)
   assert.equal(prior.result.reason, 'session_integrity')
   assert.equal(prior.result.calls, 1)
+})
+
+test('a projected witness can steer a funded repair to a checked conditional, without awarding credit', async () => {
+  for (const mode of ['arithmetic-v2', 'arithmetic-v2-fallback']) {
+    const { inputs, rows, result } = await exercise(mode, true)
+    assert.equal(result.calls, 2)
+    assert(!result.runs[0].solved && result.runs[0].helpers === 0)
+    const [first, second] = inputs.get('specialist')!
+    assert.doesNotMatch(first, /hPrerequisite/)
+    assert.match(second, /Omitted hypotheses/)
+    assert.match(second, /missing premise is unproved/)
+    assert.match(second, mode.endsWith('fallback') ? /Nat.choose/ : /Nat.primeCounting/)
+    assert.match(second, /hPrerequisite/)
+    assert.doesNotMatch(second, /psFact1/)
+    assert(rows.some((e) => e.kind === 'decision' && e.detail.construction))
+  }
+})
+test('stop an optional construction to save the full reserve and halt on replay mismatch', async () => {
+  const { inputs, result } = await exercise('arithmetic-v2-reserve', true)
+  assert.equal(result.calls, 2)
+  assert.match(inputs.get('specialist')![1], /Omitted hypotheses/)
+  assert.doesNotMatch(inputs.get('specialist')![1], /hPrerequisite/)
+  const bad = await exercise('arithmetic-v2-drift', true)
+  assert.equal(bad.result.calls, 1)
+  assert.equal(bad.result.reason, 'counterexample_integrity')
+})
+
+test('the same witness pattern warns only the originating writer and never rejects a new source by shape', async () => {
+  const { inputs, rows } = await exercise('arithmetic-v2-repeat')
+  for (const role of ['left', 'right', 'solo']) {
+    const prompts = inputs.get(role)!
+    assert.equal(prompts.length, 3)
+    assert.doesNotMatch(prompts[1], /same prime ratio pattern/)
+    assert.match(prompts[2], /same prime ratio pattern/)
+    assert.doesNotMatch(prompts[2], /hPrerequisite/)
+    assert(rows.some((e) => e.kind === 'decision' && e.detail.role === role && e.detail.repeats))
+  }
 })

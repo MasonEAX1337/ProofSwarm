@@ -9,6 +9,7 @@ import {
   snapshots,
   type Branch,
 } from '../server/campaign/counterexamples.ts'
+import { adaptiveWitness } from '../server/campaign/counterexample-search.ts'
 import { type Target, direct } from '../server/campaign/assembly.ts'
 import { soloFirst } from '../server/campaign/solo-first.ts'
 import { type Checked } from '../server/campaign/ladder-lean.ts'
@@ -188,6 +189,12 @@ test('compare bounded search against exhaustive enumeration on a grid of prime i
             .map((b) => [a, b]),
         )[0]
         const r = findWitness(branch)
+        const expanded = adaptiveWitness({
+          ...branch,
+          premises: [...branch.premises, ['le', 'b', 64]],
+        })
+        assert.equal(expanded.status, r.status)
+        if (expanded.status === 'found') assert.deepEqual(expanded.values, oracle)
         if (oracle) {
           assert.equal(r.status, 'found')
           assert.deepEqual(r.values, oracle)
