@@ -147,3 +147,16 @@ The [offline reviewer](../server/campaign/partial-review.ts) accepts a limited t
 For a failed typed local proof and the last named sufficient condition in an unfinished negative case, close the source claims over the original arguments, hypotheses, local definitions, unpacked witnesses and branch condition in scope. Leave unsupported structures unqualified. Check the entire remaining argument against the exact upper bound twice with implicit variable creation disabled. Each open claim must elaborate in isolation and leave precisely one unsolved goal with a blank proof. Deleting any prerequisite must break its use. Inspect the compiled proof for every open binder and checked constant. Report obligations only after all controls pass.
 
 The review was designed after inspecting the rejection. It tests whether specific intermediate work can be recovered. It supplies no estimate of performance on unseen proofs. A conditional reduction establishes sufficiency only. Its hardest premise could retain most of the original problem.
+
+### Check an offline alternative
+
+An operator-assisted alternative may bypass a gap by proving the complete upper bound directly. Keep the live ledger and every prior verdict unchanged. A [local fork](../benchmarks/campaign/offline-assembly.ts) can establish a mathematical result on the exposed problem. It earns no autonomous campaign, comparison or live collaboration credit.
+
+Keep the upper-bound tactic body in private storage, without a wrapper or surrounding whitespace. Save its exact UTF-8 bytes as `.data/campaigns/checks/local/<sha256>.txt`. Supply that lowercase digest as `BODY`. The original archives and pinned verifier are required.
+
+```sh
+node --test tests/offline-assembly.test.ts
+npm run partial-upper -- verify-local "$BODY"
+```
+
+The command audits the parent and checks the pins and saved construction. It checks the new proof twice and replays its archived bytes, rejects a blank proof and rechecks the construction. It assembles the original using the archived continuation, requires three matching official acceptances including replay, rejects the blank original, inspects both compiled dependencies and deletes each helper separately. The private receipt and exact sources remain under `.data/campaigns/checks/local/`. No provider session is opened. A zero call count describes the offline verifier alone. Account for proof development separately.

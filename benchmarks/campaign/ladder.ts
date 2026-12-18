@@ -44,6 +44,7 @@ import {
   qualifyUpperBound,
 } from '../../server/campaign/graph-construction.ts'
 import { qualifyPair } from '../../server/campaign/paired-gaps.ts'
+import { localFork } from './offline-assembly.ts'
 import { reviewPartial } from './partial-review.ts'
 import { partialParent, rehearsePartial } from './partial-upper.ts'
 import { partialUpper, partialSubmission } from '../../server/campaign/partial-upper.ts'
@@ -676,7 +677,7 @@ async function replay() {
 }
 try {
   const [cmd, ...args] = argv
-  const reviewing = partialStudy && cmd === 'review'
+  const reviewing = partialStudy && (cmd === 'review' || cmd === 'verify-local')
   if ((focused || paired) && !reviewing)
     assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
   if (guided) assert(['status', 'rehearse', 'start', 'audit', 'replay', 'explore'].includes(cmd))
@@ -700,6 +701,10 @@ try {
                   report.settled === 1 &&
                   report.tokens !== null,
               )
+              if (cmd === 'verify-local') {
+                assert(typeof report.ledger === 'string' && typeof report.manifest === 'string')
+                return localFork(args[0], report.ledger, report.manifest, independent)
+              }
               return reviewPartial(db, args[0], independent)
             }
             if (guided && cmd === 'explore') {
