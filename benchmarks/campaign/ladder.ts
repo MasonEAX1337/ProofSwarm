@@ -37,6 +37,7 @@ import {
   definitionControl,
   validateSelectionControls,
 } from '../../server/campaign/selection-target.ts'
+import { reviewPairs } from './paired-gaps.ts'
 import { screenArchive } from './selection.ts'
 import { counting, countingSupport } from '../../server/campaign/prime-counting.ts'
 import { parent, guidedParent, countingParent, benchmarkHandoff } from './specialist.ts'
@@ -588,8 +589,9 @@ try {
   if (focused) assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
   if (guided) assert(['status', 'rehearse', 'start', 'audit', 'replay', 'explore'].includes(cmd))
   if (selecting)
-    assert(['benchmark', 'rehearse', 'start', 'status', 'audit', 'replay'].includes(cmd))
-  if (selecting && cmd === 'rehearse') assert(args.length === 1 && /^[0-9a-f]{64}$/.test(args[0]))
+    assert(['benchmark', 'rehearse', 'start', 'status', 'audit', 'replay', 'pairs'].includes(cmd))
+  if (selecting && (cmd === 'rehearse' || cmd === 'pairs'))
+    assert(args.length === 1 && /^[0-9a-f]{64}$/.test(args[0]))
   else if (guided && cmd === 'explore') assert(args.length <= 1)
   else if (cmd !== 'start') assert(!args.length)
   const result =
@@ -621,6 +623,15 @@ try {
             if (carried && !guided && cmd === 'benchmark') {
               assertPinned()
               return benchmarkHandoff(db, environment().image, independent)
+            }
+            if (selecting && cmd === 'pairs') {
+              const report = await audit()
+              assert(
+                report.status === 'futility' &&
+                  report.tokens !== null &&
+                  report.settled === report.calls,
+              )
+              return reviewPairs(db, args[0], independent)
             }
             if (selecting && cmd === 'benchmark') return screenArchive(db, independent)
             if (routed && cmd === 'index') return buildIndex()

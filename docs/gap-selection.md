@@ -1,5 +1,7 @@
 # Autonomous selection of a missing lemma
 
+**Closed.** The single-lemma pilot ended with an audited stop. All live charges settled and independent replay reproduced the rejections. No specialist was dispatched. The one-time allowance is closed. The recorded protocol below describes the original run.
+
 **Decision.** Can a controller identify an independently useful mathematical subproblem during a fresh proof search, qualify it in Lean and finish the original through a specialist? This pilot tests the choice of subproblem. It does not infer a new analytic technique, estimate an effect size or qualify a production default.
 
 ## Evidence before dispatch
@@ -41,4 +43,18 @@ npm run selection -- rehearse "$SCREEN_DIGEST"
 npm run selection -- start "$MANIFEST" --live --accept-reported-metering
 npm run selection -- audit
 npm run selection -- replay
+```
+
+## Offline follow-up on two independent gaps
+
+The complete error lists in the opening and first repair implicated two distinct local proofs. The final repair reached a recursion limit. The error count from that submission is unknown. A single-error-block requirement prevented a handoff on the earlier submissions.
+
+The [paired extractor](../server/campaign/paired-gaps.ts) partitions every measured site between two top-level proof bodies. Each partition must pass the original statement and location checks. Reject dependencies between the two blocks, unaccounted diagnostics and ambiguous scope. Preserve unrelated tactics and replace only the two uses of the local names with explicit binders. Deduplicate identical splits before verification.
+
+The [offline review](../benchmarks/campaign/paired-gaps.ts) requires a matching replay from the closed study. Check the conditional proof, reject a blank proof of each fact, remove each binder separately and inspect both bound variables in the compiled term. The two observed submissions produced one distinct conditional argument that passed these controls. Both prerequisites remain open. There is no live two-specialist policy or new proof credit from this analysis.
+
+With the original archive, use the digest from the independent replay. This command has no writer and cannot dispatch a new attempt.
+
+```sh
+npm run selection -- pairs "$REPLAY_DIGEST"
 ```
