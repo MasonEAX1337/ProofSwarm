@@ -44,6 +44,7 @@ import {
   qualifyUpperBound,
 } from '../../server/campaign/graph-construction.ts'
 import { qualifyPair } from '../../server/campaign/paired-gaps.ts'
+import { reviewPartial } from './partial-review.ts'
 import { partialParent, rehearsePartial } from './partial-upper.ts'
 import { partialUpper, partialSubmission } from '../../server/campaign/partial-upper.ts'
 import { constructionParent, upperBoundParent } from './graph-construction.ts'
@@ -675,11 +676,13 @@ async function replay() {
 }
 try {
   const [cmd, ...args] = argv
-  if (focused || paired) assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
+  const reviewing = partialStudy && cmd === 'review'
+  if ((focused || paired) && !reviewing)
+    assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
   if (guided) assert(['status', 'rehearse', 'start', 'audit', 'replay', 'explore'].includes(cmd))
   if (selecting)
     assert(['benchmark', 'rehearse', 'start', 'status', 'audit', 'replay', 'pairs'].includes(cmd))
-  if (selecting && (cmd === 'rehearse' || cmd === 'pairs'))
+  if (reviewing || (selecting && (cmd === 'rehearse' || cmd === 'pairs')))
     assert(args.length === 1 && /^[0-9a-f]{64}$/.test(args[0]))
   else if (guided && cmd === 'explore') assert(args.length <= 1)
   else if (cmd !== 'start') assert(!args.length)
@@ -689,6 +692,16 @@ try {
       : cmd === 'audit'
         ? await audit()
         : await runner(db).run(key, async () => {
+            if (reviewing) {
+              const report = await audit()
+              assert(
+                report.status === 'futility' &&
+                  report.calls === 1 &&
+                  report.settled === 1 &&
+                  report.tokens !== null,
+              )
+              return reviewPartial(db, args[0], independent)
+            }
             if (guided && cmd === 'explore') {
               assertPinned()
               const r = await audit()

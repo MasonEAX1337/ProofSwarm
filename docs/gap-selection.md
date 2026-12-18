@@ -111,6 +111,8 @@ npm run upper-bound -- replay
 
 ## Partial upper bound
 
+**Closed with a checked rejection.** One fresh writer returned a substantive attempt that reached Lean. The verifier reported ten errors. The live extractor tested two leading blocks and could not establish that assuming them would suffice. The archive remains an unsolved stop with no qualified obligations. This study used one call and 27,961 reported tokens in 944 live seconds. It produced no completed original or new writer-to-writer transfer.
+
 Can one writer supply a useful mathematical reduction even when it cannot prove the entire bound? Recover the exposed upper bound from the frozen archives, verify the previous stop and exclude all earlier threads. Keep all old allowances closed. Use one new ChatGPT-authenticated Codex session, one reported-metered call, at most 65,000 tokens and 7,200 live seconds. Reserve 5,340 seconds before dispatch for a 1,800-second turn, up to nine serial verifier checks at 380 seconds each and 120 seconds of overhead. Stop after that call and adjudication, or earlier on drift, failed controls, insufficient reserve, unknown usage, overrun or integrity failure. No inference retries, paid fallback, additional writers or replacement.
 
 - Request a partial tactic proof with one or two self-contained top-level local proofs and a continuation using them. Provide the pinned import, exact closed upper bound and definition, with no mathematical suggestions, prior proof or diagnostics. Allow an explicit null proof for abstention. Apply the existing submission policy to every string. No placeholder, axiom or relaxation of proof checking.
@@ -126,3 +128,20 @@ npm run partial-upper -- start "$MANIFEST" --live --accept-reported-metering
 npm run partial-upper -- audit
 npm run partial-upper -- replay
 ```
+
+### Offline review of the rejected upper bound
+
+Two features of the submission exposed gaps in the extractor. Pulling a local declaration out of a proof can remove the classical instances needed to elaborate its type. Also, assuming all leading blocks may leave real errors in the continuation. The original rejection, its accounting and the live extractor stay frozen.
+
+Use the digest printed by the independent replay above. The review runs under the same lock, checks the archive and worker identities against the replay and uses a single isolated verifier queue. It has no writer. Its private receipt includes the source hashes, generated Lean queries, results, check times and implementation fingerprint.
+
+```sh
+node --test tests/partial-review.test.ts
+npm run partial-upper -- review "$REPLAY"
+```
+
+The [offline reviewer](../server/campaign/partial-review.ts) accepts a limited tactic structure. Require a complete set of error locations. Take claims from the submitted source, never from compiler prose. Restore classical scope when explicitly selected before the local proofs. Check a successful step twice on identical bytes and require rejection after blanking its proof. At an application error the reviewer may expand two identical symmetry arguments into functions if Lean reports a symmetry structure where the equivalence constructor needs a function.
+
+For a failed typed local proof and the last named sufficient condition in an unfinished negative case, close the source claims over the original arguments, hypotheses, local definitions, unpacked witnesses and branch condition in scope. Leave unsupported structures unqualified. Check the entire remaining argument against the exact upper bound twice with implicit variable creation disabled. Each open claim must elaborate in isolation and leave precisely one unsolved goal with a blank proof. Deleting any prerequisite must break its use. Inspect the compiled proof for every open binder and checked constant. Report obligations only after all controls pass.
+
+The review was designed after inspecting the rejection. It tests whether specific intermediate work can be recovered. It supplies no estimate of performance on unseen proofs. A conditional reduction establishes sufficiency only. Its hardest premise could retain most of the original problem.
