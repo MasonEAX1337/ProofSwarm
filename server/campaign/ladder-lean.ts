@@ -141,18 +141,26 @@ export async function runCheck(q: Query, mode?: Mode): Promise<Checked> {
   return { ...v, used: reports[0].data === 'all dependencies present' }
 }
 
-export async function preflight(t: Target, mode?: 'extended' | 'adaptive') {
-  const identity = query(
+// In the two polymorphic panel statements, separate occurrences of Type*
+// create independent levels. Bind one arbitrary universe on both sides.
+export function identityQuery(t: Target, sharedUniverse = false) {
+  if (sharedUniverse) assert.equal(t.goal.split('Type*').length, 2)
+  return query(
     t,
     importLine(t) +
-      'theorem psIdentity : (' +
-      t.goal +
+      'theorem psIdentity' +
+      (sharedUniverse ? '.{u}' : '') +
+      ' : (' +
+      (sharedUniverse ? t.goal.replace('Type*', 'Type u') : t.goal) +
       ') = (' +
       originalType(t) +
+      (sharedUniverse ? '.{u}' : '') +
       ') := by rfl\n#print axioms psIdentity\n',
     'helper',
   )
-  const a = await runCheck(identity, mode)
+}
+export async function preflight(t: Target, mode?: 'extended' | 'adaptive', sharedUniverse = false) {
+  const a = await runCheck(identityQuery(t, sharedUniverse), mode)
   assert(a.ok, a.log)
   const blank = await runCheck(query(t, direct(t, 'skip')), mode)
   assert(!blank.ok && blank.log.includes('unsolved goals'))

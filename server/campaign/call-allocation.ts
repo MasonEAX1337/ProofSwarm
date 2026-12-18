@@ -200,9 +200,9 @@ export function assess(
   }
   if (pending) state = 'fault'
   const split = local.findLastIndex((e) => e.kind === 'decision' && !!e.detail.split)
-  const repairs =
-    rows[0]?.kind === 'decision' &&
-    (rows[0].detail.plan as { study?: string })?.study === soloFirst.key
+  const key =
+    rows[0]?.kind === 'decision' ? (rows[0].detail.plan as { study?: string })?.study : undefined
+  const repairs = key === soloFirst.key || key === 'final-evaluation-01'
   const pendingIntegration =
     split >= 0 &&
     repairs &&

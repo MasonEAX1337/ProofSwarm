@@ -1,0 +1,39 @@
+# Final three-strategy evaluation
+
+**Decision.** At the same maximum cost, does the existing adaptive team solve more original theorems than a persistent writer with Lean feedback? The secondary comparison with private parallel writers asks whether any advantage survives independent exploration. Close the study and report every assignment regardless of direction. Freeze proof search at the general three-arm policy available in `07cc53f`. This protocol adds a panel and analysis only. The [Hindman recovery](hindman.md) used problem-specific offline work and is outside this comparison.
+
+## Assignments
+
+The [ordered panel](../server/campaign/final-evaluation.ts) fixes 15 known, non-reference development declarations across number theory, combinatorics, algebra and analysis. One family supplies one matched block. Selection was purposive before any answers, based on statement accessibility, domain variety, compact local definitions and pinned catalogue difficulty of at least 30. Eight targets are rated 40 or above. These ratings describe the catalogue. They are not calibrated probabilities. The sample represents these 15 problems, with unknown possible exposure in model training.
+
+The [selector](../benchmarks/campaign/final-evaluation.ts) checks the pinned revision, development split, placeholders, family separation and local history, including sibling declarations, modules, goals and statement hashes. The input contains the import, proposition and a fixed list of relevant definitions from that module. Require definitional equality with the original declaration, rejection of a blank and failure of routine automation. Exercise assembly and its dependency and deletion controls on a separate synthetic statement. Any failed control blocks launch. There is no live replacement list.
+
+## Frozen comparison
+
+Use one fresh search per strategy on each theorem. Evaluate families in list order. Use the existing `trial-v1` SHA-256 permutation of the exact prompt proposition digest to order the three strategies within a family. Run one strategy at a time, at most two simultaneous writers within a wave and one isolated Lean verifier. Retire sessions after each assignment. Exclude all prior writer identities and keep the three histories isolated.
+
+- **Solo** keeps a single writer. It can plan, use its own diagnostics, repair or change methods.
+- **Independent** runs up to two persistent private writers per wave. Neither receives the other's work. Both responses and all their checks count even when one solves the problem.
+- **ProofSwarm** starts with the same direct prompt. The [existing controller](../server/campaign/ladder.ts) can qualify an isolated failed step for a specialist or offer a planning turn after a plateau. It can request one or two closed facts, combine checked contributions and provide available feedback to the planner.
+
+All arms use the pinned model, extra-high reasoning effort, tool-free ChatGPT sessions, identical submission rules, the same local reference repair and diagnostic checks, the same Lean image and the existing general `counterexamples-v2` policy. No human hints, reference proofs, special signature lists, shared opening or cross-target learning. Freeze the solver, prompts and analysis before launch. Refrain from feature changes throughout.
+
+## Resource and stopping rules
+
+The one-time ledger key is `final-evaluation-01`. Each strategy on each family has at most 12 calls, 390,000 reported tokens and 7,200 seconds through final verification and in-run replay. The ceiling across 45 assignments is 540 calls, 17,550,000 reported tokens and 90 hours. These limits require a separate explicit live allowance. No pooling or paid fallback. Each wave reserves at least 65,000 tokens per writer and the existing time reserve for writing, serial checks and replay. Each writer turn has 900 seconds. Meter after return. An in-flight wave may overshoot. Settle all dispatched calls and stop the study on overrun, unknown usage, changed identity, integrity failure or verifier fault. Do not retry or renew an interrupted run.
+
+Use the [existing six-call checkpoint and allocation rule](solo-first.md#matched-strategies-and-escalation). Additional calls require eligible progress or integration of checked work. Stop each arm on a verified success, exhaustion, insufficient reserve, retirement or failed continuation. Count abandoned specialist paths. In contrast to the single-family pilots, retain a failed first block and continue through all 15. No interim test, early declaration of superiority or sample expansion. If helpers never engage, report non-exposure and stop research at the panel boundary. Do not infer the value of sharing from two solo-like paths.
+
+## Scoring and uncertainty
+
+Count only complete originals with official statement and axiom checks, double acceptance, fresh replay and proof deletion. Require compiled dependency and individual deletion failures for automatic assembly. Record routing, qualified handoffs, helpers dispatched, twice-checked helpers, automatic assembly and any independently attributable writer reuse separately. Parallel work, a delivered diagnostic or an unused proof does not earn mathematical cooperation credit. Reconstruct every event from the ledger. In a separate process recheck the archived bytes and compare workers, receipts and verdicts before issuing the final score. This extra audit is outside live time. A replay discrepancy blocks comparative credit.
+
+- The primary outcome is the paired difference in verified originals per family, ProofSwarm minus solo. Include unsuccessful, invalid and budget-limited assignments. Give the full two-by-two table and two-sided exact McNemar test at 5%. No significance claims on secondary contrasts or cohorts.
+- Report a conservative paired 95% interval under independent identically distributed family sampling. Subtract simultaneous exact Clopper–Pearson bounds on the two discordant cell probabilities, with 97.5% marginal coverage each. With zero discordance this still spans roughly −25 to +25 percentage points. The assumptions limit generalization from this purposive panel.
+- The [power calculation](../benchmarks/campaign/gates.ts) for a five-point lift gives 0.04%, 0.63% and 2.25% power at 10%, 25% and 50% discordance respectively. Six one-sided discordances without losses are needed for the smallest significant result. This final evaluation is exploratory. No default change, novelty or broad superiority claim.
+- Report the two rating bands below 40 and 40 or higher. Separate finished, interrupted and unoffered assignments. For missing pairs bound the full-panel difference by assigning missing outcomes adversely and favorably. Never impute a failure for an unoffered assignment or zero for an unknown charge. Suppress a contrast's test and interval when it has missing pairs.
+- Report all calls, actual tokens, cached input, reasoning within output, total writer time, overlap, verification time, wall time, double acceptance and costs on failures. Separate time on jointly solved targets from the full cost per verified original. As sensitivity checks, truncate each trajectory at six calls and at the smallest completed call count in the block. Use only whole waves. Show a missing prefix when the first wave cannot fit. These are descriptive comparisons under a shared limit, not estimates at identical realized spend.
+
+## Operation
+
+Run `npm run final-evaluation -- status` first. Only the original private checkout can rehearse and audit. Use `rehearse` to seal the manifest. After approval for that exact scope, use `start "$MANIFEST" --live --accept-reported-metering` once. The `audit`, `replay` and `comparison` commands make no model calls. Keep raw responses, proof files, receipts and logs local. Publish only aggregate evaluation evidence.

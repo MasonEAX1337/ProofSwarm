@@ -1,0 +1,151 @@
+import { identityQuery } from '../server/campaign/ladder-lean.ts'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { sha } from '../verifier/official/pins.ts'
+import { model, formatSchema } from '../benchmarks/minif2f/threads.ts'
+import { hash } from '../server/campaign/manifest.ts'
+import { BudgetLedger } from '../server/forecast/ledger.ts'
+import { ladder, replayLedger, type IO, type Plan } from '../server/campaign/ladder.ts'
+import { order } from '../server/campaign/comparison.ts'
+import { panel, study, paired, summary } from '../server/campaign/final-evaluation.ts'
+const names = ['Nat.mul_comm']
+const p: Plan = {
+  study: study.key,
+  feedback: 'counterexamples-v2',
+  targets: panel.map(([id], i) => ({
+    id,
+    decl: id,
+    goal: 'True ∧ ' + i + ' = ' + i,
+    context: '',
+    family: String(i),
+    module: 'Module' + i,
+    difficulty: 32,
+  })),
+  policy: 'fixed',
+  controls: 'fixture',
+  index: hash(names),
+  excludedThreads: [sha('old')],
+  environment: { model, cli: 'test', image: 'test', revision: 'test' },
+}
+async function trial(mode: string, plan = p) {
+  const db = new BudgetLedger(':memory:')
+  try {
+    let n = 0
+    const io: IO = {
+      async write(session, prompt, reset) {
+        if (mode === 'unknown') return { fault: 'provider' }
+        const turn = String(++n)
+        const first = session.startsWith(p.targets[0].id + '/')
+        const win = mode === 'wins' && !first
+        if (win) assert(reset)
+        return {
+          model,
+          thread: mode === 'reuse' ? 'old' : session,
+          turn,
+          effort: 'xhigh',
+          schema: hash(formatSchema('tactics')),
+          proof: win ? 'trivial' : 'exact (bad' + turn + ')',
+          usage: {
+            inputTokens: 500,
+            cachedInputTokens: 100,
+            outputTokens: 500,
+            reasoningOutputTokens: 200,
+            totalTokens: 1000,
+          },
+        }
+      },
+      async check(q) {
+        const ok = q.code.includes('  trivial')
+        return {
+          source: sha(q.code),
+          worker: String(++n),
+          ok,
+          log: ok ? 'checked' : 'unsolved goals',
+        }
+      },
+    }
+    const result = await ladder(db, plan, io, names)
+    assert.deepEqual(await replayLedger(db, study.key, names), result)
+    const rows = db.events(study.key)
+    return { result, rows }
+  } finally {
+    db.close()
+  }
+}
+test('final panel keeps the unsolved first family and offers all three arms to all fifteen', async () => {
+  const { result, rows } = await trial('wins')
+  assert.equal(result.status, 'complete')
+  assert.deepEqual(
+    result.runs.map((r) => r.run),
+    p.targets.flatMap((t) => order(sha(t.goal)).map((a) => t.id + '/' + a)),
+  )
+  assert.deepEqual(
+    result.runs.slice(0, 3).map((r) => r.solved),
+    [false, false, false],
+  )
+  for (const e of rows)
+    if (e.kind === 'reserve') {
+      assert.deepEqual(e.request.caps, study.total)
+      assert.deepEqual(e.request.runCaps, study.limits)
+      assert(e.request.width <= 2)
+    }
+  const report = summary(result, rows, p.targets)
+  assert.equal(report.complete, 15)
+  assert.equal(report.primary.both, 14)
+  assert.equal(report.primary.neither, 1)
+  assert.equal(report.primary.difference, 0)
+  assert.equal(report.primary.p, 1)
+  assert.equal(report.arms.independent.calls, 34)
+  assert.equal(report.arms.independent.failedTokens, 6000)
+  assert.equal(report.arms.solo.tokensPerSolve, 20000 / 14)
+  assert.equal(report.bands.under40.both, 14)
+  assert.equal(report.bands.atLeast40.n, 0)
+  assert.equal(report.bands.atLeast40.interval, null)
+  assert.equal(report.common.parallel.missing, 14)
+  assert.equal(report.six.primary.both, 14)
+  assert.equal(report.shared.solved, 14)
+  assert.equal(report.arms.cooperative.specialistCalls, 0)
+})
+test('panel rejects duplicate families, order drift, repeated threads and missing usage', async () => {
+  await assert.rejects(
+    trial('wins', { ...p, targets: p.targets.map((t) => ({ ...t, family: 'one' })) }),
+  )
+  await assert.rejects(trial('wins', { ...p, targets: p.targets.toReversed() }))
+  for (const mode of ['reuse', 'unknown']) {
+    const { result, rows } = await trial(mode)
+    assert.equal(result.status, 'halted')
+    assert.equal(result.calls, result.settled)
+    assert.equal(rows.filter((e) => e.kind === 'reserve').length, 1)
+    if (mode === 'unknown') assert.equal(result.tokens, null)
+    const s = summary(result, rows, p.targets)
+    assert.equal(s.complete, 0)
+    assert.equal(s.primary.missing, 15)
+    assert.deepEqual(s.primary.bounds, [-1, 1])
+    assert.equal(s.primary.p, null)
+  }
+})
+test('paired calculations use whole families and bound missing outcomes', () => {
+  const x = paired([
+    [true, false],
+    [true, true],
+    [false, null],
+    [null, false],
+  ])
+  assert.equal(x.difference, null)
+  assert.deepEqual(x.bounds, [0, 0.5])
+  const s = paired(Array.from({ length: 15 }, (_, i) => [i < 6, false]))
+  assert.equal(s.p, 0.03125)
+  assert.equal(s.difference, 0.4)
+  assert.equal(s.wins, 6)
+  assert.equal(s.losses, 0)
+  assert(paired([[true, true]]).interval![1] > 0)
+})
+
+test('polymorphic controls tie both sides to the same arbitrary universe', () => {
+  const t = { ...p.targets[0], goal: '∀ (α : Type*), True' }
+  const q = identityQuery(t, true)
+  assert(q.code.includes('psIdentity.{u} : (∀ (α : Type u), True)'))
+  assert(q.code.includes('@' + t.id + '.{u}'))
+  assert(identityQuery(t).code.includes('Type*'))
+  assert.throws(() => identityQuery({ ...t, goal: t.goal + ' ∧ ∀ (β : Type*), True' }, true))
+})

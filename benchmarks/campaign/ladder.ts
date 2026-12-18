@@ -85,7 +85,10 @@ import { writerProcess, SessionFault } from '../minif2f/threads.ts'
 import { researchSubmission } from '../../server/proofs.ts'
 
 process.umask(0o077)
+import { study, summary } from '../../server/campaign/final-evaluation.ts'
+import { finalTargets } from './final-evaluation.ts'
 const argv = process.argv.slice(2)
+const finalPanel = argv[0] === 'final-evaluation'
 const recovering = argv[0] === 'hindman'
 const guided = argv[0] === 'redirected'
 const focused = argv[0] === 'prime-counting'
@@ -110,36 +113,40 @@ const recovery = recovering
             ? redirected
             : specialist
 const selecting = argv[0] === 'selection'
-const routed = selecting || argv[0] === 'solo-first'
+const routed = finalPanel || selecting || argv[0] === 'solo-first'
 const adaptive = pivotStudy || carried || routed || argv[0] === 'erdos358'
 const single = adaptive || argv[0] === 'ramsey'
 if (single) argv.shift()
-const key = pivotStudy
-  ? pivot.key
-  : selecting
-    ? selection.key
-    : carried
-      ? recovery.key
-      : routed
-        ? soloFirst.key
-        : adaptive
-          ? erdos.key
-          : single
-            ? ramsey.key
-            : prior
-const total = pivotStudy
-  ? pivot.total
-  : selecting
-    ? selection.limits
-    : carried
-      ? recovery.limits
-      : routed
-        ? soloFirst.total
-        : adaptive
-          ? erdos.total
-          : single
-            ? ramsey.total
-            : priorTotal
+const key = finalPanel
+  ? study.key
+  : pivotStudy
+    ? pivot.key
+    : selecting
+      ? selection.key
+      : carried
+        ? recovery.key
+        : routed
+          ? soloFirst.key
+          : adaptive
+            ? erdos.key
+            : single
+              ? ramsey.key
+              : prior
+const total = finalPanel
+  ? study.total
+  : pivotStudy
+    ? pivot.total
+    : selecting
+      ? selection.limits
+      : carried
+        ? recovery.limits
+        : routed
+          ? soloFirst.total
+          : adaptive
+            ? erdos.total
+            : single
+              ? ramsey.total
+              : priorTotal
 const limits = pivotStudy
   ? pivot.limits
   : selecting
@@ -176,6 +183,15 @@ function earlierThreads() {
 async function build(archive?: string) {
   assertPinned()
   const config = policy([
+    ...(finalPanel
+      ? [
+          'benchmarks/campaign/final-evaluation.ts',
+          'server/campaign/final-evaluation.ts',
+          'docs/final-evaluation.md',
+          'server/forecast/targets.ts',
+          'verifier/official/pins.ts',
+        ]
+      : []),
     ...(recovering
       ? [
           'server/campaign/hindman.ts',
@@ -249,6 +265,15 @@ async function build(archive?: string) {
     'docs/left-to-solve-ladder.md',
   ])
   const common = { ...config, limits, total, versions }
+  if (finalPanel)
+    return {
+      ...common,
+      ...finalTargets(),
+      study: study.key,
+      feedback: 'counterexamples-v2' as const,
+      index: hash(inventoryNames()),
+      excludedThreads: earlierThreads(),
+    }
   if (pivotStudy)
     return {
       ...common,
@@ -425,7 +450,7 @@ async function rehearse(archive?: string) {
 async function standardControls(b: Awaited<ReturnType<typeof build>>) {
   const checks = []
   for (const t of b.targets) {
-    checks.push(await preflight(t, mode))
+    checks.push(await preflight(t, mode, finalPanel && t.goal.includes('Type*')))
     console.error('Passed statement and controls', t.id)
   }
   const path =
@@ -505,6 +530,7 @@ function live(p: Plan) {
     async write(session, prompt, reset) {
       try {
         assert.deepEqual(environment(), p.environment)
+        if (finalPanel) assert(await signedIn(), 'ChatGPT session changed')
         assert.equal(reset, !sessions.has(session))
         if (reset) {
           const child = writerProcess('xhigh', partialStudy ? 'partial' : 'tactics')
@@ -777,6 +803,8 @@ async function replay() {
 try {
   const [cmd, ...args] = argv
   const reviewing = partialStudy && (cmd === 'review' || cmd === 'verify-local')
+  if (finalPanel)
+    assert(['status', 'rehearse', 'start', 'audit', 'replay', 'comparison'].includes(cmd))
   if ((recovering || pivotStudy || focused || paired) && !reviewing)
     assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
   if (guided) assert(['status', 'rehearse', 'start', 'audit', 'replay', 'explore'].includes(cmd))
@@ -846,7 +874,9 @@ try {
             if (cmd === 'start') return start(args)
             if (cmd === 'replay') return replay()
             if (cmd === 'comparison' && adaptive && !carried) {
-              await audit()
+              const r = await audit()
+              if (finalPanel)
+                return summary(r, db.events(key), read(preview(String(r.manifest))).plan.targets)
               return compareCheckpoint(db.events(key))
             }
             if (cmd === 'allocation' && !adaptive) {

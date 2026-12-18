@@ -50,6 +50,7 @@ import {
 import { ramsey, ids, limits as fixedLimits } from './ladder-targets.ts'
 import { invalidHint, repeatedRejections, measuredSites } from './ladder-recovery.ts'
 
+import { study, panel } from './final-evaluation.ts'
 const priorKey = 'lts-01'
 export { fixedLimits as limits }
 const historicalTotal = { calls: 54, tokens: 3510000, seconds: 64800 }
@@ -68,6 +69,7 @@ export type Plan = {
     | typeof partialUpper.key
     | typeof pivot.key
     | typeof hindman.key
+    | typeof study.key
   structures?: Split[]
   savedConstruction?: SavedConstruction
   excludedThreads?: string[]
@@ -276,6 +278,7 @@ async function execute(
       db.db.location('main') === null && key === ramsey.key,
       'Simulation requires a private in-memory ledger',
     )
+  const finalPanel = key === study.key
   const pivotStudy = key === pivot.key
   assert(pivotStudy === (p.feedback === 'pivot-v1') && pivotStudy === !!p.structures)
   const recovering = key === hindman.key
@@ -302,7 +305,7 @@ async function execute(
   const arithmetic = exploring || p.feedback === 'counterexamples-v1'
   const improved =
     recovering || pivotStudy || paired || selecting || arithmetic || p.feedback === 'adaptive-v2'
-  const routed = selecting || key === soloFirst.key || carried
+  const routed = finalPanel || selecting || key === soloFirst.key || carried
   const extended = pivotStudy || routed || key === erdos.key
   const adaptive = extended || simulation
   const limits = recovering
@@ -324,24 +327,36 @@ async function execute(
                   : adaptive
                     ? extensionLimits
                     : fixedLimits
-  const total = pivotStudy
-    ? pivot.total
-    : carried || selecting
-      ? limits
-      : routed
-        ? soloFirst.total
-        : extended
-          ? erdos.total
-          : simulation
-            ? { ...ramsey.total, calls: 3 * extensionLimits.calls }
-            : key === ramsey.key
-              ? ramsey.total
-              : historicalTotal
+  const total = finalPanel
+    ? study.total
+    : pivotStudy
+      ? pivot.total
+      : carried || selecting
+        ? limits
+        : routed
+          ? soloFirst.total
+          : extended
+            ? erdos.total
+            : simulation
+              ? { ...ramsey.total, calls: 3 * extensionLimits.calls }
+              : key === ramsey.key
+                ? ramsey.total
+                : historicalTotal
   const rows = () => db.events(key)
   assert.equal(rows().length, 0, 'One-time allowance already bound')
   assert(p.controls && p.policy && p.environment.model === model)
   assert(carried === !!p.handoff && (!improved || routed || pivotStudy))
-  if (pivotStudy) {
+  if (finalPanel) {
+    assert.equal(p.feedback, 'counterexamples-v2')
+    assert(names?.length && p.index === hash(names) && p.excludedThreads?.length)
+    assert.deepEqual(
+      p.targets.map((t) => t.id),
+      panel.map(([id]) => id),
+    )
+    assert.equal(new Set(p.targets.map((t) => t.family)).size, panel.length)
+    assert(p.targets.every((t) => t.id === t.decl))
+    assert.deepEqual(limits, study.limits)
+  } else if (pivotStudy) {
     assert(
       p.excludedThreads?.length &&
         p.targets.length === 2 &&
@@ -648,7 +663,7 @@ async function execute(
             a.turn &&
             a.thread &&
             !p.handoff?.threads.includes(a.thread) &&
-            (!(selecting || paired || pivotStudy || recovering) ||
+            (!(selecting || paired || pivotStudy || recovering || finalPanel) ||
               !p.excludedThreads?.includes(sha(a.thread))) &&
             !turns.has(a.turn) &&
             c.start >= ticket.start &&
@@ -1266,7 +1281,7 @@ async function execute(
         })
         return progress(db, key)
       }
-      if (!pivotStudy && !solved && i === 0) {
+      if (!pivotStudy && !finalPanel && !solved && i === 0) {
         record({ stop: 'futility', reason: 'no_first_solution' })
         return progress(db, key)
       }
