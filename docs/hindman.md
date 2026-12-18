@@ -33,3 +33,31 @@ npm run hindman -- start "$MANIFEST" --live --accept-reported-metering
 npm run hindman -- audit
 npm run hindman -- replay
 ```
+
+## Verified recovery
+
+**Closed on 18 December 2026.** ProofSwarm completed the pinned Erdős 1198 Hindman variant. The statement asks for a strictly increasing sequence of positive natural numbers whose nonempty finite sums have one color under a given two-coloring. The [original pilot](pivot.md#live-pilot-results) keeps its invalid-submission result. The follow-up used a new allowance and the implementation at `dd143a7`.
+
+| Hindman work only | Calls | Reported tokens | Live elapsed | Outcome |
+| --- | ---: | ---: | ---: | --- |
+| Original assignment | 2 | 90,357 | 15m 43s | Both submissions rejected before Lean |
+| Fresh specialist and assembly | 2 | 51,121 | 10m 11s | Verified original |
+| Combined | 4 | 141,478 | 25m 54s | Two sequential sessions across separate runs |
+
+The specialist received the closed infinite-set condition and 22 checked signatures. The first call used 24,056 tokens and produced two Lean errors. The second used 27,065 tokens and repaired both. Lean accepted the lemma twice. The controller assembled the original without a further call. Confirmation came at 8m 29s. The allowance closed on success with all charges settled.
+
+The follow-up used 35,460 input tokens including 10,624 cached, and 15,661 output tokens including 12,207 reasoning. Writer time was 5m 19s and verification took 4m 52s. The table sums live clocks only. It excludes the earlier offline diagnosis, an 11-minute rehearsal, a separate 6m 01s replay and a 1m 03s supplementary control.
+
+### What the two writers contributed
+
+The first writer supplied the argument that converts an infinite set into the required sequence. The second proved the infinite-set condition. Rebuilding from the archived contributions reproduced the exact final bytes. The original passed three isolated checks. Deleting the proof failed, the compiled proof referenced the specialist lemma and deleting that lemma broke its use. Independent replay matched all 14 live queries, including the failed first submission, across 28 distinct live and replay workers.
+
+After closure, a separate unscored control removed the earlier writer's argument while retaining the specialist lemma and the final application. Two more workers rejected the result at the missing local name. Both contributions matter to this particular proof. The specialist never read the earlier script.
+
+The reduction and signature list were selected offline for this exposed theorem. The controller handled qualification, feedback, assembly and verification. This demonstrates reuse across sessions. The experiment cannot tell us whether a solo writer with the same signatures would have been quicker or cheaper, or whether autonomous switching helps on fresh problems.
+
+### Next decision
+
+Before another live trial, test whether the controller can recover the same obligation and relevant signatures from the rejected submission without target-specific rules. The existing late-delegation path relies on located Lean errors, which are unavailable when a submission fails the input checks. Of 14 explicit invalid-submission decisions in 13 local campaign journals with target lists, only this one retained a proof body. The other 13 provide no evidence about recoverable mathematics.
+
+Use the retained submission and synthetic controls offline. Require the exact reduction, a checked dependency and correct rejection of unsafe, incomplete and unrelated blocks. Keep the original submission rejected. Stop if the procedure needs the known answer, weakens submission checks or cannot reproduce the dependency. A successful replay would establish feasibility on one example. Generalization still requires fresh assignments.
