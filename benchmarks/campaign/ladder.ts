@@ -44,6 +44,8 @@ import {
   qualifyUpperBound,
 } from '../../server/campaign/graph-construction.ts'
 import { qualifyPair } from '../../server/campaign/paired-gaps.ts'
+import { partialParent, rehearsePartial } from './partial-upper.ts'
+import { partialUpper, partialSubmission } from '../../server/campaign/partial-upper.ts'
 import { constructionParent, upperBoundParent } from './graph-construction.ts'
 import { reviewPairs } from './paired-gaps.ts'
 import { screenArchive } from './selection.ts'
@@ -81,19 +83,22 @@ const argv = process.argv.slice(2)
 const guided = argv[0] === 'redirected'
 const focused = argv[0] === 'prime-counting'
 const building = argv[0] === 'graph-construction'
-const bounding = argv[0] === 'upper-bound'
+const partialStudy = argv[0] === 'partial-upper'
+const bounding = partialStudy || argv[0] === 'upper-bound'
 const paired = building || bounding
-const pairParent = bounding ? upperBoundParent : constructionParent
+const pairParent = partialStudy ? partialParent : bounding ? upperBoundParent : constructionParent
 const carried = paired || focused || guided || argv[0] === 'specialist'
-const recovery = bounding
-  ? upperBound
-  : building
-    ? construction
-    : focused
-      ? counting
-      : guided
-        ? redirected
-        : specialist
+const recovery = partialStudy
+  ? partialUpper
+  : bounding
+    ? upperBound
+    : building
+      ? construction
+      : focused
+        ? counting
+        : guided
+          ? redirected
+          : specialist
 const selecting = argv[0] === 'selection'
 const routed = selecting || argv[0] === 'solo-first'
 const adaptive = carried || routed || argv[0] === 'erdos358'
@@ -155,6 +160,9 @@ function earlierThreads() {
 async function build(archive?: string) {
   assertPinned()
   const config = policy([
+    ...(partialStudy
+      ? ['benchmarks/campaign/partial-upper.ts', 'server/campaign/partial-upper.ts']
+      : []),
     ...(paired
       ? [
           'benchmarks/campaign/graph-construction.ts',
@@ -386,6 +394,7 @@ async function gate(
       const cut = await verify(query(t, replace(code) + '#print axioms OMA.solution\n', 'helper'))
       assert(!cut.ok && cut.log.includes('Unknown identifier `psFact' + (i + 1) + '`'))
     }
+    if (partialStudy) await rehearsePartial(t, h.split, verify)
     return { source: h.source, checks }
   }
   if (building) {
@@ -419,7 +428,7 @@ function live(p: Plan) {
         assert.deepEqual(environment(), p.environment)
         assert.equal(reset, !sessions.has(session))
         if (reset) {
-          const child = writerProcess('xhigh', 'tactics')
+          const child = writerProcess('xhigh', partialStudy ? 'partial' : 'tactics')
           sessions.set(session, child)
           await child.open()
         }
@@ -430,9 +439,13 @@ function live(p: Plan) {
         } = await sessions
           .get(session)!
           .ask(prompt, carried || selecting ? specialist.writerSeconds * 1000 : 900000)
-        const parsed: ReturnType<typeof submission> = adaptive
-          ? submission(response)
-          : researchSubmission(response)
+        const parsed: ReturnType<typeof partialSubmission> = partialStudy
+          ? partialSubmission(response)
+          : adaptive
+            ? submission(response)
+            : researchSubmission(response)
+        if (!parsed.ok && parsed.reason === 'abstained')
+          return { ...meta, abstained: true as const }
         if (!parsed.ok)
           return {
             ...meta,
@@ -605,6 +618,7 @@ async function replay() {
   const p = read(preview(String(r.manifest))).plan
   assert.equal(p.environment.image, environment().image)
   const enhanced =
+    p.feedback === 'partial-upper-v1' ||
     p.feedback === 'upper-bound-v1' ||
     p.feedback === 'construction-v1' ||
     p.feedback === 'selection-v1' ||

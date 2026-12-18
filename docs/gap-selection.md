@@ -108,3 +108,21 @@ npm run upper-bound -- start "$MANIFEST" --live --accept-reported-metering
 npm run upper-bound -- audit
 npm run upper-bound -- replay
 ```
+
+## Partial upper bound
+
+Can one writer supply a useful mathematical reduction even when it cannot prove the entire bound? Recover the exposed upper bound from the frozen archives, verify the previous stop and exclude all earlier threads. Keep all old allowances closed. Use one new ChatGPT-authenticated Codex session, one reported-metered call, at most 65,000 tokens and 7,200 live seconds. Reserve 5,340 seconds before dispatch for a 1,800-second turn, up to nine serial verifier checks at 380 seconds each and 120 seconds of overhead. Stop after that call and adjudication, or earlier on drift, failed controls, insufficient reserve, unknown usage, overrun or integrity failure. No inference retries, paid fallback, additional writers or replacement.
+
+- Request a partial tactic proof with one or two self-contained top-level local proofs and a continuation using them. Provide the pinned import, exact closed upper bound and definition, with no mathematical suggestions, prior proof or diagnostics. Allow an explicit null proof for abstention. Apply the existing submission policy to every string. No placeholder, axiom or relaxation of proof checking.
+- Check the entire attempted upper bound first. On acceptance, confirm it and use the original two-helper assembly and all its controls. On rejection, [extract](../server/campaign/partial-upper.ts) up to two leading named, independently typed local proofs before any introductions. Recheck each in isolation. Preserve successful steps inline and replace only unsuccessful steps with typed assumptions. The writer's note and clipped error messages cannot supply assumptions.
+- Check the resulting proof of the exact upper bound under those assumptions with automatic implicit variables disabled. Each blank prerequisite must fail with an unsolved goal. Removing each binder separately must fail at its use. Inspect the compiled term for the remaining dependencies. Rehearse this process on synthetic one-gap and two-gap cases. Replay every live check independently.
+- A qualified reduction reports its open statements under the run's `obligations`. It earns no solution credit and gives no assurance of the truth or relative difficulty of the premises. Preserve unqualified blocks in the private ledger. Distinguish no extractable prefix, an unsuccessful continuation, invalid output and explicit abstention. Stop before attempting the new subproblems.
+
+```sh
+node --test tests/partial-upper.test.ts tests/graph-construction.test.ts
+npm run partial-upper -- status
+npm run partial-upper -- rehearse
+npm run partial-upper -- start "$MANIFEST" --live --accept-reported-metering
+npm run partial-upper -- audit
+npm run partial-upper -- replay
+```

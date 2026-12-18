@@ -10,6 +10,7 @@
     "recover": "node benchmarks/campaign/recover.ts",
     "scaling": "node benchmarks/campaign/scaling.ts",
     "solo-first": "node benchmarks/campaign/ladder.ts solo-first",
+    "partial-upper": "node benchmarks/campaign/ladder.ts partial-upper",
     "upper-bound": "node benchmarks/campaign/ladder.ts upper-bound",
     "graph-construction": "node benchmarks/campaign/ladder.ts graph-construction",
     "selection": "node benchmarks/campaign/ladder.ts selection",

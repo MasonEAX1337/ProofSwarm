@@ -108,19 +108,21 @@ const config = [
   ),
 ]
 export type Format = 'original' | 'attempt' | 'rated'
-type WriterFormat = Format | 'tactics'
+type WriterFormat = Format | 'tactics' | 'partial'
 export function formatSchema(format: WriterFormat) {
   // The transfer checker supplies := by. Constrain just the first token,
   // allowing by_cases, by_contra and nested blocks. Keep the independent
   // server-side filter unchanged even if the provider ignores the pattern.
-  if (format === 'tactics')
+  if (format === 'partial' || format === 'tactics') {
+    const tactics = { type: 'string', pattern: '^\\s*([^\\sb]|b[^y]|by[A-Za-z0-9_])' }
     return {
       ...attemptSchema,
       properties: {
         ...attemptSchema.properties,
-        proof: { type: 'string', pattern: '^\\s*([^\\sb]|b[^y]|by[A-Za-z0-9_])' },
+        proof: format === 'partial' ? { anyOf: [tactics, { type: 'null' }] } : tactics,
       },
     }
+  }
   if (format === 'rated')
     return {
       ...attemptSchema,

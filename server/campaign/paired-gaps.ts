@@ -1,4 +1,4 @@
-// Offline follow-up only. The single-gap pilot keeps its original verdict.
+// The original paired extractor preserves its offline verdict.
 import assert from 'node:assert/strict'
 import { sha } from '../../verifier/official/pins.ts'
 import {
@@ -7,6 +7,7 @@ import {
   helper,
   importLine,
   name,
+  originalType,
   splitPlan,
   type Split,
   type Target,
@@ -77,7 +78,13 @@ export function pairedGaps(t: Target, code: string, v: Checked): Split | null {
   return splitPlan(t, proof, facts)
 }
 
-function dependencies(t: Target, code: string) {
+function dependencies(t: Target, code: string, count: number) {
+  const body =
+    count === 1
+      ? '    | .lam n _ body _ => n.eraseMacroScopes == `psFact1 && body.hasLooseBVar 0'
+      : '    | .lam n _ (.lam m _ body _) _ =>\n' +
+        '      n.eraseMacroScopes == `psFact1 && m.eraseMacroScopes == `psFact2 &&\n' +
+        '        body.hasLooseBVar 1 && body.hasLooseBVar 0'
   const inspect =
     code
       .replace(importLine(t), importLine(t).trimEnd() + '\nimport Lean\n\n')
@@ -85,9 +92,7 @@ function dependencies(t: Target, code: string) {
     `run_cmd do
   let some (.thmInfo info) := (← Lean.getEnv).find? \`psConditional | throwError "missing conditional"
   let both := match info.value with
-    | .lam n _ (.lam m _ body _) _ =>
-      n.eraseMacroScopes == \`psFact1 && m.eraseMacroScopes == \`psFact2 &&
-        body.hasLooseBVar 1 && body.hasLooseBVar 0
+${body}
     | _ => false
   if both then
     Lean.logInfo "all dependencies present"
@@ -104,8 +109,30 @@ export async function qualifyPair(
   check: (q: Query, fresh: true) => Promise<Checked>,
 ) {
   assert.equal(s.facts.length, 2)
+  return qualifyFacts(t, s, check, false)
+}
+
+export function closedStep(t: Target, s: Split, i: number, body: string) {
+  return helper(t, s, i, body).replace(
+    importLine(t),
+    () => importLine(t) + 'set_option autoImplicit false in\n',
+  )
+}
+
+// Only controller-supplied targets may replace the original catalogue type.
+export async function qualifyFacts(
+  t: Target,
+  s: Split,
+  check: (q: Query, fresh: true) => Promise<Checked>,
+  explicit: boolean,
+) {
   assert.deepEqual(splitPlan(t, s.proof, s.facts), s)
-  const code = conditional(t, s)
+  const template = conditional(t, s)
+  const code = explicit
+    ? template
+        .replace(originalType(t), () => '(' + t.goal + ')')
+        .replace(importLine(t), () => importLine(t) + 'set_option autoImplicit false in\n')
+    : template
   const workers = new Set<string>()
   async function verify(q: Query) {
     const v = await check(q, true)
@@ -115,12 +142,15 @@ export async function qualifyPair(
   }
   if (!(await verify(query(t, code, 'helper'))).ok) return false
   for (const [i, fact] of s.facts.entries()) {
-    const blank = await verify(query(t, helper(t, s, i, 'skip'), 'helper'))
+    const q = query(t, (explicit ? closedStep : helper)(t, s, i, 'skip'), 'helper')
+    if (explicit) q.countErrors = true
+    const blank = await verify(q)
+    if (explicit && blank.errors !== 1) return false
     if (blank.ok || !blank.log.includes('unsolved goals')) return false
     const cut = code.replace('(' + name(i) + ' : ' + fact + ')', '')
     const missing = await verify(query(t, cut, 'helper'))
     if (missing.ok || !missing.log.includes('Unknown identifier `' + name(i) + '`')) return false
   }
-  const use = await verify(dependencies(t, code))
+  const use = await verify(dependencies(t, code, s.facts.length))
   return use.ok && use.used === true
 }

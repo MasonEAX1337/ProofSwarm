@@ -28,6 +28,7 @@ import {
   qualifyUpperBound,
   type SavedConstruction,
 } from './graph-construction.ts'
+import { partialUpper, partialPrompt, decomposeUpper } from './partial-upper.ts'
 import { qualifyPair } from './paired-gaps.ts'
 import { counting, countingSupport } from './prime-counting.ts'
 import { diagnose, probe } from './counterexamples.ts'
@@ -62,6 +63,7 @@ export type Plan = {
     | typeof selection.key
     | typeof construction.key
     | typeof upperBound.key
+    | typeof partialUpper.key
   savedConstruction?: SavedConstruction
   excludedThreads?: string[]
   countingParent?: Split
@@ -80,12 +82,14 @@ export type Plan = {
     | 'selection-v1'
     | 'construction-v1'
     | 'upper-bound-v1'
+    | 'partial-upper-v1'
   policy: string
   controls: string
   environment: ReturnType<typeof environment>
 }
 type Answer = {
   proof?: string
+  abstained?: true
   facts?: string[]
   usage?: Meter
   model?: string
@@ -116,13 +120,13 @@ type Outcome = {
   assembly: boolean
   helpers: number
   verifiedHelper?: string
+  obligations?: string[]
   reason: string
   winner: string | null
   firstVerifiedMs: number | null
   elapsedMs: number
 }
 type Job = { role: string; prompt: string; split?: Split }
-const schema = hash(formatSchema('tactics'))
 class Halt extends Error {}
 const requireValid = (x: unknown, message: string) => {
   if (!x) throw new Halt(message)
@@ -271,8 +275,14 @@ async function execute(
   const building = key === construction.key
   assert(building === (p.feedback === 'construction-v1'))
   const bounding = key === upperBound.key
-  const paired = building || bounding
-  assert(bounding === (p.feedback === 'upper-bound-v1') && bounding === !!p.savedConstruction)
+  const partialStudy = key === partialUpper.key
+  assert(partialStudy === (p.feedback === 'partial-upper-v1'))
+  const schema = hash(formatSchema(partialStudy ? 'partial' : 'tactics'))
+  const paired = building || bounding || partialStudy
+  assert(
+    bounding === (p.feedback === 'upper-bound-v1') &&
+      (bounding || partialStudy) === !!p.savedConstruction,
+  )
   const carried = paired || focused || guided || key === specialist.key
   assert(focused === !!p.countingParent && (!focused || p.feedback === 'counterexamples-v2'))
   assert(guided === !!p.opening && (!guided || p.feedback === 'counterexamples-v1'))
@@ -282,19 +292,21 @@ async function execute(
   const routed = selecting || key === soloFirst.key || carried
   const extended = routed || key === erdos.key
   const adaptive = extended || simulation
-  const limits = paired
-    ? construction.limits
-    : selecting
-      ? selection.limits
-      : focused
-        ? counting.limits
-        : guided
-          ? redirected.limits
-          : carried
-            ? specialist.limits
-            : adaptive
-              ? extensionLimits
-              : fixedLimits
+  const limits = partialStudy
+    ? partialUpper.limits
+    : paired
+      ? construction.limits
+      : selecting
+        ? selection.limits
+        : focused
+          ? counting.limits
+          : guided
+            ? redirected.limits
+            : carried
+              ? specialist.limits
+              : adaptive
+                ? extensionLimits
+                : fixedLimits
   const total =
     carried || selecting
       ? limits
@@ -389,6 +401,7 @@ async function execute(
       assembly = false,
       helpers = 0
     let verifiedHelper: string | undefined
+    let obligations: string[] | undefined
     const guard = () =>
       requireValid(
         last() - since <= limits.seconds * 1000 && last() - start <= total.seconds * 1000,
@@ -414,18 +427,20 @@ async function execute(
       return {
         split,
         role,
-        prompt: prompt(
-          t,
-          role === 'planner' && (routed ? !planning : calls > 0) ? 'completion' : role,
-          selecting && role === 'planner'
-            ? 'Attempt a complete proof. Organize a difficult intermediate result as a named top-level have with a self-contained type and its own indented proof. Bind all variables in its type. Use it in the remaining argument. Prove every step, even if uncertain. Do not restate the goal as a lemma.'
-            : selecting && role === 'specialist'
-              ? task + '\n' + t.context
-              : task,
-          feedback.get(role) ?? '',
-          extended,
-          routed && planning && calls === 4,
-        ),
+        prompt: partialStudy
+          ? partialPrompt(t, task)
+          : prompt(
+              t,
+              role === 'planner' && (routed ? !planning : calls > 0) ? 'completion' : role,
+              selecting && role === 'planner'
+                ? 'Attempt a complete proof. Organize a difficult intermediate result as a named top-level have with a self-contained type and its own indented proof. Bind all variables in its type. Use it in the remaining argument. Prove every step, even if uncertain. Do not restate the goal as a lemma.'
+                : selecting && role === 'specialist'
+                  ? task + '\n' + t.context
+                  : task,
+              feedback.get(role) ?? '',
+              extended,
+              routed && planning && calls === 4,
+            ),
       }
     }
     async function explore(job: Job, source: string, keys: string[], spareSeconds: () => number) {
@@ -890,7 +905,17 @@ async function execute(
           allocationStop = 'reserve'
           break
         }
+        if (partialStudy && answer.abstained) {
+          requireValid(!answer.proof && !answer.issue, 'invalid_abstention')
+          allocationStop = 'abstained'
+          record({ abstained: role })
+          return
+        }
         const proof = valid(answer, role)
+        if (partialStudy && (!proof || /\bpsFact/.test(proof))) {
+          allocationStop = 'invalid_submission'
+          return
+        }
         if (retired.has(role)) break
         if (!proof) {
           if (stalled()) break
@@ -910,6 +935,13 @@ async function execute(
         const v = await check(q)
         if (!v.ok) {
           rejected.push({ session: role, source: v.source, log: v.log })
+          if (partialStudy) {
+            const decision = await decomposeUpper(t, s, proof, v, check)
+            record({ decomposition: { parent: v.source, ...decision } })
+            if (decision.qualified) obligations = decision.split!.facts
+            allocationStop = decision.reason
+            return
+          }
           rejection(role, q.code, v)
           if (stalled(v)) break
           continue
@@ -1071,6 +1103,7 @@ async function execute(
       assembly,
       helpers,
       ...(verifiedHelper ? { verifiedHelper } : {}),
+      ...(obligations ? { obligations } : {}),
       firstVerifiedMs,
       elapsedMs: last() - since,
     }
@@ -1091,6 +1124,13 @@ async function execute(
               ? { stop: 'complete', reason: 'verified_helper' }
               : { stop: 'futility', reason: 'no_helper' },
           )
+          return progress(db, key)
+        }
+        if (partialStudy && !result.solved) {
+          record({
+            stop: result.reason === 'decomposed' ? 'partial' : 'futility',
+            reason: result.reason,
+          })
           return progress(db, key)
         }
         if (result.solved) solved = true

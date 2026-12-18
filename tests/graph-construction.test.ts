@@ -41,7 +41,8 @@ const bound: Plan = {
   },
 }
 async function run(mode: string, assignment = plan) {
-  const upper = assignment.study === bound.study
+  const partial = assignment.study === 'partial-upper-01'
+  const upper = partial || assignment.study === bound.study
   let now = 0
   const db = new BudgetLedger(':memory:', () => now)
   const prompts: string[] = [],
@@ -65,7 +66,7 @@ async function run(mode: string, assignment = plan) {
           : {}),
         model,
         effort: 'xhigh',
-        schema: hash(formatSchema('tactics')),
+        schema: hash(formatSchema(partial && mode !== 'old-schema' ? 'partial' : 'tactics')),
         thread: mode === 'reuse' ? 'prior' : 'new',
         turn: String(n),
         usage:
@@ -78,14 +79,21 @@ async function run(mode: string, assignment = plan) {
                 cachedInputTokens: 1000,
                 reasoningOutputTokens: 400,
               },
+        ...(partial && mode === 'abstain' ? { abstained: true } : {}),
         proof:
-          mode === 'invalid'
-            ? 'classical'
-            : mode === 'repeat'
-              ? 'exact wrong'
-              : n < 3 || mode === 'stale'
-                ? 'exact wrong' + n
-                : 'exact finished',
+          partial && mode === 'abstain'
+            ? undefined
+            : partial && mode === 'full'
+              ? 'exact finished'
+              : partial && ['one', 'two', 'unused', 'bad-cut', 'both-ok'].includes(mode)
+                ? fragment(mode)
+                : mode === 'invalid'
+                  ? 'classical'
+                  : mode === 'repeat'
+                    ? 'exact wrong'
+                    : n < 3 || mode === 'stale'
+                      ? 'exact wrong' + n
+                      : 'exact finished',
       }
     },
     async check(q, fresh) {
@@ -103,7 +111,8 @@ async function run(mode: string, assignment = plan) {
       })
       if (upper && code.includes('exact archived') && mode === 'missing')
         return respond(false, 'drift')
-      if (code.includes('  skip\n')) return respond(false, 'unsolved goals')
+      if (code.includes('  skip\n'))
+        return respond(false, 'unsolved goals', q.countErrors ? { errors: 1 } : {})
       for (const name of ['psFact1', 'psFact2']) {
         if (
           code.includes(name) &&
@@ -129,6 +138,8 @@ async function run(mode: string, assignment = plan) {
           used: mode !== 'gate' && (mode !== 'unused' || checks.length <= 6),
         })
       }
+      if (mode === 'both-ok' && code.includes('theorem psFact1 : theUpperBound'))
+        return respond(false, 'failed', { errors: 1 })
       if (code.includes('exact wrong')) {
         assert(q.countErrors)
         return respond(false, 'rejection', {
@@ -149,7 +160,12 @@ async function run(mode: string, assignment = plan) {
       if (e.kind === 'reserve') {
         assert.equal(e.request.width, 1)
         assert.equal(e.request.perCallTokens, 65000)
-        assert.deepEqual(e.request.caps, { calls: 3, tokens: 195000, seconds: 7200 })
+        assert.deepEqual(
+          e.request.caps,
+          partial
+            ? { calls: 1, tokens: 65000, seconds: 7200 }
+            : { calls: 3, tokens: 195000, seconds: 7200 },
+        )
         assert.deepEqual(e.request.runCaps, e.request.caps)
         assert.equal(e.request.minSeconds, upper ? 5340 : 4200)
       }
@@ -321,4 +337,77 @@ test('fixed trigger feedback preserves the two-strike stop and works in ledger r
   assert.equal(r.runs[0].reason, 'repeated')
   assert(prompts[1].includes('standalone word Lean'))
   assert(!prompts[1].includes('theConstruction'))
+})
+
+const partialPlan: Plan = { ...bound, study: 'partial-upper-01', feedback: 'partial-upper-v1' }
+function fragment(mode: string) {
+  return [
+    'classical',
+    'have leftStep : ∀ k : ℕ, k ≤ k + 1 := by',
+    mode === 'one' || mode === 'both-ok' ? '  exact doneA' : '  exact wrongA',
+    'have rightStep : ∀ k : ℕ, k ≤ k + 2 := by',
+    mode === 'both-ok' ? '  exact doneB' : '  exact wrongB',
+    'apply combine',
+    'exact leftStep',
+    'exact rightStep',
+  ].join('\n')
+}
+test('one partial writer, then isolate each proposed fact and qualify only the gaps', async () => {
+  for (const mode of ['one', 'two']) {
+    const { r, prompts, checks, events } = await run(mode, partialPlan)
+    assert.equal(prompts.length, 1)
+    assert(
+      prompts[0].includes('theUpperBound') &&
+        prompts[0].includes('partial proof') &&
+        prompts[0].includes('null'),
+    )
+    assert(!/theConstruction|theOriginal|privateDefinition|archived|Demo.target/.test(prompts[0]))
+    assert.equal(r.runs[0].reason, 'decomposed')
+    assert(!r.runs[0].solved && !r.runs[0].assembly)
+    const entry = events.find((e) => e.kind === 'decision' && e.detail.decomposition)
+    assert(entry?.kind === 'decision')
+    const d = entry.detail.decomposition as {
+      split: { facts: string[]; proof: string }
+      blocks: { ok: boolean }[]
+      qualified: boolean
+    }
+    assert(d.qualified)
+    assert.deepEqual(
+      d.blocks.map((b) => b.ok),
+      [mode === 'one', false],
+    )
+    assert.equal(d.split.facts.length, mode === 'one' ? 1 : 2)
+    assert.deepEqual(r.runs[0].obligations, d.split.facts)
+    assert.equal(d.split.proof.includes('exact doneA'), mode === 'one')
+    assert(
+      checks.some(
+        (c) =>
+          c.includes('psConditional') &&
+          c.includes(' : (theUpperBound)') &&
+          c.includes('hasLooseBVar 0'),
+      ),
+    )
+    assert(!checks.some((c) => c.includes('OMA.solution')))
+    assert(checks.length <= 14)
+  }
+})
+test('abstentions, invalid output, unlocated rejections and failed controls remain separate', async () => {
+  for (const [mode, reason] of [
+    ['abstain', 'abstained'],
+    ['invalid', 'invalid_submission'],
+    ['fail', 'no_blocks'],
+    ['unused', 'unqualified'],
+    ['bad-cut', 'unqualified'],
+    ['both-ok', 'continuation_failed'],
+  ]) {
+    const { r, checks } = await run(mode, partialPlan)
+    assert.equal(r.runs[0].reason, reason, mode)
+    assert(!r.runs[0].solved)
+    if (['abstain', 'invalid'].includes(mode)) assert.equal(checks.length, 5)
+  }
+  for (const mode of ['old-schema', 'reuse', 'unknown', 'over'])
+    assert.equal((await run(mode, partialPlan)).r.status, 'halted')
+  const { r } = await run('full', partialPlan)
+  assert.equal(r.reason, 'verified_assembly')
+  assert.equal(r.calls, 1)
 })
