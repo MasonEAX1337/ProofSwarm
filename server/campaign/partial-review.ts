@@ -22,21 +22,25 @@ function locate(v: Checked) {
   return sites.length === v.errors ? sites : null
 }
 
-// Only eta-expand a symmetric relation in a pair of identical, unapplied
-// arguments at the reported site. Never splice diagnostic text into a tactic.
+// Std.Symm is a structure. Its field takes both endpoints explicitly.
+// Only use the binder names and relation projection from the source.
 function expandSymmetry(line: string, diagnostic: string) {
-  const pair = /⟨([a-zA-Z]\w*\.symm), \1⟩/.exec(line)
+  const pair = /fun ([a-zA-Z]\w*) ([a-zA-Z]\w*) => ⟨([a-zA-Z]\w*\.symm), \3⟩/.exec(line)
+  if (!pair) return null
+  const [, x, y, relation] = pair
   if (
-    !pair ||
-    pair[1] === 'h.symm' ||
+    x === y ||
     !diagnostic.startsWith(
-      'Application type mismatch: The argument\n  ' + pair[1] + '\nhas type\n  Std.Symm ',
+      'Application type mismatch: The argument\n  ' + relation + '\nhas type\n  Std.Symm ',
     ) ||
-    !diagnostic.endsWith('in the application\n  Iff.intro ' + pair[1])
+    !diagnostic.endsWith('in the application\n  Iff.intro ' + relation)
   )
     return null
-  const fn = 'fun h => ' + pair[1] + ' h'
-  return line.replace(pair[0], '⟨' + fn + ', ' + fn + '⟩')
+  const project = (a: string, b: string) => relation + '.symm ' + a + ' ' + b
+  return line.replace(
+    pair[0],
+    'fun ' + x + ' ' + y + ' => ⟨' + project(x, y) + ', ' + project(y, x) + '⟩',
+  )
 }
 
 const flat = (x: string) => x.trim().replace(/\s+/g, ' ')

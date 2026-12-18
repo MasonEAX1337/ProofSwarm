@@ -98,7 +98,7 @@ test('recover classical context, close a local failure and the last negative bra
   const body = codes.find((c) => c.includes('theorem psConditional'))!
   assert(body.includes('set_option autoImplicit false in'))
   assert(body.includes('exact psGap3 n hn x hx h'))
-  assert(body.includes('⟨fun h => R.symm h, fun h => R.symm h⟩'))
+  assert(body.includes('⟨R.symm.symm x y, R.symm.symm y x⟩'))
   assert.equal(codes.filter((c) => c === body).length, 2)
   assert.equal(codes.filter((c) => c === codes[1]).length, 2)
   assert(
@@ -168,4 +168,11 @@ test('the review cannot supply missing scope or invent premises from failure tex
     a.check,
   )
   assert(a.checks.length && a.checks.every((q) => !q.code.includes('inventedPremise')))
+})
+
+test('apply the symmetry field to both explicit endpoints in the source order', async () => {
+  const renamed = proof.replace('fun x y => ⟨R.symm', 'fun left right => ⟨R.symm')
+  const { check, checks } = fixture()
+  await reviewGaps(t, s, renamed, { ...rejection, source: sha(helper(t, s, 0, renamed)) }, check)
+  assert(checks.some((q) => q.code.includes('⟨R.symm.symm left right, R.symm.symm right left⟩')))
 })
