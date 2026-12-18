@@ -47,6 +47,8 @@ import { qualifyPair } from '../../server/campaign/paired-gaps.ts'
 import { localFork } from './offline-assembly.ts'
 import { reviewPartial } from './partial-review.ts'
 import { partialParent, rehearsePartial } from './partial-upper.ts'
+import { hindman, support as hindmanSupport } from '../../server/campaign/hindman.ts'
+import { hindmanParent } from './hindman.ts'
 import { pivot } from '../../server/campaign/pivot.ts'
 import { pivotTargets, pivotControls, validatePivot } from './pivot.ts'
 import { partialUpper, partialSubmission } from '../../server/campaign/partial-upper.ts'
@@ -84,6 +86,7 @@ import { researchSubmission } from '../../server/proofs.ts'
 
 process.umask(0o077)
 const argv = process.argv.slice(2)
+const recovering = argv[0] === 'hindman'
 const guided = argv[0] === 'redirected'
 const focused = argv[0] === 'prime-counting'
 const building = argv[0] === 'graph-construction'
@@ -92,18 +95,20 @@ const partialStudy = argv[0] === 'partial-upper'
 const bounding = partialStudy || argv[0] === 'upper-bound'
 const paired = building || bounding
 const pairParent = partialStudy ? partialParent : bounding ? upperBoundParent : constructionParent
-const carried = paired || focused || guided || argv[0] === 'specialist'
-const recovery = partialStudy
-  ? partialUpper
-  : bounding
-    ? upperBound
-    : building
-      ? construction
-      : focused
-        ? counting
-        : guided
-          ? redirected
-          : specialist
+const carried = recovering || paired || focused || guided || argv[0] === 'specialist'
+const recovery = recovering
+  ? hindman
+  : partialStudy
+    ? partialUpper
+    : bounding
+      ? upperBound
+      : building
+        ? construction
+        : focused
+          ? counting
+          : guided
+            ? redirected
+            : specialist
 const selecting = argv[0] === 'selection'
 const routed = selecting || argv[0] === 'solo-first'
 const adaptive = pivotStudy || carried || routed || argv[0] === 'erdos358'
@@ -171,6 +176,15 @@ function earlierThreads() {
 async function build(archive?: string) {
   assertPinned()
   const config = policy([
+    ...(recovering
+      ? [
+          'server/campaign/hindman.ts',
+          'benchmarks/campaign/hindman.ts',
+          'server/campaign/pivot.ts',
+          'server/campaign/paired-gaps.ts',
+          'docs/hindman.md',
+        ]
+      : []),
     ...(pivotStudy
       ? [
           'benchmarks/campaign/pivot.ts',
@@ -255,6 +269,12 @@ async function build(archive?: string) {
       screen,
     }
   }
+  if (recovering)
+    return {
+      ...common,
+      ...(await hindmanParent(db, config.environment.image)),
+      excludedThreads: earlierThreads(),
+    }
   if (paired)
     return {
       ...common,
@@ -351,7 +371,7 @@ function sealPlan(base: Awaited<ReturnType<typeof build>>, evidence: { path: obj
     const { reductions } = path as Awaited<ReturnType<typeof pivotControls>>['path']
     return { ...base, structures: reductions.map((r) => r.split), controls: hash(evidence) }
   }
-  if ('study' in base && base.study === counting.key) {
+  if ('study' in base && (base.study === counting.key || base.study === hindman.key)) {
     assert('supportDigest' in path && typeof path.supportDigest === 'string')
     assert.match(path.supportDigest, /^[a-f0-9]{64}$/)
     return { ...base, supportDigest: path.supportDigest, controls: hash(evidence) }
@@ -466,6 +486,11 @@ async function gate(
     return { source: h.source, checks }
   }
   assert((await qualifyGap(t, h.split, verify)) && checks.length === 4)
+  if (recovering) {
+    const packet = await hindmanSupport(t, verify)
+    assert(packet)
+    return { source: h.source, checks, supportDigest: sha(packet) }
+  }
   if (original) {
     const packet = await countingSupport(t, original, h.split, verify)
     assert(packet)
@@ -578,16 +603,18 @@ async function audit() {
     validateSelectionControls(p.targets[0], frozen.evidence)
   }
   if (carried) {
-    const parentPlan = paired
-      ? await pairParent(db, frozen.plan.environment.image)
-      : focused
-        ? await countingParent(db, frozen.plan.environment.image)
-        : guided
-          ? await guidedParent(db, frozen.plan.environment.image)
-          : (await parent(db, frozen.plan.environment.image)).plan
+    const parentPlan = recovering
+      ? await hindmanParent(db, frozen.plan.environment.image)
+      : paired
+        ? await pairParent(db, frozen.plan.environment.image)
+        : focused
+          ? await countingParent(db, frozen.plan.environment.image)
+          : guided
+            ? await guidedParent(db, frozen.plan.environment.image)
+            : (await parent(db, frozen.plan.environment.image)).plan
     const feedback = frozen.plan.feedback
     assert(
-      paired
+      paired || recovering
         ? feedback === parentPlan.feedback
         : (!guided && feedback === 'counterexamples-v2') ||
             feedback === 'counterexamples-v1' ||
@@ -609,7 +636,7 @@ async function audit() {
         frozen.plan.savedConstruction,
       ),
     )
-    if (focused) assert.equal(frozen.plan.supportDigest, path.supportDigest)
+    if (focused || recovering) assert.equal(frozen.plan.supportDigest, path.supportDigest)
   }
   for (const row of e)
     if (row.kind === 'decision' && row.detail.check) {
@@ -671,7 +698,7 @@ async function start(args: string[]) {
         'savedConstruction' in plan ? plan.savedConstruction : undefined,
       ),
     )
-    if (focused)
+    if (focused || recovering)
       assert('supportDigest' in plan && plan.supportDigest === evidence.path.supportDigest)
   } else if (pivotStudy) await validatePivot(plan.targets, evidence)
   else assert(evidence.path.synthetic && evidence.path.dep.used)
@@ -690,6 +717,7 @@ async function replay() {
   const p = read(preview(String(r.manifest))).plan
   assert.equal(p.environment.image, environment().image)
   const enhanced =
+    p.feedback === 'hindman-v1' ||
     p.feedback === 'pivot-v1' ||
     p.feedback === 'partial-upper-v1' ||
     p.feedback === 'upper-bound-v1' ||
@@ -749,7 +777,7 @@ async function replay() {
 try {
   const [cmd, ...args] = argv
   const reviewing = partialStudy && (cmd === 'review' || cmd === 'verify-local')
-  if ((pivotStudy || focused || paired) && !reviewing)
+  if ((recovering || pivotStudy || focused || paired) && !reviewing)
     assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
   if (guided) assert(['status', 'rehearse', 'start', 'audit', 'replay', 'explore'].includes(cmd))
   if (selecting)

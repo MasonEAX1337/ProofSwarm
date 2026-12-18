@@ -28,6 +28,7 @@ import {
   qualifyUpperBound,
   type SavedConstruction,
 } from './graph-construction.ts'
+import { hindman, support as hindmanSupport } from './hindman.ts'
 import { pivot, observe, decide, changed, redirect } from './pivot.ts'
 import { partialUpper, partialPrompt, decomposeUpper } from './partial-upper.ts'
 import { qualifyPair } from './paired-gaps.ts'
@@ -66,6 +67,7 @@ export type Plan = {
     | typeof upperBound.key
     | typeof partialUpper.key
     | typeof pivot.key
+    | typeof hindman.key
   structures?: Split[]
   savedConstruction?: SavedConstruction
   excludedThreads?: string[]
@@ -87,6 +89,7 @@ export type Plan = {
     | 'upper-bound-v1'
     | 'partial-upper-v1'
     | 'pivot-v1'
+    | 'hindman-v1'
   policy: string
   controls: string
   environment: ReturnType<typeof environment>
@@ -275,6 +278,8 @@ async function execute(
     )
   const pivotStudy = key === pivot.key
   assert(pivotStudy === (p.feedback === 'pivot-v1') && pivotStudy === !!p.structures)
+  const recovering = key === hindman.key
+  assert(recovering === (p.feedback === 'hindman-v1'))
   const guided = key === redirected.key
   const selecting = key === selection.key
   assert(selecting === (p.feedback === 'selection-v1'))
@@ -290,32 +295,35 @@ async function execute(
     bounding === (p.feedback === 'upper-bound-v1') &&
       (bounding || partialStudy) === !!p.savedConstruction,
   )
-  const carried = paired || focused || guided || key === specialist.key
+  const carried = recovering || paired || focused || guided || key === specialist.key
   assert(focused === !!p.countingParent && (!focused || p.feedback === 'counterexamples-v2'))
   assert(guided === !!p.opening && (!guided || p.feedback === 'counterexamples-v1'))
   const exploring = p.feedback === 'counterexamples-v2'
   const arithmetic = exploring || p.feedback === 'counterexamples-v1'
-  const improved = pivotStudy || paired || selecting || arithmetic || p.feedback === 'adaptive-v2'
+  const improved =
+    recovering || pivotStudy || paired || selecting || arithmetic || p.feedback === 'adaptive-v2'
   const routed = selecting || key === soloFirst.key || carried
   const extended = pivotStudy || routed || key === erdos.key
   const adaptive = extended || simulation
-  const limits = pivotStudy
-    ? pivot.limits
-    : partialStudy
-      ? partialUpper.limits
-      : paired
-        ? construction.limits
-        : selecting
-          ? selection.limits
-          : focused
-            ? counting.limits
-            : guided
-              ? redirected.limits
-              : carried
-                ? specialist.limits
-                : adaptive
-                  ? extensionLimits
-                  : fixedLimits
+  const limits = recovering
+    ? hindman.limits
+    : pivotStudy
+      ? pivot.limits
+      : partialStudy
+        ? partialUpper.limits
+        : paired
+          ? construction.limits
+          : selecting
+            ? selection.limits
+            : focused
+              ? counting.limits
+              : guided
+                ? redirected.limits
+                : carried
+                  ? specialist.limits
+                  : adaptive
+                    ? extensionLimits
+                    : fixedLimits
   const total = pivotStudy
     ? pivot.total
     : carried || selecting
@@ -363,7 +371,19 @@ async function execute(
       assert.deepEqual(splitPlan(p.targets[0], h.split.proof, h.split.facts), h.split)
     } else assert(names?.length && p.index === hash(names), 'Unsealed reference inventory')
     assert((improved || p.feedback === 'solo-first') && p.targets.length === 1)
-    if (paired) {
+    if (recovering) {
+      const h = p.handoff!
+      assert(
+        p.excludedThreads?.length && h.threads.every((id) => p.excludedThreads!.includes(sha(id))),
+      )
+      assert(p.supportDigest && /^[a-f0-9]{64}$/.test(p.supportDigest))
+      if (db.db.location('main') !== null)
+        assert(
+          p.targets[0].id === hindman.id &&
+            hash(h.split) === hindman.split &&
+            h.parent === hindman.parent,
+        )
+    } else if (paired) {
       if (p.savedConstruction) {
         const saved = p.savedConstruction
         assert([saved.ledger, saved.replay].every((id) => /^[a-f0-9]{64}$/.test(id)))
@@ -628,7 +648,8 @@ async function execute(
             a.turn &&
             a.thread &&
             !p.handoff?.threads.includes(a.thread) &&
-            (!(selecting || paired || pivotStudy) || !p.excludedThreads?.includes(sha(a.thread))) &&
+            (!(selecting || paired || pivotStudy || recovering) ||
+              !p.excludedThreads?.includes(sha(a.thread))) &&
             !turns.has(a.turn) &&
             c.start >= ticket.start &&
             c.end >= c.start &&
@@ -884,6 +905,12 @@ async function execute(
       }
       delegated = true
       const role = 'specialist'
+      if (recovering) {
+        const packet = await hindmanSupport(t, check)
+        requireValid(packet && sha(packet) === p.supportDigest, 'signature_drift')
+        record({ hindmanSupport: p.supportDigest })
+        feedback.set(role, packet!)
+      }
       if (p.countingParent) {
         const support = await countingSupport(t, p.countingParent, s, check)
         if (!support) throw new Halt('counting_support_failed')
@@ -913,21 +940,25 @@ async function execute(
       const task = paired ? constructionTask(t, s, index) : s.facts[index]
       const opened = calls
       function stalled(v?: Checked) {
-        if (!focused && !selecting && !paired) return false
+        if (!recovering && !focused && !selecting && !paired) return false
         const errors = v?.errors ?? null
         if (errors !== null && errors < best) {
           best = errors
           stale = 0
         } else if (calls - opened > 1) stale++
         record({ repairProgress: { errors, stale } })
-        if (stale < 2) return false
+        if (stale < (recovering ? 1 : 2)) return false
         allocationStop = 'stalled'
         return true
       }
       for (
         let turn = 0;
-        turn < (selecting ? selection.specialists : focused || paired ? limits.calls : 2) &&
-        calls < limits.calls;
+        turn <
+          (selecting
+            ? selection.specialists
+            : focused || paired || recovering
+              ? limits.calls
+              : 2) && calls < limits.calls;
         turn++
       ) {
         const [answer] = await wave([job(role, task, false, s)])
@@ -960,7 +991,7 @@ async function execute(
           continue
         }
         const q = query(t, helper(t, s, index, proof), 'helper')
-        if (focused || selecting || paired) q.countErrors = true
+        if (focused || selecting || paired || recovering) q.countErrors = true
         if (duplicate(role, q.code)) break
         const v = await check(q)
         if (!v.ok) {
