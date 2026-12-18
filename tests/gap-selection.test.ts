@@ -37,6 +37,18 @@ function screen(s: string) {
   const code = direct(t, script(s))
   return selectGap(t, code, { source: sha(code), worker: 'fixture', ok: false, log: log(1) })
 }
+test('a change of origin in the index does not turn the same predicate into a new task', () => {
+  const original = {
+    ...t,
+    goal: 'Set.Infinite {index : ℕ | Nat.factorial (index + 1) ∣ 3 ^ index}',
+  }
+  const code = direct(original, script('∀ b : ℕ, ∃ m : ℕ, b ≤ m ∧ Nat.factorial m ∣ 3 ^ (m - 1)'))
+  assert.equal(
+    selectGap(original, code, { source: sha(code), worker: 'fixture', ok: false, log: log(1) })
+      .reason,
+    'same_predicate',
+  )
+})
 test('selection requires an independent task and a nontrivial continuation', () => {
   assert.deepEqual(screen(fact).split?.facts, [fact])
   for (const g of [

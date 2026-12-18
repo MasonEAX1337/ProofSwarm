@@ -20,16 +20,16 @@ export function enoughForGap(left: Limits) {
 // Ignore quantifiers, container types, binder names and namespace qualification.
 // This syntactic filter cannot decide mathematical equivalence.
 function symbols(s: string) {
+  // Ignore additive shifts and scaling when richer operators or named
+  // functions identify the predicate. A bound variable can have any length.
   const terms = s.match(/[\p{L}_][\p{L}\p{M}\d_'.]*|[∣^%*+\/∑∏]/gu) ?? []
-  const names = terms.map((x) => x.split('.').at(-1)!)
-  return new Set(
-    names.filter(
-      (n) =>
-        !/^([\p{L}_]\d*|Nat|Int|Real|Finset|Set|Infinite|Finite|fun|let|in|if|then|else|True|False)$/u.test(
-          n,
-        ),
-    ),
-  )
+  const core = new Set<string>()
+  for (const term of terms) {
+    const n = term.split('.').at(-1)!
+    if (!term.includes('.') && !/^(?:[A-Z][a-zA-Z]+|[∣^%∑∏])$/.test(n)) continue
+    if (n && !/^(Nat|Int|Real|Finset|Set|Infinite|Finite|Fin|True|False)$/.test(n)) core.add(n)
+  }
+  return core.size ? core : new Set(terms.filter((n) => /^[*+\/]$/.test(n)))
 }
 type Choice =
   | { reason: 'localized'; split: Split }
