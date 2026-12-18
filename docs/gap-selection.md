@@ -131,6 +131,8 @@ npm run partial-upper -- replay
 
 ### Offline review of the rejected upper bound
 
+**Result on the archived attempt.** All nine live checks replayed with identical logs. After the first offline repair failed, the revised review recovered one proved lemma and three open premises. Fourteen fresh checks established the conditional implication, including separate deletions and inspection of the compiled dependencies. The live verdict stands. The review used zero model calls. The main outstanding premise restates the desired inequality on one branch under the counting identities, so prioritize a structural reduction there before funding routine repairs. Keep statements, generated proofs and receipts local.
+
 Two features of the submission exposed gaps in the extractor. Pulling a local declaration out of a proof can remove the classical instances needed to elaborate its type. Also, assuming all leading blocks may leave real errors in the continuation. The original rejection, its accounting and the live extractor stay frozen.
 
 Use the digest printed by the independent replay above. The review runs under the same lock, checks the archive and worker identities against the replay and uses a single isolated verifier queue. It has no writer. Its private receipt includes the source hashes, generated Lean queries, results, check times and implementation fingerprint.
