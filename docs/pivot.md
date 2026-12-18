@@ -71,4 +71,28 @@ The controller switched after two routine submissions on each of the three fresh
 
 Bondy's zero case was automatic because the positive-parameter hypothesis is false there. The screen proposed 47 additional candidates beyond the initial two. Only the first additional assignment received Lean checks. The total of 49 out of 908 measures syntax coverage. It says nothing about how often a writer can exploit these transformations.
 
-These scripted trials used zero model calls. No original proof or cross-writer cooperation was observed. A funded test must distinguish switching sessions, producing a different argument, and closing a theorem. Run the smallest two-target pilot before increasing concurrency or adding a comparison arm.
+These scripted trials used zero model calls. No original proof or cross-writer cooperation was observed during rehearsal.
+
+## Live pilot results
+
+**Closed on 18 December 2026.** One persistent writer solved the Rademacher variant. Neither search reached a structural restart. The pilot leaves the effect of switching unmeasured.
+
+| Assignment | Calls | Reported tokens | Elapsed | Outcome |
+| --- | ---: | ---: | ---: | --- |
+| Rademacher | 3 | 134,500 | 21m 14s | Verified after two repairs in the original session |
+| Hindman | 2 | 90,357 | 15m 43s | Two invalid submissions before Lean, mathematical status unresolved |
+| Total | 5 | 224,857 | 36m 57s | All calls settled, zero restarts |
+
+The first two graph submissions had seven and six located errors. The missing reference disappeared on the second turn. The third submission passed the exact statement and axiom checks, fresh confirmation and replay. Proof deletion failed as required. Confirmation came 19m 14s into that assignment.
+
+The first Hindman response triggered a command restriction on line three. The log retained a coarse category, so the exact word is unknown. The next response contained the protected target name among attempted theorem references. The guard rejected it. Neither response provides a live compiler verdict. The predetermined stop closed the assignment with three calls unused.
+
+The panel used 137,411 input tokens including 55,652 cached, and 87,446 output tokens including 67,990 reasoning. Writer time was 29m 27s and in-budget verifier time was 7m 30s. The separate replay took 7m 47s and reproduced all six checks in new workers. A CLI update before launch required a fresh zero-call rehearsal. All 18 control sources and outcomes matched. The panel ran at `3774c81` with the original scope and limits. The remaining allowance is closed.
+
+### Offline diagnosis
+
+The second Hindman submission tried 33 theorem names. Two matched the pinned Mathlib inventory. Lean confirmed both signatures under the original import. Keeping just those two branches still failed. One application treated the coloring as a stream of colors. Both declarations require a finite cover, which the script never constructed. A separate arithmetic step failed as well. Name filtering alone would have left the proof incomplete.
+
+A separate, unscored check isolated the two intermediate arguments from the rejected script. Lean accepted one conditional reduction twice. The proof uses an infinite set with monochromatic nonempty finite sums to obtain the required increasing sequence. A blank proof of the premise failed, deleting the assumption broke its use and the compiled proof depended on it. The second argument failed an arithmetic check. The infinite-set premise remains open and may contain most of the original difficulty.
+
+Keep the closed score unchanged. For a follow-up, give a specialist the precise remaining obligation and checked library signatures. Require the original proof to pass verification, independent replay and deletion controls before crediting a solution. That follow-up would test recovery on an exposed problem. A separate fresh assignment is needed to study the effect of restarting.
