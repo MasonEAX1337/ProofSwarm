@@ -1,0 +1,42 @@
+# Autonomous selection of a missing lemma
+
+**Decision.** Can a controller identify an independently useful mathematical subproblem during a fresh proof search, qualify it in Lean and finish the original through a specialist? This pilot tests the choice of subproblem. It does not infer a new analytic technique, estimate an effect size or qualify a production default.
+
+## Evidence before dispatch
+
+Replay the recorded ledgers of the initial catalogue comparison, Ramsey, Erdős 358 and the solo-first study. Verify charges, pins, study receipts and the exact private sources. Include interrupted studies with settled usage. Process each distinct rejected direct submission in ledger order, after its own charge. Preserve why each one was skipped. Do not use accepted solutions, later repairs, labels, theorem IDs or the counting rule to score a candidate.
+
+1. [Locate a gap](../server/campaign/late-handoff.ts) using all available error positions. Require one explicit top-level named local proof, all errors inside its proof body and a continuation that uses the local fact.
+2. [Screen the statement](../server/campaign/selection.ts). Abstain on trivial propositions, very short wrappers or a candidate retaining the entire set of mathematical symbols of the original. This conservative syntactic approximation can miss good reductions and fail to recognize equivalent formulations. It has no proof value.
+3. For each distinct surviving split, Lean must accept the conditional original, reject the blank prerequisite and missing assumption at the expected name, and confirm use of the assumption in the compiled term. Count the historical model calls, tokens and elapsed time when the split appeared. Label late observations as structural checks only.
+4. Require qualified continuations in at least two independent families, at least one within the proposed five-call window with a full handoff reserve, and at least one abstention for a repeated predicate. Stop and revisit the selector offline if these conditions fail. These histories informed the heuristic. This replay tests the decision on observed attempts and cannot predict how different prompts or writers would have behaved.
+
+Bind the screen digest to the sources, image, ledger heads, decisions and independent checker results. Reconstruct the decisions and check the saved evidence before rehearsal, dispatch and audit.
+
+## One prospective assignment
+
+Use the first eligible Known development statement in the existing deterministic inventory order. Require catalogue difficulty 32–38, natural-number notation, a quantified or infinite statement and the [restricted vocabulary](../server/campaign/selection-target.ts). The shortlist admitted a single-letter local function. The assignment is locked to the first result. Qualify references to that function, include only two reviewed definitions from the pinned import, and verify their meaning by reflexivity. Check family, aliases, statement, import, previous assignments and writer identities. Reject exposure, changed input or a failed preflight without replacing the target.
+
+Rehearse the exact original type, blank and routine controls, both definitions and synthetic assembly including deletion and dependency checks. Freeze the code, prompt, environment, screen and limits. Keep the live writer out of CI.
+
+- One persistent ChatGPT-authenticated Codex writer receives the original, import, definitions, a generic instruction to isolate a hard result in a closed local proof and its own feedback. No case-specific proof hints. Try up to five complete submissions with the existing bounded name repair. The first qualified gap can trigger an earlier handoff.
+- One fresh specialist may make up to three submissions on that closed proposition. Provide the import, reviewed definitions, submission contract and its own Lean feedback. Exclude the parent's proof and diagnostics. There is no planning call, second specialist, transfer of unused calls between roles or manual proof edit.
+- Limit the whole run to eight calls, 520,000 reported tokens and 10,800 seconds. One writer and one isolated verifier at a time. Reserve 65,000 tokens before each turn. Meter after completion, including cached input once and reasoning within output. A final overshoot triggers an immediate halt. No paid fallback or automatic retry.
+- Allow 1,800 seconds per writer call. Protect 3,900 seconds for a direct turn and 5,340 for a specialist turn, including verification. Before testing a handoff, require another four checker slots of 380 seconds each plus one specialist turn, for 6,860 seconds in total. Recheck the actual reserve after qualification.
+- End a role on a duplicate rejected script, repeated invalid output or two consecutive repairs without a lower measured error count. A newly checked useful split is evidence to change roles. Invalid replies and resource limits cannot establish a lower count. Stop on success, no eligible gap by the fifth direct attempt, exhaustion of the specialist turns, inadequate reserve, unknown usage, overrun or failed integrity. Do not dispatch after a failed assembly.
+
+Only a twice-accepted original with an independent replay and negative controls counts. For assembly, require two acceptances of the helper, a compiled dependency and failure at the deleted declaration's use. Log primary and specialist outcomes separately. A direct proof solves the problem without demonstrating delegation. Mechanical assembly is distinct from a second writer reading a verified lemma. Report all costs, including failures. Keep prompts, checks, proofs and journals local.
+
+## Commands
+
+The benchmark and rehearsal require the original private archives. The launch command requires the matching unused allowance. An offline run cannot renew it.
+
+```sh
+node --test tests/gap-selection.test.ts
+npm run selection -- status
+npm run selection -- benchmark
+npm run selection -- rehearse "$SCREEN_DIGEST"
+npm run selection -- start "$MANIFEST" --live --accept-reported-metering
+npm run selection -- audit
+npm run selection -- replay
+```

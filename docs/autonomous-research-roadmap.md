@@ -322,7 +322,7 @@ The linked specification governs the full conjunction of requirements. Passing a
 
 ### Next decision · can the team earn its cost on new families?
 
-**D17 · Test whether the controller can choose the missing lemma.** The [counting recovery](specialist.md#prime-counting-specialist) is closed. Its input and mathematical direction were chosen during development. The controller can combine work across sessions, but this case leaves automatic selection untested. Keep the feedback-equipped solo writer as the comparator. Record mechanical assembly separately from a writer reading and using a checked lemma.
+**D17 · Test whether the controller can choose the missing lemma.** The [selection pilot](gap-selection.md) separates archival coverage from prospective handoffs. The [counting recovery](specialist.md#prime-counting-specialist) is closed. Its input and mathematical direction were chosen during development. The controller can combine work across sessions, but this case leaves automatic selection untested. Keep the feedback-equipped solo writer as the comparator. Record mechanical assembly separately from a writer reading and using a checked lemma.
 
 First replay rejected submissions in chronological order. Hide later repairs, outcomes and case-specific hints from the selector. Check whether it can isolate an independently useful statement, reject restatements of the original goal, and verify the continuation and its dependency while enough budget remains to close the gap. Record abstentions and failures across other families. If the rule only recognizes the development example, revise it offline. Require a fresh family, a frozen rule and a separate allowance for a prospective feasibility test. Keep T18 as the gate for performance claims.
 

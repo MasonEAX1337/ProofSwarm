@@ -31,6 +31,13 @@ import {
   benchmarkCounterexamples,
   counterexampleControls,
 } from './counterexamples.ts'
+import { selection } from '../../server/campaign/selection.ts'
+import {
+  freshTarget,
+  definitionControl,
+  validateSelectionControls,
+} from '../../server/campaign/selection-target.ts'
+import { screenArchive } from './selection.ts'
 import { counting, countingSupport } from '../../server/campaign/prime-counting.ts'
 import { parent, guidedParent, countingParent, benchmarkHandoff } from './specialist.ts'
 import { erdos, submission } from '../../server/campaign/erdos358.ts'
@@ -66,29 +73,40 @@ const guided = argv[0] === 'redirected'
 const focused = argv[0] === 'prime-counting'
 const carried = focused || guided || argv[0] === 'specialist'
 const recovery = focused ? counting : guided ? redirected : specialist
-const routed = argv[0] === 'solo-first'
+const selecting = argv[0] === 'selection'
+const routed = selecting || argv[0] === 'solo-first'
 const adaptive = carried || routed || argv[0] === 'erdos358'
 const single = adaptive || argv[0] === 'ramsey'
 if (single) argv.shift()
-const key = carried
-  ? recovery.key
-  : routed
-    ? soloFirst.key
+const key = selecting
+  ? selection.key
+  : carried
+    ? recovery.key
+    : routed
+      ? soloFirst.key
+      : adaptive
+        ? erdos.key
+        : single
+          ? ramsey.key
+          : prior
+const total = selecting
+  ? selection.limits
+  : carried
+    ? recovery.limits
+    : routed
+      ? soloFirst.total
+      : adaptive
+        ? erdos.total
+        : single
+          ? ramsey.total
+          : priorTotal
+const limits = selecting
+  ? selection.limits
+  : carried
+    ? recovery.limits
     : adaptive
-      ? erdos.key
-      : single
-        ? ramsey.key
-        : prior
-const total = carried
-  ? recovery.limits
-  : routed
-    ? soloFirst.total
-    : adaptive
-      ? erdos.total
-      : single
-        ? ramsey.total
-        : priorTotal
-const limits = carried ? recovery.limits : adaptive ? extensionLimits : fixedLimits
+      ? extensionLimits
+      : fixedLimits
 const mode = carried || routed ? 'adaptive' : adaptive ? 'extended' : undefined
 const dir = join(root, key),
   receipt = join(root, 'receipts', key + '.json')
@@ -99,10 +117,35 @@ const preview = (digest: string) => join(root, 'previews', key + '-' + digest + 
 function unused() {
   assert(!db.events(key).length && !existsSync(receipt) && !existsSync(dir), 'Already bound')
 }
-async function build() {
+function earlierThreads() {
+  const ids = new Set<string>()
+  const rows = db.db
+    .prepare('SELECT DISTINCT campaign FROM events WHERE campaign<>?')
+    .all(selection.key)
+  for (const r of rows)
+    for (const e of db.events(String(r.campaign))) {
+      if (e.kind !== 'settle') continue
+      for (const c of e.charges) {
+        const thread = (c.evidence?.answer as { thread?: string } | undefined)?.thread
+        if (thread) ids.add(sha(thread))
+      }
+    }
+  assert(ids.size > 0)
+  return [...ids].sort()
+}
+async function build(archive?: string) {
   assertPinned()
   const config = policy([
     ...(carried ? ['benchmarks/campaign/specialist.ts', 'docs/specialist.md'] : []),
+    ...(selecting
+      ? [
+          'benchmarks/campaign/selection.ts',
+          'server/campaign/selection.ts',
+          'server/campaign/selection-target.ts',
+          'server/forecast/targets.ts',
+          'docs/gap-selection.md',
+        ]
+      : []),
     'server/campaign/late-handoff.ts',
     'server/campaign/prime-counting.ts',
     ...(routed || carried
@@ -137,6 +180,18 @@ async function build() {
     'docs/left-to-solve-ladder.md',
   ])
   const common = { ...config, limits, total, versions }
+  if (selecting) {
+    const screen = await screenArchive(db, undefined, archive)
+    return {
+      ...common,
+      ...freshTarget(),
+      study: selection.key,
+      feedback: 'selection-v1' as const,
+      index: hash(inventoryNames()),
+      excludedThreads: earlierThreads(),
+      screen,
+    }
+  }
   if (focused) return { ...(await countingParent(db, config.environment.image)), ...common }
   if (guided) return { ...(await guidedParent(db, config.environment.image)), ...common }
   if (carried)
@@ -214,6 +269,11 @@ async function exercise(t: Target) {
     assert(!v.ok && v.log.includes('Unknown identifier `psFact' + (i + 1) + '`'), v.log)
     deletions.push(v)
   }
+  if (selecting) {
+    const definitions = independent(query(t, definitionControl(t.module), 'helper'))
+    assert(definitions.ok, definitions.log)
+    return { synthetic: true, reduction, example, dep, deletions, definitions }
+  }
   return { synthetic: true, reduction, example, dep, deletions }
 }
 function sealPlan(base: Awaited<ReturnType<typeof build>>, evidence: { path: object }) {
@@ -226,9 +286,9 @@ function sealPlan(base: Awaited<ReturnType<typeof build>>, evidence: { path: obj
   return { ...base, controls: hash(evidence) }
 }
 
-async function rehearse() {
+async function rehearse(archive?: string) {
   unused()
-  const b = await build(),
+  const b = await build(archive),
     checks = []
   for (const t of b.targets) {
     checks.push(await preflight(t, mode))
@@ -244,7 +304,7 @@ async function rehearse() {
         )
       : await exercise(b.targets[0])
   const evidence = { calls: 0, checks, path }
-  assert.deepEqual(await build(), b)
+  assert.deepEqual(await build(archive), b)
   const plan = sealPlan(b, evidence),
     manifest = hash(plan)
   mkdirSync(join(root, 'previews'), { recursive: true, mode: 0o700 })
@@ -302,7 +362,7 @@ function live(p: Plan) {
           ...meta
         } = await sessions
           .get(session)!
-          .ask(prompt, carried ? specialist.writerSeconds * 1000 : 900000)
+          .ask(prompt, carried || selecting ? specialist.writerSeconds * 1000 : 900000)
         const parsed: ReturnType<typeof submission> = adaptive
           ? submission(response)
           : researchSubmission(response)
@@ -358,6 +418,13 @@ async function audit() {
   const frozen = read(preview(String(r.manifest)))
   assert.equal(hash(frozen.plan), r.manifest)
   assert.equal(hash(frozen.evidence), frozen.plan.controls)
+  if (selecting) {
+    const p = frozen.plan
+    assert.deepEqual(p.limits, selection.limits)
+    assert.deepEqual(p.total, selection.limits)
+    assert.deepEqual(p.screen, await screenArchive(db, undefined, p.screen.digest))
+    validateSelectionControls(p.targets[0], frozen.evidence)
+  }
   if (carried) {
     const parentPlan = focused
       ? await countingParent(db, frozen.plan.environment.image)
@@ -409,15 +476,16 @@ async function start(args: string[]) {
   assert(!process.env.CI && (await signedIn()), 'ChatGPT authentication required')
   const { plan, evidence } = read(preview(digest))
   assert.equal(hash(plan), digest)
-  if (single && !carried) assert.equal((await replayLedger(db, prior)).status, 'halted')
-  if (routed) {
+  if (single && !carried && !selecting)
+    assert.equal((await replayLedger(db, prior)).status, 'halted')
+  if (routed && !selecting) {
     const last = await replayLedger(db, erdos.key)
     assert(
       last.status === 'complete' &&
         last.ledger === read(join(root, 'receipts', erdos.key + '.json')).ledger,
     )
   }
-  if (adaptive && !carried) {
+  if (adaptive && !carried && !selecting) {
     const previous = await replayLedger(db, ramsey.key)
     assert(
       previous.status === 'halted' &&
@@ -427,7 +495,11 @@ async function start(args: string[]) {
       evidence.path.deletions.length === 2 && evidence.path.deletions.every((v: Checked) => !v.ok),
     )
   }
-  assert.deepEqual(plan, sealPlan(await build(), evidence))
+  if (selecting) validateSelectionControls(plan.targets[0], evidence)
+  assert.deepEqual(
+    plan,
+    sealPlan(await build(selecting ? plan.screen.digest : undefined), evidence),
+  )
   assert(evidence.calls === 0 && evidence.checks.length === plan.targets.length)
   if (carried) {
     assert('handoff' in plan)
@@ -459,6 +531,7 @@ async function replay() {
   const p = read(preview(String(r.manifest))).plan
   assert.equal(p.environment.image, environment().image)
   const enhanced =
+    p.feedback === 'selection-v1' ||
     p.feedback === 'adaptive-v2' ||
     p.feedback === 'counterexamples-v1' ||
     p.feedback === 'counterexamples-v2'
@@ -514,7 +587,10 @@ try {
   const [cmd, ...args] = argv
   if (focused) assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
   if (guided) assert(['status', 'rehearse', 'start', 'audit', 'replay', 'explore'].includes(cmd))
-  if (guided && cmd === 'explore') assert(args.length <= 1)
+  if (selecting)
+    assert(['benchmark', 'rehearse', 'start', 'status', 'audit', 'replay'].includes(cmd))
+  if (selecting && cmd === 'rehearse') assert(args.length === 1 && /^[0-9a-f]{64}$/.test(args[0]))
+  else if (guided && cmd === 'explore') assert(args.length <= 1)
   else if (cmd !== 'start') assert(!args.length)
   const result =
     cmd === 'status'
@@ -546,9 +622,10 @@ try {
               assertPinned()
               return benchmarkHandoff(db, environment().image, independent)
             }
+            if (selecting && cmd === 'benchmark') return screenArchive(db, independent)
             if (routed && cmd === 'index') return buildIndex()
             if (routed && cmd === 'benchmark') return benchmark(db, inventoryNames(), independent)
-            if (cmd === 'rehearse') return rehearse()
+            if (cmd === 'rehearse') return rehearse(args[0])
             if (cmd === 'start') return start(args)
             if (cmd === 'replay') return replay()
             if (cmd === 'comparison' && adaptive && !carried) {

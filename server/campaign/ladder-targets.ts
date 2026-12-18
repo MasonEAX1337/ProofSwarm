@@ -112,11 +112,12 @@ export function targets(key: string, previous?: { rows: Rows; receipt: Receipt }
   return checkHistory(pool, targets, selection, previous?.receipt)
 }
 
-function checkHistory(
+export function checkHistory(
   pool: ReturnType<typeof inventory>,
   targets: Target[],
   selection = '',
   receipt?: Receipt,
+  aliases: string[] = [],
 ) {
   const files = globSync('.data/**/*.sqlite').sort()
   for (const file of files) {
@@ -129,6 +130,10 @@ function checkHistory(
           .some((x) => x.name === 'body')
       )
         continue
+      if (aliases.length) {
+        const find = db.prepare('select campaign from events where instr(body,?) limit 1')
+        for (const alias of new Set(aliases)) assert(!find.get(alias), 'Exposed sibling or import')
+      }
       const skipSelection = selection && file === '.data/forecast/dashboard.sqlite'
       const query = db.prepare(
         'select campaign from events where (instr(body,?) or instr(body,?) or instr(body,?) or instr(body,?))' +

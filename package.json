@@ -10,6 +10,7 @@
     "recover": "node benchmarks/campaign/recover.ts",
     "scaling": "node benchmarks/campaign/scaling.ts",
     "solo-first": "node benchmarks/campaign/ladder.ts solo-first",
+    "selection": "node benchmarks/campaign/ladder.ts selection",
     "prime-counting": "node benchmarks/campaign/ladder.ts prime-counting",
     "redirected": "node benchmarks/campaign/ladder.ts redirected",
     "specialist": "node benchmarks/campaign/ladder.ts specialist",

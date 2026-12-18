@@ -19,6 +19,7 @@ import {
 import { term, query, type Query, type Checked } from './ladder-lean.ts'
 
 import { alternatives, remember, verifyConstruction } from './exploration.ts'
+import { selectGap, selection, enoughForGap, specialistReserve } from './selection.ts'
 import { counting, countingSupport } from './prime-counting.ts'
 import { diagnose, probe } from './counterexamples.ts'
 import { erdos, formatReminder, reserveSeconds } from './erdos358.ts'
@@ -49,6 +50,8 @@ export type Plan = {
     | typeof specialist.key
     | typeof redirected.key
     | typeof counting.key
+    | typeof selection.key
+  excludedThreads?: string[]
   countingParent?: Split
   supportDigest?: string
   opening?: Opening
@@ -62,6 +65,7 @@ export type Plan = {
     | 'adaptive-v2'
     | 'counterexamples-v1'
     | 'counterexamples-v2'
+    | 'selection-v1'
   policy: string
   controls: string
   environment: ReturnType<typeof environment>
@@ -245,36 +249,41 @@ async function execute(
       'Simulation requires a private in-memory ledger',
     )
   const guided = key === redirected.key
+  const selecting = key === selection.key
+  assert(selecting === (p.feedback === 'selection-v1'))
   const focused = key === counting.key
   const carried = focused || guided || key === specialist.key
   assert(focused === !!p.countingParent && (!focused || p.feedback === 'counterexamples-v2'))
   assert(guided === !!p.opening && (!guided || p.feedback === 'counterexamples-v1'))
   const exploring = p.feedback === 'counterexamples-v2'
   const arithmetic = exploring || p.feedback === 'counterexamples-v1'
-  const improved = arithmetic || p.feedback === 'adaptive-v2'
-  const routed = key === soloFirst.key || carried
+  const improved = selecting || arithmetic || p.feedback === 'adaptive-v2'
+  const routed = selecting || key === soloFirst.key || carried
   const extended = routed || key === erdos.key
   const adaptive = extended || simulation
-  const limits = focused
-    ? counting.limits
-    : guided
-      ? redirected.limits
-      : carried
-        ? specialist.limits
-        : adaptive
-          ? extensionLimits
-          : fixedLimits
-  const total = carried
-    ? limits
-    : routed
-      ? soloFirst.total
-      : extended
-        ? erdos.total
-        : simulation
-          ? { ...ramsey.total, calls: 3 * extensionLimits.calls }
-          : key === ramsey.key
-            ? ramsey.total
-            : historicalTotal
+  const limits = selecting
+    ? selection.limits
+    : focused
+      ? counting.limits
+      : guided
+        ? redirected.limits
+        : carried
+          ? specialist.limits
+          : adaptive
+            ? extensionLimits
+            : fixedLimits
+  const total =
+    carried || selecting
+      ? limits
+      : routed
+        ? soloFirst.total
+        : extended
+          ? erdos.total
+          : simulation
+            ? { ...ramsey.total, calls: 3 * extensionLimits.calls }
+            : key === ramsey.key
+              ? ramsey.total
+              : historicalTotal
   const rows = () => db.events(key)
   assert.equal(rows().length, 0, 'One-time allowance already bound')
   assert(p.controls && p.policy && p.environment.model === model)
@@ -293,7 +302,11 @@ async function execute(
       assert.deepEqual(splitPlan(p.targets[0], h.split.proof, h.split.facts), h.split)
     } else assert(names?.length && p.index === hash(names), 'Unsealed reference inventory')
     assert((improved || p.feedback === 'solo-first') && p.targets.length === 1)
-    assert.deepEqual(p.targets[0], { ...soloFirst.target, family: p.targets[0].family })
+    if (selecting) {
+      assert(p.targets[0].id === p.targets[0].decl)
+      if (db.db.location('main') !== null)
+        assert(p.excludedThreads?.length && p.targets[0].id === 'Erdos934.erdos_934.variants.h_two')
+    } else assert.deepEqual(p.targets[0], { ...soloFirst.target, family: p.targets[0].family })
   } else if (extended) {
     const [t] = p.targets
     assert(
@@ -369,7 +382,11 @@ async function execute(
         prompt: prompt(
           t,
           role === 'planner' && (routed ? !planning : calls > 0) ? 'completion' : role,
-          task,
+          selecting && role === 'planner'
+            ? 'Attempt a complete proof. Organize a difficult intermediate result as a named top-level have with a self-contained type and its own indented proof. Bind all variables in its type. Use it in the remaining argument. Prove every step, even if uncertain. Do not restate the goal as a lemma.'
+            : selecting && role === 'specialist'
+              ? task + '\n' + t.context
+              : task,
           feedback.get(role) ?? '',
           extended,
           routed && planning && calls === 4,
@@ -422,15 +439,19 @@ async function execute(
       if (carried) assert(width === 1 && jobs[0].role === 'specialist')
       const helper = jobs.some((j) => j.role.startsWith('lemma') || j.role === 'specialist')
       const kind = helper ? 'helper' : planning ? 'planner' : 'direct'
-      const need = carried
-        ? reserveSeconds('helper', 1) + specialist.writerSeconds - 900
-        : routed && !helper
-          ? repairReserve(width)
-          : extended
-            ? reserveSeconds(kind, width)
-            : helper
-              ? 3800
-              : 3000
+      const need = selecting
+        ? helper
+          ? specialistReserve
+          : repairReserve(width) + specialist.writerSeconds - 900
+        : carried
+          ? reserveSeconds('helper', 1) + specialist.writerSeconds - 900
+          : routed && !helper
+            ? repairReserve(width)
+            : extended
+              ? reserveSeconds(kind, width)
+              : helper
+                ? 3800
+                : 3000
       const available = db.available(key, run, total, limits)
       if (
         available.calls < width ||
@@ -527,6 +548,7 @@ async function execute(
             a.turn &&
             a.thread &&
             !p.handoff?.threads.includes(a.thread) &&
+            (!selecting || !p.excludedThreads?.includes(sha(a.thread))) &&
             !turns.has(a.turn) &&
             c.start >= ticket.start &&
             c.end >= c.start &&
@@ -636,7 +658,9 @@ async function execute(
         if (routed && !patched && !without.length) {
           history.push({ source: v.source, errors: measuredSites(v)?.length })
           if (improved && role === 'planner' && !delegated) {
-            const split = gap(t, code, v)
+            const choice = selecting ? selectGap(t, code, v) : null
+            if (choice) record({ selection: { source: v.source, reason: choice.reason } })
+            const split = choice ? choice.split : gap(t, code, v)
             if (split && !triedGaps.has(hash(split))) pendingGap = { source: v.source, split }
           }
           const fix = !v.probe && repairCandidate(t, code, v.log, names!)
@@ -799,19 +823,25 @@ async function execute(
       // resource error never resets the counter for consecutive failed repairs.
       let best = Infinity,
         stale = 0
+      const opened = calls
       function stalled(v?: Checked) {
-        if (!focused) return false
+        if (!focused && !selecting) return false
         const errors = v?.errors ?? null
         if (errors !== null && errors < best) {
           best = errors
           stale = 0
-        } else if (calls > 1) stale++
+        } else if (calls - opened > 1) stale++
         record({ repairProgress: { errors, stale } })
         if (stale < 2) return false
         allocationStop = 'stalled'
         return true
       }
-      for (let turn = 0; turn < (focused ? limits.calls : 2) && calls < limits.calls; turn++) {
+      for (
+        let turn = 0;
+        turn < (selecting ? selection.specialists : focused ? limits.calls : 2) &&
+        calls < limits.calls;
+        turn++
+      ) {
         const [answer] = await wave([job(role, s.facts[0], false, s)])
         if (!answer) {
           allocationStop = 'reserve'
@@ -832,7 +862,7 @@ async function execute(
           continue
         }
         const q = query(t, helper(t, s, 0, proof), 'helper')
-        if (focused) q.countErrors = true
+        if (focused || selecting) q.countErrors = true
         if (duplicate(role, q.code)) break
         const v = await check(q)
         if (!v.ok) {
@@ -863,22 +893,42 @@ async function execute(
         seconds: limits.seconds - (last() - since) / 1000,
       }
     }
+    // Only this prospective pilot changes the direct stopping boundary.
+    let bestDirect = Infinity,
+      staleDirect = 0
     if (p.handoff) await delegate(p.handoff)
     while (!carried && !winner && calls < limits.calls) {
       if (pendingGap) {
         const candidate = pendingGap
         pendingGap = undefined
         const left = remaining()
-        if (canDelegate(left)) {
+        if (selecting ? enoughForGap(left) : canDelegate(left)) {
           await delegate(candidate)
           if (delegated) break
-        } else record({ handoff: candidate.source, reason: 'reserve', left })
+        } else {
+          record({ handoff: candidate.source, reason: 'reserve', left })
+          if (selecting) {
+            allocationStop = 'reserve'
+            break
+          }
+        }
       }
       if (roles.every((r) => retired.has(r))) {
         allocationStop = 'repeated'
         break
       }
+      if (selecting) {
+        if (staleDirect >= 2) {
+          allocationStop = 'stalled'
+          break
+        }
+        if (calls >= selection.direct) {
+          allocationStop = 'no_qualified_gap'
+          break
+        }
+      }
       if (
+        !selecting &&
         routed &&
         arm === 'cooperative' &&
         !offered &&
@@ -921,7 +971,16 @@ async function execute(
       for (const [i, a] of answers.entries()) {
         const role = selected[i],
           proof = valid(a, role)
+        const prior = history.length
         if (proof) await full(role, direct(t, proof))
+        if (selecting && !winner) {
+          const errors = history.length > prior ? (history.at(-1)?.errors ?? null) : null
+          if (errors !== null && errors < bestDirect) {
+            bestDirect = errors
+            staleDirect = 0
+          } else if (calls > 1) staleDirect++
+          record({ directProgress: { errors, stale: staleDirect } })
+        }
       }
     }
     const result: Outcome = {
@@ -950,12 +1009,17 @@ async function execute(
   try {
     for (const [i, t] of p.targets.entries()) {
       let solved = false
-      const arms: Arm[] = carried ? ['cooperative'] : order(sha(t.goal))
+      const arms: Arm[] = carried || selecting ? ['cooperative'] : order(sha(t.goal))
       for (const arm of arms) if ((await attempt(t, arm)).solved) solved = true
-      if (carried) {
+      if (carried || selecting) {
+        const assembled = rows().some((e) => e.kind === 'decision' && e.detail.composition)
         record({
           stop: solved ? 'complete' : 'futility',
-          reason: solved ? 'verified_assembly' : 'no_solution',
+          reason: solved
+            ? selecting && !assembled
+              ? 'verified_direct'
+              : 'verified_assembly'
+            : 'no_solution',
         })
         return progress(db, key)
       }
