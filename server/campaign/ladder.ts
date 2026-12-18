@@ -20,6 +20,8 @@ import { term, query, type Query, type Checked } from './ladder-lean.ts'
 
 import { alternatives, remember, verifyConstruction } from './exploration.ts'
 import { selectGap, selection, enoughForGap, specialistReserve } from './selection.ts'
+import { construction, constructionTask, constructionUse } from './graph-construction.ts'
+import { qualifyPair } from './paired-gaps.ts'
 import { counting, countingSupport } from './prime-counting.ts'
 import { diagnose, probe } from './counterexamples.ts'
 import { erdos, formatReminder, reserveSeconds } from './erdos358.ts'
@@ -51,6 +53,7 @@ export type Plan = {
     | typeof redirected.key
     | typeof counting.key
     | typeof selection.key
+    | typeof construction.key
   excludedThreads?: string[]
   countingParent?: Split
   supportDigest?: string
@@ -66,6 +69,7 @@ export type Plan = {
     | 'counterexamples-v1'
     | 'counterexamples-v2'
     | 'selection-v1'
+    | 'construction-v1'
   policy: string
   controls: string
   environment: ReturnType<typeof environment>
@@ -100,6 +104,7 @@ type Outcome = {
   solved: boolean
   assembly: boolean
   helpers: number
+  verifiedHelper?: string
   reason: string
   winner: string | null
   firstVerifiedMs: number | null
@@ -252,26 +257,30 @@ async function execute(
   const selecting = key === selection.key
   assert(selecting === (p.feedback === 'selection-v1'))
   const focused = key === counting.key
-  const carried = focused || guided || key === specialist.key
+  const building = key === construction.key
+  assert(building === (p.feedback === 'construction-v1'))
+  const carried = building || focused || guided || key === specialist.key
   assert(focused === !!p.countingParent && (!focused || p.feedback === 'counterexamples-v2'))
   assert(guided === !!p.opening && (!guided || p.feedback === 'counterexamples-v1'))
   const exploring = p.feedback === 'counterexamples-v2'
   const arithmetic = exploring || p.feedback === 'counterexamples-v1'
-  const improved = selecting || arithmetic || p.feedback === 'adaptive-v2'
+  const improved = building || selecting || arithmetic || p.feedback === 'adaptive-v2'
   const routed = selecting || key === soloFirst.key || carried
   const extended = routed || key === erdos.key
   const adaptive = extended || simulation
-  const limits = selecting
-    ? selection.limits
-    : focused
-      ? counting.limits
-      : guided
-        ? redirected.limits
-        : carried
-          ? specialist.limits
-          : adaptive
-            ? extensionLimits
-            : fixedLimits
+  const limits = building
+    ? construction.limits
+    : selecting
+      ? selection.limits
+      : focused
+        ? counting.limits
+        : guided
+          ? redirected.limits
+          : carried
+            ? specialist.limits
+            : adaptive
+              ? extensionLimits
+              : fixedLimits
   const total =
     carried || selecting
       ? limits
@@ -293,7 +302,7 @@ async function execute(
       const h = p.handoff!
       assert(
         improved &&
-          h.split.facts.length === 1 &&
+          h.split.facts.length === (building ? 2 : 1) &&
           h.threads.length > 0 &&
           h.threads.every(Boolean) &&
           /^[a-f0-9]{64}$/.test(h.parent) &&
@@ -302,7 +311,13 @@ async function execute(
       assert.deepEqual(splitPlan(p.targets[0], h.split.proof, h.split.facts), h.split)
     } else assert(names?.length && p.index === hash(names), 'Unsealed reference inventory')
     assert((improved || p.feedback === 'solo-first') && p.targets.length === 1)
-    if (selecting) {
+    if (building) {
+      assert(
+        p.excludedThreads?.length &&
+          p.handoff!.threads.every((id) => p.excludedThreads!.includes(sha(id))),
+      )
+      if (db.db.location('main') !== null) assert.equal(hash(p.handoff!.split), construction.split)
+    } else if (selecting) {
       assert(p.targets[0].id === p.targets[0].decl)
       if (db.db.location('main') !== null)
         assert(p.excludedThreads?.length && p.targets[0].id === 'Erdos934.erdos_934.variants.h_two')
@@ -354,6 +369,7 @@ async function execute(
       winner: string | null = null,
       assembly = false,
       helpers = 0
+    let verifiedHelper: string | undefined
     const guard = () =>
       requireValid(
         last() - since <= limits.seconds * 1000 && last() - start <= total.seconds * 1000,
@@ -439,19 +455,21 @@ async function execute(
       if (carried) assert(width === 1 && jobs[0].role === 'specialist')
       const helper = jobs.some((j) => j.role.startsWith('lemma') || j.role === 'specialist')
       const kind = helper ? 'helper' : planning ? 'planner' : 'direct'
-      const need = selecting
-        ? helper
-          ? specialistReserve
-          : repairReserve(width) + specialist.writerSeconds - 900
-        : carried
-          ? reserveSeconds('helper', 1) + specialist.writerSeconds - 900
-          : routed && !helper
-            ? repairReserve(width)
-            : extended
-              ? reserveSeconds(kind, width)
-              : helper
-                ? 3800
-                : 3000
+      const need = building
+        ? construction.reserve
+        : selecting
+          ? helper
+            ? specialistReserve
+            : repairReserve(width) + specialist.writerSeconds - 900
+          : carried
+            ? reserveSeconds('helper', 1) + specialist.writerSeconds - 900
+            : routed && !helper
+              ? repairReserve(width)
+              : extended
+                ? reserveSeconds(kind, width)
+                : helper
+                  ? 3800
+                  : 3000
       const available = db.available(key, run, total, limits)
       if (
         available.calls < width ||
@@ -548,7 +566,7 @@ async function execute(
             a.turn &&
             a.thread &&
             !p.handoff?.threads.includes(a.thread) &&
-            (!selecting || !p.excludedThreads?.includes(sha(a.thread))) &&
+            (!(selecting || building) || !p.excludedThreads?.includes(sha(a.thread))) &&
             !turns.has(a.turn) &&
             c.start >= ticket.start &&
             c.end >= c.start &&
@@ -790,7 +808,7 @@ async function execute(
     async function delegate(candidate: { source: string; split: Split }) {
       const { source, split: s } = candidate
       triedGaps.add(hash(s))
-      const accepted = await qualifyGap(t, s, check)
+      const accepted = await (building ? qualifyPair : qualifyGap)(t, s, check)
       record({ handoff: source, qualified: accepted, split: accepted ? s : false })
       if (!accepted) {
         requireValid(!carried, 'qualification_failed')
@@ -823,9 +841,11 @@ async function execute(
       // resource error never resets the counter for consecutive failed repairs.
       let best = Infinity,
         stale = 0
+      const index = building ? construction.index : 0
+      const task = building ? constructionTask(t, s) : s.facts[index]
       const opened = calls
       function stalled(v?: Checked) {
-        if (!focused && !selecting) return false
+        if (!focused && !selecting && !building) return false
         const errors = v?.errors ?? null
         if (errors !== null && errors < best) {
           best = errors
@@ -838,11 +858,11 @@ async function execute(
       }
       for (
         let turn = 0;
-        turn < (selecting ? selection.specialists : focused ? limits.calls : 2) &&
+        turn < (selecting ? selection.specialists : focused || building ? limits.calls : 2) &&
         calls < limits.calls;
         turn++
       ) {
-        const [answer] = await wave([job(role, s.facts[0], false, s)])
+        const [answer] = await wave([job(role, task, false, s)])
         if (!answer) {
           allocationStop = 'reserve'
           break
@@ -861,8 +881,8 @@ async function execute(
           )
           continue
         }
-        const q = query(t, helper(t, s, 0, proof), 'helper')
-        if (focused || selecting) q.countErrors = true
+        const q = query(t, helper(t, s, index, proof), 'helper')
+        if (focused || selecting || building) q.countErrors = true
         if (duplicate(role, q.code)) break
         const v = await check(q)
         if (!v.ok) {
@@ -872,6 +892,27 @@ async function execute(
           continue
         }
         await confirm(q, v)
+        if (building) {
+          const replay = await check(q, true)
+          requireValid(replay.ok && replay.log === v.log, 'replay_failed')
+          const blank = await check(query(t, helper(t, s, index, 'skip'), 'helper'), true)
+          requireValid(!blank.ok && blank.log.includes('unsolved goals'), 'blank_accepted')
+          const partial = constructionUse(t, s, proof)
+          const dep = await check(partial.use, true)
+          requireValid(dep.ok && dep.used, 'unused_dependency')
+          const cut = await check(partial.deletion, true)
+          requireValid(
+            !cut.ok && cut.log.includes('Unknown identifier `' + name(index) + '`'),
+            'deletion_failed',
+          )
+          record({
+            verifiedHelper: { parent: source, index, source: v.source, conditional: dep.source },
+          })
+          verifiedHelper = v.source
+          allocationStop = 'verified_helper'
+          helpers++
+          return
+        }
         helpers++
         const built = assemble(t, s, [proof])
         record({ composition: { parent: source, helper: v.source, original: sha(built.code) } })
@@ -998,6 +1039,7 @@ async function execute(
       winner,
       assembly,
       helpers,
+      ...(verifiedHelper ? { verifiedHelper } : {}),
       firstVerifiedMs,
       elapsedMs: last() - since,
     }
@@ -1010,7 +1052,18 @@ async function execute(
     for (const [i, t] of p.targets.entries()) {
       let solved = false
       const arms: Arm[] = carried || selecting ? ['cooperative'] : order(sha(t.goal))
-      for (const arm of arms) if ((await attempt(t, arm)).solved) solved = true
+      for (const arm of arms) {
+        const result = await attempt(t, arm)
+        if (building) {
+          record(
+            result.verifiedHelper
+              ? { stop: 'complete', reason: 'verified_helper' }
+              : { stop: 'futility', reason: 'no_helper' },
+          )
+          return progress(db, key)
+        }
+        if (result.solved) solved = true
+      }
       if (carried || selecting) {
         const assembled = rows().some((e) => e.kind === 'decision' && e.detail.composition)
         record({

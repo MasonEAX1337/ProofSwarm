@@ -58,3 +58,26 @@ With the original archive, use the digest from the independent replay. This comm
 ```sh
 npm run selection -- pairs "$REPLAY_DIGEST"
 ```
+
+## Graph construction specialist
+
+Can a fresh specialist close the constructive half of the archived split? This is an exposed development problem. The choice of obligation was made after observing the earlier failures. The experiment cannot establish a speedup or validate automatic selection on unseen problems.
+
+[Recover the assignment](../benchmarks/campaign/graph-construction.ts) from the closed ledger, exact rejected files, independent replay and both offline reviews. Reconstruct the same pair from two distinct submissions, require the pinned ordered split and abstain on the resource-limited third attempt. Rehearse the original identity, blank and routine controls, the reviewed definitions, all six pair checks and a synthetic partial assembly with deletion. Repeat the six pair checks before the first live reservation.
+
+Give one fresh ChatGPT-authenticated Codex session only the second closed statement, import, the definition it needs, submission instructions and its own feedback. Exclude previous sessions. No parent proof, diagnostics, upper bound, other writer, manual edits, replacement target or paid fallback. Use a single isolated verifier at a time.
+
+- Limit the whole live run to three calls, 195,000 reported tokens and 7,200 seconds. Before each call reserve 65,000 tokens and 4,200 seconds. This protects the 1,800-second writer deadline, six 380-second checks and 120 seconds of overhead. Charge actual usage after the call. Halt on missing charges, overrun or failed integrity.
+- Stop on a verified helper, a repeated rejection, repeated format failure, two repairs without a lower measured error count, an exhausted limit or insufficient reserve. A resource failure supplies no measured decrease. Keep every rejection and perform a separate offline replay of all available results.
+- [Verify the exact helper](../server/campaign/graph-construction.ts) twice, replay it independently and reject the empty proof. Check that the compiled conditional argument uses the proved constant with only the upper bound left as a hypothesis. Removing the constant must fail at its use. Report helper credit separately. The original stays unsolved and no writer has received a proved lemma.
+
+The one-time study requires its private parent archives. Rehearsal and replay never invoke a writer. Starting a live run requires an explicit matching allowance.
+
+```sh
+node --test tests/graph-construction.test.ts
+npm run graph-construction -- status
+npm run graph-construction -- rehearse
+npm run graph-construction -- start "$MANIFEST" --live --accept-reported-metering
+npm run graph-construction -- audit
+npm run graph-construction -- replay
+```

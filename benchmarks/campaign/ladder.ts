@@ -37,6 +37,9 @@ import {
   definitionControl,
   validateSelectionControls,
 } from '../../server/campaign/selection-target.ts'
+import { construction, constructionUse } from '../../server/campaign/graph-construction.ts'
+import { qualifyPair } from '../../server/campaign/paired-gaps.ts'
+import { constructionParent } from './graph-construction.ts'
 import { reviewPairs } from './paired-gaps.ts'
 import { screenArchive } from './selection.ts'
 import { counting, countingSupport } from '../../server/campaign/prime-counting.ts'
@@ -72,8 +75,9 @@ process.umask(0o077)
 const argv = process.argv.slice(2)
 const guided = argv[0] === 'redirected'
 const focused = argv[0] === 'prime-counting'
-const carried = focused || guided || argv[0] === 'specialist'
-const recovery = focused ? counting : guided ? redirected : specialist
+const building = argv[0] === 'graph-construction'
+const carried = building || focused || guided || argv[0] === 'specialist'
+const recovery = building ? construction : focused ? counting : guided ? redirected : specialist
 const selecting = argv[0] === 'selection'
 const routed = selecting || argv[0] === 'solo-first'
 const adaptive = carried || routed || argv[0] === 'erdos358'
@@ -120,9 +124,7 @@ function unused() {
 }
 function earlierThreads() {
   const ids = new Set<string>()
-  const rows = db.db
-    .prepare('SELECT DISTINCT campaign FROM events WHERE campaign<>?')
-    .all(selection.key)
+  const rows = db.db.prepare('SELECT DISTINCT campaign FROM events WHERE campaign<>?').all(key)
   for (const r of rows)
     for (const e of db.events(String(r.campaign))) {
       if (e.kind !== 'settle') continue
@@ -137,8 +139,15 @@ function earlierThreads() {
 async function build(archive?: string) {
   assertPinned()
   const config = policy([
+    ...(building
+      ? [
+          'benchmarks/campaign/graph-construction.ts',
+          'server/campaign/graph-construction.ts',
+          'server/campaign/paired-gaps.ts',
+        ]
+      : []),
     ...(carried ? ['benchmarks/campaign/specialist.ts', 'docs/specialist.md'] : []),
-    ...(selecting
+    ...(selecting || building
       ? [
           'benchmarks/campaign/selection.ts',
           'server/campaign/selection.ts',
@@ -193,6 +202,12 @@ async function build(archive?: string) {
       screen,
     }
   }
+  if (building)
+    return {
+      ...common,
+      ...(await constructionParent(db, config.environment.image)),
+      excludedThreads: earlierThreads(),
+    }
   if (focused) return { ...(await countingParent(db, config.environment.image)), ...common }
   if (guided) return { ...(await guidedParent(db, config.environment.image)), ...common }
   if (carried)
@@ -319,7 +334,10 @@ async function rehearse(archive?: string) {
     total,
     environment: b.environment,
     ...('handoff' in b
-      ? { source: b.handoff.source, statement: sha(b.handoff.split.facts[0]) }
+      ? {
+          source: b.handoff.source,
+          statement: sha(b.handoff.split.facts[building ? construction.index : 0]),
+        }
       : {}),
   }
 }
@@ -335,6 +353,20 @@ async function gate(
     assert(v?.worker && v.source === sha(q.code) && !checks.some((x) => x.worker === v.worker))
     checks.push(v)
     return v
+  }
+  if (building) {
+    assert(await qualifyPair(t, h.split, verify))
+    assert((await verify(query(t, definitionControl(t.module), 'helper'))).ok)
+    // Rehearse the success path without a proof of either research task.
+    const fake = { ...t, decl: 'psFixture' }
+    const fixture = splitPlan(fake, 'exact ⟨psFact1,psFact2⟩', ['(1 : ℕ) = 1', '(2 : ℕ) = 2'])!
+    const { use, deletion } = constructionUse(fake, fixture, 'rfl')
+    const exercise = (q: Query) =>
+      verify({ ...q, code: q.code.replace('type_of% @psFixture', fixture.facts.join(' ∧ ')) })
+    const dep = await exercise(use)
+    const cut = await exercise(deletion)
+    assert(dep.ok && dep.used && !cut.ok && cut.log.includes('Unknown identifier `psFact2`'))
+    return { source: h.source, checks }
   }
   assert((await qualifyGap(t, h.split, verify)) && checks.length === 4)
   if (original) {
@@ -427,16 +459,20 @@ async function audit() {
     validateSelectionControls(p.targets[0], frozen.evidence)
   }
   if (carried) {
-    const parentPlan = focused
-      ? await countingParent(db, frozen.plan.environment.image)
-      : guided
-        ? await guidedParent(db, frozen.plan.environment.image)
-        : (await parent(db, frozen.plan.environment.image)).plan
+    const parentPlan = building
+      ? await constructionParent(db, frozen.plan.environment.image)
+      : focused
+        ? await countingParent(db, frozen.plan.environment.image)
+        : guided
+          ? await guidedParent(db, frozen.plan.environment.image)
+          : (await parent(db, frozen.plan.environment.image)).plan
     const feedback = frozen.plan.feedback
     assert(
-      (!guided && feedback === 'counterexamples-v2') ||
-        feedback === 'counterexamples-v1' ||
-        feedback === parentPlan.feedback,
+      building
+        ? feedback === 'construction-v1'
+        : (!guided && feedback === 'counterexamples-v2') ||
+            feedback === 'counterexamples-v1' ||
+            feedback === parentPlan.feedback,
     )
     for (const [field, value] of Object.entries({ ...parentPlan, feedback }))
       assert.deepEqual(frozen.plan[field], value)
@@ -532,6 +568,7 @@ async function replay() {
   const p = read(preview(String(r.manifest))).plan
   assert.equal(p.environment.image, environment().image)
   const enhanced =
+    p.feedback === 'construction-v1' ||
     p.feedback === 'selection-v1' ||
     p.feedback === 'adaptive-v2' ||
     p.feedback === 'counterexamples-v1' ||
@@ -586,7 +623,7 @@ async function replay() {
 }
 try {
   const [cmd, ...args] = argv
-  if (focused) assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
+  if (focused || building) assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
   if (guided) assert(['status', 'rehearse', 'start', 'audit', 'replay', 'explore'].includes(cmd))
   if (selecting)
     assert(['benchmark', 'rehearse', 'start', 'status', 'audit', 'replay', 'pairs'].includes(cmd))
