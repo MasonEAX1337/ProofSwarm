@@ -37,9 +37,14 @@ import {
   definitionControl,
   validateSelectionControls,
 } from '../../server/campaign/selection-target.ts'
-import { construction, constructionUse } from '../../server/campaign/graph-construction.ts'
+import {
+  construction,
+  constructionUse,
+  upperBound,
+  qualifyUpperBound,
+} from '../../server/campaign/graph-construction.ts'
 import { qualifyPair } from '../../server/campaign/paired-gaps.ts'
-import { constructionParent } from './graph-construction.ts'
+import { constructionParent, upperBoundParent } from './graph-construction.ts'
 import { reviewPairs } from './paired-gaps.ts'
 import { screenArchive } from './selection.ts'
 import { counting, countingSupport } from '../../server/campaign/prime-counting.ts'
@@ -76,8 +81,19 @@ const argv = process.argv.slice(2)
 const guided = argv[0] === 'redirected'
 const focused = argv[0] === 'prime-counting'
 const building = argv[0] === 'graph-construction'
-const carried = building || focused || guided || argv[0] === 'specialist'
-const recovery = building ? construction : focused ? counting : guided ? redirected : specialist
+const bounding = argv[0] === 'upper-bound'
+const paired = building || bounding
+const pairParent = bounding ? upperBoundParent : constructionParent
+const carried = paired || focused || guided || argv[0] === 'specialist'
+const recovery = bounding
+  ? upperBound
+  : building
+    ? construction
+    : focused
+      ? counting
+      : guided
+        ? redirected
+        : specialist
 const selecting = argv[0] === 'selection'
 const routed = selecting || argv[0] === 'solo-first'
 const adaptive = carried || routed || argv[0] === 'erdos358'
@@ -139,7 +155,7 @@ function earlierThreads() {
 async function build(archive?: string) {
   assertPinned()
   const config = policy([
-    ...(building
+    ...(paired
       ? [
           'benchmarks/campaign/graph-construction.ts',
           'server/campaign/graph-construction.ts',
@@ -147,7 +163,7 @@ async function build(archive?: string) {
         ]
       : []),
     ...(carried ? ['benchmarks/campaign/specialist.ts', 'docs/specialist.md'] : []),
-    ...(selecting || building
+    ...(selecting || paired
       ? [
           'benchmarks/campaign/selection.ts',
           'server/campaign/selection.ts',
@@ -202,10 +218,10 @@ async function build(archive?: string) {
       screen,
     }
   }
-  if (building)
+  if (paired)
     return {
       ...common,
-      ...(await constructionParent(db, config.environment.image)),
+      ...(await pairParent(db, config.environment.image)),
       excludedThreads: earlierThreads(),
     }
   if (focused) return { ...(await countingParent(db, config.environment.image)), ...common }
@@ -317,6 +333,7 @@ async function rehearse(archive?: string) {
           b.handoff,
           undefined,
           'countingParent' in b ? b.countingParent : undefined,
+          'savedConstruction' in b ? b.savedConstruction : undefined,
         )
       : await exercise(b.targets[0])
   const evidence = { calls: 0, checks, path }
@@ -346,6 +363,7 @@ async function gate(
   h: NonNullable<Plan['handoff']>,
   recorded?: Checked[],
   original?: Plan['countingParent'],
+  saved?: Plan['savedConstruction'],
 ) {
   const checks: Checked[] = []
   const verify = async (q: Query) => {
@@ -353,6 +371,22 @@ async function gate(
     assert(v?.worker && v.source === sha(q.code) && !checks.some((x) => x.worker === v.worker))
     checks.push(v)
     return v
+  }
+  if (bounding) {
+    assert(saved && (await qualifyUpperBound(t, h.split, saved, verify)))
+    assert((await verify(query(t, definitionControl(t.module), 'helper'))).ok)
+    // Exercise the same assembly and both deletions on a separate synthetic goal.
+    const fake = { ...t, decl: 'psFixture' }
+    const fixture = splitPlan(fake, 'exact ⟨psFact1,psFact2⟩', ['(1 : ℕ) = 1', '(2 : ℕ) = 2'])!
+    const built = assemble(fake, fixture, ['rfl', 'rfl'])
+    const replace = (s: string) => s.replace('type_of% @psFixture', fixture.facts.join(' ∧ '))
+    const dep = await verify(term(t, replace(built.code), 2))
+    assert(dep.ok && dep.used)
+    for (const [i, code] of built.without.entries()) {
+      const cut = await verify(query(t, replace(code) + '#print axioms OMA.solution\n', 'helper'))
+      assert(!cut.ok && cut.log.includes('Unknown identifier `psFact' + (i + 1) + '`'))
+    }
+    return { source: h.source, checks }
   }
   if (building) {
     assert(await qualifyPair(t, h.split, verify))
@@ -459,8 +493,8 @@ async function audit() {
     validateSelectionControls(p.targets[0], frozen.evidence)
   }
   if (carried) {
-    const parentPlan = building
-      ? await constructionParent(db, frozen.plan.environment.image)
+    const parentPlan = paired
+      ? await pairParent(db, frozen.plan.environment.image)
       : focused
         ? await countingParent(db, frozen.plan.environment.image)
         : guided
@@ -468,8 +502,8 @@ async function audit() {
           : (await parent(db, frozen.plan.environment.image)).plan
     const feedback = frozen.plan.feedback
     assert(
-      building
-        ? feedback === 'construction-v1'
+      paired
+        ? feedback === parentPlan.feedback
         : (!guided && feedback === 'counterexamples-v2') ||
             feedback === 'counterexamples-v1' ||
             feedback === parentPlan.feedback,
@@ -487,6 +521,7 @@ async function audit() {
         parentPlan.handoff,
         path.checks,
         frozen.plan.countingParent,
+        frozen.plan.savedConstruction,
       ),
     )
     if (focused) assert.equal(frozen.plan.supportDigest, path.supportDigest)
@@ -548,6 +583,7 @@ async function start(args: string[]) {
         plan.handoff,
         evidence.path.checks,
         'countingParent' in plan ? plan.countingParent : undefined,
+        'savedConstruction' in plan ? plan.savedConstruction : undefined,
       ),
     )
     if (focused)
@@ -568,6 +604,7 @@ async function replay() {
   const p = read(preview(String(r.manifest))).plan
   assert.equal(p.environment.image, environment().image)
   const enhanced =
+    p.feedback === 'upper-bound-v1' ||
     p.feedback === 'construction-v1' ||
     p.feedback === 'selection-v1' ||
     p.feedback === 'adaptive-v2' ||
@@ -623,7 +660,7 @@ async function replay() {
 }
 try {
   const [cmd, ...args] = argv
-  if (focused || building) assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
+  if (focused || paired) assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
   if (guided) assert(['status', 'rehearse', 'start', 'audit', 'replay', 'explore'].includes(cmd))
   if (selecting)
     assert(['benchmark', 'rehearse', 'start', 'status', 'audit', 'replay', 'pairs'].includes(cmd))

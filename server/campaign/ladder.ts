@@ -20,7 +20,14 @@ import { term, query, type Query, type Checked } from './ladder-lean.ts'
 
 import { alternatives, remember, verifyConstruction } from './exploration.ts'
 import { selectGap, selection, enoughForGap, specialistReserve } from './selection.ts'
-import { construction, constructionTask, constructionUse } from './graph-construction.ts'
+import {
+  construction,
+  constructionTask,
+  constructionUse,
+  upperBound,
+  qualifyUpperBound,
+  type SavedConstruction,
+} from './graph-construction.ts'
 import { qualifyPair } from './paired-gaps.ts'
 import { counting, countingSupport } from './prime-counting.ts'
 import { diagnose, probe } from './counterexamples.ts'
@@ -54,6 +61,8 @@ export type Plan = {
     | typeof counting.key
     | typeof selection.key
     | typeof construction.key
+    | typeof upperBound.key
+  savedConstruction?: SavedConstruction
   excludedThreads?: string[]
   countingParent?: Split
   supportDigest?: string
@@ -70,6 +79,7 @@ export type Plan = {
     | 'counterexamples-v2'
     | 'selection-v1'
     | 'construction-v1'
+    | 'upper-bound-v1'
   policy: string
   controls: string
   environment: ReturnType<typeof environment>
@@ -259,16 +269,19 @@ async function execute(
   const focused = key === counting.key
   const building = key === construction.key
   assert(building === (p.feedback === 'construction-v1'))
-  const carried = building || focused || guided || key === specialist.key
+  const bounding = key === upperBound.key
+  const paired = building || bounding
+  assert(bounding === (p.feedback === 'upper-bound-v1') && bounding === !!p.savedConstruction)
+  const carried = paired || focused || guided || key === specialist.key
   assert(focused === !!p.countingParent && (!focused || p.feedback === 'counterexamples-v2'))
   assert(guided === !!p.opening && (!guided || p.feedback === 'counterexamples-v1'))
   const exploring = p.feedback === 'counterexamples-v2'
   const arithmetic = exploring || p.feedback === 'counterexamples-v1'
-  const improved = building || selecting || arithmetic || p.feedback === 'adaptive-v2'
+  const improved = paired || selecting || arithmetic || p.feedback === 'adaptive-v2'
   const routed = selecting || key === soloFirst.key || carried
   const extended = routed || key === erdos.key
   const adaptive = extended || simulation
-  const limits = building
+  const limits = paired
     ? construction.limits
     : selecting
       ? selection.limits
@@ -302,7 +315,7 @@ async function execute(
       const h = p.handoff!
       assert(
         improved &&
-          h.split.facts.length === (building ? 2 : 1) &&
+          h.split.facts.length === (paired ? 2 : 1) &&
           h.threads.length > 0 &&
           h.threads.every(Boolean) &&
           /^[a-f0-9]{64}$/.test(h.parent) &&
@@ -311,7 +324,12 @@ async function execute(
       assert.deepEqual(splitPlan(p.targets[0], h.split.proof, h.split.facts), h.split)
     } else assert(names?.length && p.index === hash(names), 'Unsealed reference inventory')
     assert((improved || p.feedback === 'solo-first') && p.targets.length === 1)
-    if (building) {
+    if (paired) {
+      if (p.savedConstruction) {
+        const saved = p.savedConstruction
+        assert([saved.ledger, saved.replay].every((id) => /^[a-f0-9]{64}$/.test(id)))
+        assert.equal(sha(helper(p.targets[0], p.handoff!.split, 1, saved.proof)), saved.source)
+      }
       assert(
         p.excludedThreads?.length &&
           p.handoff!.threads.every((id) => p.excludedThreads!.includes(sha(id))),
@@ -566,7 +584,7 @@ async function execute(
             a.turn &&
             a.thread &&
             !p.handoff?.threads.includes(a.thread) &&
-            (!(selecting || building) || !p.excludedThreads?.includes(sha(a.thread))) &&
+            (!(selecting || paired) || !p.excludedThreads?.includes(sha(a.thread))) &&
             !turns.has(a.turn) &&
             c.start >= ticket.start &&
             c.end >= c.start &&
@@ -808,7 +826,9 @@ async function execute(
     async function delegate(candidate: { source: string; split: Split }) {
       const { source, split: s } = candidate
       triedGaps.add(hash(s))
-      const accepted = await (building ? qualifyPair : qualifyGap)(t, s, check)
+      const accepted = p.savedConstruction
+        ? await qualifyUpperBound(t, s, p.savedConstruction, check)
+        : await (building ? qualifyPair : qualifyGap)(t, s, check)
       record({ handoff: source, qualified: accepted, split: accepted ? s : false })
       if (!accepted) {
         requireValid(!carried, 'qualification_failed')
@@ -842,10 +862,10 @@ async function execute(
       let best = Infinity,
         stale = 0
       const index = building ? construction.index : 0
-      const task = building ? constructionTask(t, s) : s.facts[index]
+      const task = paired ? constructionTask(t, s, index) : s.facts[index]
       const opened = calls
       function stalled(v?: Checked) {
-        if (!focused && !selecting && !building) return false
+        if (!focused && !selecting && !paired) return false
         const errors = v?.errors ?? null
         if (errors !== null && errors < best) {
           best = errors
@@ -858,7 +878,7 @@ async function execute(
       }
       for (
         let turn = 0;
-        turn < (selecting ? selection.specialists : focused || building ? limits.calls : 2) &&
+        turn < (selecting ? selection.specialists : focused || paired ? limits.calls : 2) &&
         calls < limits.calls;
         turn++
       ) {
@@ -882,7 +902,7 @@ async function execute(
           continue
         }
         const q = query(t, helper(t, s, index, proof), 'helper')
-        if (focused || selecting || building) q.countErrors = true
+        if (focused || selecting || paired) q.countErrors = true
         if (duplicate(role, q.code)) break
         const v = await check(q)
         if (!v.ok) {
@@ -914,8 +934,16 @@ async function execute(
           return
         }
         helpers++
-        const built = assemble(t, s, [proof])
-        record({ composition: { parent: source, helper: v.source, original: sha(built.code) } })
+        const saved = p.savedConstruction
+        const built = assemble(t, s, saved ? [proof, saved.proof] : [proof])
+        record({
+          composition: {
+            parent: source,
+            helper: v.source,
+            ...(saved ? { construction: saved.source } : {}),
+            original: sha(built.code),
+          },
+        })
         if (!(await full('planner', built.code, built.without)))
           allocationStop = 'assembly_rejected'
         return

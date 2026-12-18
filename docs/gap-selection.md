@@ -83,3 +83,24 @@ npm run graph-construction -- start "$MANIFEST" --live --accept-reported-meterin
 npm run graph-construction -- audit
 npm run graph-construction -- replay
 ```
+
+## Upper bound specialist
+
+Can one fresh writer close the outstanding upper bound and allow mechanical completion of the original? This is a recovery on an exposed problem. Keep the two earlier ledgers closed. Track the incremental cost here and the combined cost of all three studies separately.
+
+1. [Recover](../benchmarks/campaign/graph-construction.ts) the pinned pair and the exact construction from its charged response, live receipts and independent replay. Check the saved bytes, image, controls and worker identities. Fail closed on drift.
+2. Rehearse the original identity, blank and routine controls, the definitions, and a synthetic assembly with two compiled dependencies and both deletions. In rehearsal and before dispatch, [verify](../server/campaign/graph-construction.ts) the construction alone and in the conditional proof. Require failure on an empty upper bound and on each missing dependency.
+3. Give only the first closed statement, the reviewed definition it uses, the import, submission instructions and its own feedback to one new ChatGPT-authenticated Codex session. Exclude every earlier thread. No case-specific guidance, parent submissions, construction, other writer, paid fallback, manual repair or replacement.
+4. Limit the run to three calls, 195,000 reported tokens and 7,200 live seconds. Reserve 65,000 tokens and 5,340 seconds per turn for the 1,800-second writer deadline, nine 380-second checks and 120 seconds of overhead. Settle actual usage after each response. Keep one isolated verifier active at a time. Stop on duplicate rejection, repeated invalid output, two repairs without a lower measured error count, an exhausted limit, inadequate reserve, missing usage, overrun or integrity failure.
+5. Require two fresh acceptances of the new helper. Immediately assemble both exact proofs with the archived continuation. End dispatch after that assembly attempt. Require two acceptances of the original, independent replay, a blank rejection, both compiled dependencies and a failure at the expected use after each separate deletion. Replay all archived checks independently offline. A verified upper bound alone cannot earn a solution. Attribute mechanical integration separately from a writer reading another writer's checked fact.
+
+The original private archives are required. The live command requires an explicit, unused allowance for this assignment.
+
+```sh
+node --test tests/graph-construction.test.ts
+npm run upper-bound -- status
+npm run upper-bound -- rehearse
+npm run upper-bound -- start "$MANIFEST" --live --accept-reported-metering
+npm run upper-bound -- audit
+npm run upper-bound -- replay
+```

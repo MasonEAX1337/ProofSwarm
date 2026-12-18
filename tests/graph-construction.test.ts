@@ -4,7 +4,7 @@ import { model, formatSchema } from '../benchmarks/minif2f/threads.ts'
 import { BudgetLedger } from '../server/forecast/ledger.ts'
 import { ladder, replayLedger, type IO, type Plan } from '../server/campaign/ladder.ts'
 import { hash } from '../server/campaign/manifest.ts'
-import { splitPlan, type Target } from '../server/campaign/assembly.ts'
+import { assemble, helper, splitPlan, type Target } from '../server/campaign/assembly.ts'
 import { sha } from '../verifier/official/pins.ts'
 
 const key = 'graph-construction-01'
@@ -29,7 +29,19 @@ const plan: Plan = {
   policy: 'frozen',
   environment: { model, image: 'fixture', revision: 'test', cli: 'cli' },
 }
-async function run(mode: string) {
+const bound: Plan = {
+  ...plan,
+  study: 'upper-bound-01',
+  feedback: 'upper-bound-v1',
+  savedConstruction: {
+    ledger: sha('graph-study'),
+    replay: sha('replay'),
+    source: sha(helper(t, split, 1, 'exact archived')),
+    proof: 'exact archived',
+  },
+}
+async function run(mode: string, assignment = plan) {
+  const upper = assignment.study === bound.study
   let now = 0
   const db = new BudgetLedger(':memory:', () => now)
   const prompts: string[] = [],
@@ -69,7 +81,9 @@ async function run(mode: string) {
       }
     },
     async check(q, fresh) {
-      assert.notEqual(q.kind, 'full')
+      if (!upper) assert.notEqual(q.kind, 'full')
+      if (upper && q.kind === 'full' && mode === 'reject-original')
+        return { source: sha(q.code), worker: 'reject', ok: false, log: 'unsolved goals' }
       const code = q.code
       checks.push(code)
       const respond = (ok: boolean, log: string, extra = {}) => ({
@@ -79,6 +93,8 @@ async function run(mode: string) {
         log,
         ...extra,
       })
+      if (upper && code.includes('exact archived') && mode === 'missing')
+        return respond(false, 'drift')
       if (code.includes('  skip\n')) return respond(false, 'unsolved goals')
       for (const name of ['psFact1', 'psFact2']) {
         if (
@@ -88,13 +104,13 @@ async function run(mode: string) {
         )
           return respond(
             false,
-            mode === 'bad-cut' && checks.length > 6
+            (mode === 'bad-cut' && checks.length > 6) || (q.kind === 'full' && mode === name)
               ? 'wrong failure'
               : 'Unknown identifier `' + name + '`',
           )
       }
       if (q.kind === 'term') {
-        if (checks.length > 6) {
+        if (!upper && checks.length > 6) {
           assert(
             code.includes('theorem psFact2 : theConstruction') &&
               code.includes('psConditional (psFact1 : theUpperBound)'),
@@ -118,18 +134,18 @@ async function run(mode: string) {
     },
   }
   try {
-    const r = await ladder(db, plan, io)
-    assert.deepEqual(r, await replayLedger(db, key))
-    await assert.rejects(ladder(db, plan, io), /already bound/)
-    for (const e of db.events(key))
+    const r = await ladder(db, assignment, io)
+    assert.deepEqual(r, await replayLedger(db, assignment.study))
+    await assert.rejects(ladder(db, assignment, io), /already bound/)
+    for (const e of db.events(assignment.study!))
       if (e.kind === 'reserve') {
         assert.equal(e.request.width, 1)
         assert.equal(e.request.perCallTokens, 65000)
         assert.deepEqual(e.request.caps, { calls: 3, tokens: 195000, seconds: 7200 })
         assert.deepEqual(e.request.runCaps, e.request.caps)
-        assert(e.request.minSeconds >= 1800 + 6 * 380)
+        assert.equal(e.request.minSeconds, upper ? 5340 : 4200)
       }
-    return { r, prompts, checks }
+    return { r, prompts, checks, events: db.events(assignment.study!) }
   } finally {
     db.close()
   }
@@ -202,5 +218,91 @@ test('reject a changed split, missing thread exclusion, or substitute study befo
     }
   } finally {
     db.close()
+  }
+})
+
+test('upper bound alone goes to a fresh session and both exact proofs are required in the original', async () => {
+  const { r, prompts, checks, events } = await run('success', bound)
+  assert.equal(prompts.length, 3)
+  for (const [i, p] of prompts.entries()) {
+    assert(p.includes('theUpperBound') && p.includes('edgeCondition'))
+    assert(
+      !/theConstruction|theOriginal|privateDefinition|psFact|combine|archived|Demo.target/.test(p),
+    )
+    if (i) assert(p.includes('own error ' + i))
+  }
+  assert.equal(r.reason, 'verified_assembly')
+  const [out] = r.runs
+  assert(out.solved && out.assembly)
+  const built = assemble(t, split, ['exact finished', 'exact archived'])
+  assert.equal(out.winner, sha(built.code))
+  assert.equal(checks.filter((c) => c === built.code).length, 3)
+  assert.equal(checks.filter((c) => c === helper(t, split, 0, 'exact finished')).length, 2)
+
+  const before = events.slice(
+    0,
+    events.findIndex((e) => e.kind === 'reserve'),
+  )
+  const saved = before.some(
+    (e) =>
+      e.kind === 'decision' &&
+      (e.detail.check as { code?: string })?.code === helper(t, split, 1, 'exact archived'),
+  )
+  const dep = checks.some(
+    (s) =>
+      s.includes('OMA.solution') &&
+      ['psFact1', 'psFact2'].every((n) => s.includes('getUsedConstants.contains `' + n)),
+  )
+  assert(saved)
+  assert(dep)
+  assert(built.without.every((c) => checks.includes(c)))
+  const event = events.find((e) => e.kind === 'decision' && e.detail.composition)
+  assert(event?.kind === 'decision')
+  assert.deepEqual(event.detail.composition, {
+    parent: plan.handoff!.source,
+    helper: sha(helper(t, split, 0, 'exact finished')),
+    construction: bound.savedConstruction!.source,
+    original: sha(built.code),
+  })
+})
+test('upper bound dispatch fails closed on a changed archive, gate, or thread', async () => {
+  await assert.rejects(run('success', { ...bound, savedConstruction: undefined }))
+  await assert.rejects(
+    run('success', {
+      ...bound,
+      savedConstruction: { ...bound.savedConstruction!, proof: 'exact changed' },
+    }),
+  )
+  for (const mode of ['missing', 'gate', 'reuse', 'unknown', 'over']) {
+    const { r } = await run(mode, bound)
+    assert.equal(r.status, 'halted', mode)
+    assert.equal(r.calls, ['missing', 'gate'].includes(mode) ? 0 : 1)
+    if (mode === 'unknown') assert.equal(r.tokens, null)
+  }
+})
+test('no credit for a broken dependency, failed confirmation, failed assembly or wrong deletion cause', async () => {
+  for (const mode of ['drift', 'unused', 'psFact1', 'psFact2']) {
+    const { r } = await run(mode, bound)
+    assert.equal(r.status, 'halted', mode)
+    assert.equal(r.calls, 3)
+    assert(!r.runs.some((x) => x.solved))
+  }
+  const { r } = await run('reject-original', bound)
+  assert(!r.runs[0].solved)
+  assert.equal(r.runs[0].reason, 'assembly_rejected')
+})
+test('upper bound repairs honor the stop rules and cannot spend a fourth call', async () => {
+  for (const [mode, n, why] of [
+    ['stale', 3, 'stalled'],
+    ['invalid', 2, 'repeated'],
+    ['time', 1, 'reserve'],
+    ['reserve', 1, 'reserve'],
+    ['repeat', 2, 'repeated'],
+  ] as const) {
+    const { r, checks } = await run(mode, bound)
+    assert.equal(r.status, 'futility')
+    assert.equal(r.calls, n)
+    assert.equal(r.runs[0].reason, why)
+    assert(!checks.some((s) => s.includes('OMA.solution')))
   }
 })
