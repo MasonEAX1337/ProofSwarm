@@ -51,7 +51,7 @@ The complete error lists in the opening and first repair implicated two distinct
 
 The [paired extractor](../server/campaign/paired-gaps.ts) partitions every measured site between two top-level proof bodies. Each partition must pass the original statement and location checks. Reject dependencies between the two blocks, unaccounted diagnostics and ambiguous scope. Preserve unrelated tactics and replace only the two uses of the local names with explicit binders. Deduplicate identical splits before verification.
 
-The [offline review](../benchmarks/campaign/paired-gaps.ts) requires a matching replay from the closed study. Check the conditional proof, reject a blank proof of each fact, remove each binder separately and inspect both bound variables in the compiled term. The two observed submissions produced one distinct conditional argument that passed these controls. Both prerequisites remain open. There is no live two-specialist policy or new proof credit from this analysis.
+The [offline review](../benchmarks/campaign/paired-gaps.ts) requires a matching replay from the closed study. Check the conditional proof, reject a blank proof of each fact, remove each binder separately and inspect both bound variables in the compiled term. The two observed submissions produced one distinct conditional argument that passed these controls. Both prerequisites were open at the end of that review. The offline review earned no proof credit.
 
 With the original archive, use the digest from the independent replay. This command has no writer and cannot dispatch a new attempt.
 
@@ -60,6 +60,8 @@ npm run selection -- pairs "$REPLAY_DIGEST"
 ```
 
 ## Graph construction specialist
+
+**Closed.** The specialist proved the construction on the third submission. All fourteen live checks reproduced independently, including both earlier rejections. The controller inserted the verified constant into the earlier conditional proof. Removing it broke the expected use. The upper bound remains a hypothesis, so the original remains unsolved. The allowance is closed.
 
 Can a fresh specialist close the constructive half of the archived split? This is an exposed development problem. The choice of obligation was made after observing the earlier failures. The experiment cannot establish a speedup or validate automatic selection on unseen problems.
 
