@@ -86,6 +86,10 @@ npm run graph-construction -- replay
 
 ## Upper bound specialist
 
+**Closed before a mathematical submission.** Two consecutive responses failed the same first-line submission restriction. The stop rule prevented a third call. All five Lean controls replayed. Neither response reached Lean, so the study supplies no compiler evidence on the upper bound. The earlier construction stands. No assembly, original solution or new cooperation resulted.
+
+**Offline change after closure.** The old generic command label can represent prose containing the word Lean, a reserved identifier in a tactic or an actual prohibited command. The rejected text was discarded. The precise cause in this run cannot be recovered. The [new diagnostics](../tests/erdos358.test.ts) distinguish a fixed set of lexical triggers, keep arbitrary text private, and supply narrower feedback when possible. They do not change proof acceptance or the two-strike stop. Verify that a writer can deliver a checkable attempt before increasing the search budget.
+
 Can one fresh writer close the outstanding upper bound and allow mechanical completion of the original? This is a recovery on an exposed problem. Keep the two earlier ledgers closed. Track the incremental cost here and the combined cost of all three studies separately.
 
 1. [Recover](../benchmarks/campaign/graph-construction.ts) the pinned pair and the exact construction from its charged response, live receipts and independent replay. Check the saved bytes, image, controls and worker identities. Fail closed on drift.

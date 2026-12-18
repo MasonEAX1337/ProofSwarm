@@ -80,3 +80,24 @@ test('exhausting Lean computation cannot masquerade as a reduced error count', a
   assert.equal(errorCount(log, true), undefined)
   assert.equal(errorCount(log), 1)
 })
+
+test('first-line command rejections distinguish fixed triggers without retaining arbitrary text', () => {
+  for (const [proof, trigger] of [
+    ['I cannot provide a Lean proof of secret', 'lean'],
+    ['do secret', 'do'],
+    ['end secret', 'end'],
+    ['have partial := secret', 'partial'],
+    ['trace_secret', 'diagnostic'],
+    ['eval_secret', 'diagnostic'],
+    ['run_secret', 'other'],
+    ['exact Polynomial.eval_add secret\n  LOCAL secret', 'local'],
+  ]) {
+    const text = JSON.stringify({ proof, note: 'sensitive' })
+    const prior = researchSubmission(text)
+    assert.deepEqual(prior, { ok: false, reason: 'command', restriction: 'restricted' })
+    const bad = submission(text)
+    assert.deepEqual(bad, { ...prior, line: proof.split('\n').length, trigger })
+    assert(!/secret|sensitive/.test(JSON.stringify(bad)))
+  }
+  assert.equal(submission(encode('exact Polynomial.eval_add')).ok, true)
+})

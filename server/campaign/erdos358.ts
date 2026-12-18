@@ -1,6 +1,12 @@
 // Prospective one-family study. No inherited grant or automatic retries.
 import assert from 'node:assert/strict'
-import { researchSubmission, type SubmissionIssue, type Restriction } from '../proofs.ts'
+import {
+  researchSubmission,
+  restrictedTrigger,
+  type RestrictedTrigger,
+  type SubmissionIssue,
+  type Restriction,
+} from '../proofs.ts'
 
 export const erdos = {
   key: 'erdos358-01',
@@ -28,13 +34,20 @@ export function reserveSeconds(kind: 'direct' | 'helper' | 'planner', width: num
 
 type Submission =
   | { ok: true; tactic: string; notes: string; normalized?: true }
-  | { ok: false; reason: SubmissionIssue; restriction?: Restriction; line?: number }
+  | {
+      ok: false
+      reason: SubmissionIssue
+      restriction?: Restriction
+      line?: number
+      trigger?: RestrictedTrigger
+    }
 export function submission(text: string): Submission {
   const parsed = researchSubmission(text)
   if (parsed.ok) return parsed
   if (parsed.reason === 'command') {
     // No untrusted text goes back into feedback. The envelope has already been validated.
-    const lines: string[] = JSON.parse(text).proof.split('\n')
+    const proof: string = JSON.parse(text).proof
+    const lines = proof.split('\n')
     const line = lines.findIndex((proof) => {
       const x = researchSubmission(JSON.stringify({ proof, note: '' }))
       return (
@@ -45,7 +58,13 @@ export function submission(text: string): Submission {
         x.restriction === parsed.restriction
       )
     })
-    return line < 0 ? parsed : { ...parsed, line: line + 1 }
+    return {
+      ...parsed,
+      ...(line < 0 ? {} : { line: line + 1 }),
+      ...('restriction' in parsed && parsed.restriction === 'restricted'
+        ? { trigger: restrictedTrigger(proof) }
+        : {}),
+    }
   }
   if (parsed.reason !== 'control' && parsed.reason !== 'leading_by') return parsed
   const raw = JSON.parse(text) as { proof: string; note: string }
@@ -70,3 +89,17 @@ export const formatReminder = [
   'A heartbeat or recursion limit needs a cheaper tactic or smaller local steps. Never follow suggestions to raise the limit.',
   'Use spaces for indentation and no comments. The proof string should start at column one with a tactic. For example, intro h followed by a newline and exact h. The server supplies the outer := by. Keep note empty unless asked to propose a split.',
 ].join(' ')
+
+const hints: Partial<Record<RestrictedTrigger, string>> = {
+  lean: 'The standalone word Lean is restricted. Return only tactic lines in the proof field. Omit any prose or metaprogramming.',
+  do: 'The word do is restricted. Use ordinary tactic blocks and omit explanatory text.',
+  end: 'Remove the restricted word end. Use indentation for nested proofs.',
+  partial:
+    'The word partial is restricted even as a local name. Use a different identifier and return tactics only.',
+  local: 'The word local is restricted. Use a named have within the proof.',
+  diagnostic:
+    'Remove trace, eval, logInfo and debug calls or identifiers beginning with a restricted prefix.',
+}
+export function triggerHint(trigger: RestrictedTrigger) {
+  return Object.hasOwn(hints, trigger) ? hints[trigger] : undefined
+}

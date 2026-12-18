@@ -437,6 +437,7 @@ function live(p: Plan) {
           return {
             ...meta,
             issue: parsed.reason,
+            ...(parsed.trigger ? { trigger: parsed.trigger } : {}),
             ...(parsed.line ? { line: parsed.line } : {}),
             ...(parsed.restriction ? { restriction: parsed.restriction } : {}),
           }

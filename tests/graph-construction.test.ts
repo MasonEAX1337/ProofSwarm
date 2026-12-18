@@ -55,6 +55,14 @@ async function run(mode: string, assignment = plan) {
       if (mode === 'time') now += 3100000
       const tokens = mode === 'over' ? 195001 : mode === 'reserve' ? 131000 : 30000
       return {
+        ...(mode === 'restricted'
+          ? {
+              issue: 'command',
+              restriction: 'restricted' as const,
+              trigger: 'lean' as const,
+              line: 1,
+            }
+          : {}),
         model,
         effort: 'xhigh',
         schema: hash(formatSchema('tactics')),
@@ -305,4 +313,12 @@ test('upper bound repairs honor the stop rules and cannot spend a fourth call', 
     assert.equal(r.runs[0].reason, why)
     assert(!checks.some((s) => s.includes('OMA.solution')))
   }
+})
+
+test('fixed trigger feedback preserves the two-strike stop and works in ledger replay', async () => {
+  const { r, prompts } = await run('restricted', bound)
+  assert.equal(r.calls, 2)
+  assert.equal(r.runs[0].reason, 'repeated')
+  assert(prompts[1].includes('standalone word Lean'))
+  assert(!prompts[1].includes('theConstruction'))
 })

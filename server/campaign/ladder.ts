@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { formatSchema, meter, model, type Meter } from '../../benchmarks/minif2f/threads.ts'
 import { sha } from '../../verifier/official/pins.ts'
-import type { Restriction } from '../proofs.ts'
+import type { Restriction, RestrictedTrigger } from '../proofs.ts'
 import { BudgetLedger } from '../forecast/ledger.ts'
 import { hash, type environment } from './manifest.ts'
 import { order } from './comparison.ts'
@@ -31,7 +31,7 @@ import {
 import { qualifyPair } from './paired-gaps.ts'
 import { counting, countingSupport } from './prime-counting.ts'
 import { diagnose, probe } from './counterexamples.ts'
-import { erdos, formatReminder, reserveSeconds } from './erdos358.ts'
+import { erdos, formatReminder, reserveSeconds, triggerHint } from './erdos358.ts'
 import { soloFirst, route, repairCandidate, repairReserve, type Attempt } from './solo-first.ts'
 import { assess, extensionLimits } from './call-allocation.ts'
 import {
@@ -95,6 +95,7 @@ type Answer = {
   thread?: string
   issue?: string
   restriction?: Restriction
+  trigger?: RestrictedTrigger
   line?: number
   normalized?: true
   fault?: string
@@ -651,7 +652,9 @@ async function execute(
             ? 'The last response contained only classical setup. Return a complete tactic proof that closes the goal.'
             : p.feedback
               ? (extended && a.line ? 'Check line ' + a.line + ' of the previous proof. ' : '') +
-                invalidHint(a.issue ?? 'restricted', a.restriction)
+                ((a.issue === 'command' && a.restriction === 'restricted' && a.trigger
+                  ? triggerHint(a.trigger)
+                  : undefined) ?? invalidHint(a.issue ?? 'restricted', a.restriction))
               : 'Invalid response. Supply only a valid tactic body within the requested format.',
         )
         record({ invalid: role, issue })

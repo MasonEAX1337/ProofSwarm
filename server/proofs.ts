@@ -103,12 +103,32 @@ export function classifySubmission(text: string, excludeNoOp = false, mode?: 're
 // Return a fixed category only. In particular, never log arbitrary eval/trace names.
 export type Restriction =
   'scope' | 'option' | 'declaration' | 'native' | 'suggestion' | 'restricted'
+function prohibitedWord(proof: string) {
+  return prohibited.exec(proof.replace(mathNames, 'psMath'))?.[0].toLowerCase()
+}
+// Narrow an already rejected catch-all result to fixed labels. A trigger
+// describes a lexical match, never a judgment about the writer's intent.
+export function restrictedTrigger(proof: string) {
+  const word = prohibitedWord(proof)
+  switch (word) {
+    case 'lean':
+    case 'end':
+    case 'partial':
+    case 'local':
+    case 'do':
+      return word
+    default:
+      return /^(?:trace|eval|dbg|debug|loginfo)/.test(word ?? '') ? 'diagnostic' : 'other'
+  }
+}
+export type RestrictedTrigger = ReturnType<typeof restrictedTrigger>
+
 export function researchSubmission(text: string) {
   const parsed = classifySubmission(text, true, 'research')
   if (parsed.ok || parsed.reason !== 'command') return parsed
   // A command rejection has already passed the JSON and envelope checks.
   const proof: string = JSON.parse(text).proof
-  const match = prohibited.exec(proof.replace(mathNames, 'psMath'))?.[0].toLowerCase()
+  const match = prohibitedWord(proof)
   let restriction: Restriction = 'restricted'
   if (match === 'open' || match === 'namespace' || match === 'section') restriction = 'scope'
   else if (match === 'set_option') restriction = 'option'
