@@ -322,6 +322,8 @@ The linked specification governs the full conjunction of requirements. Passing a
 
 ### Next decision · can the team earn its cost on new families?
 
+**D22 · Test a structural restart.** An unscored offline intervention bypassed the earlier bottleneck. Keep the intervention separate from autonomous results. The [next pilot](pivot.md) asks whether the controller can detect a stalled argument, generate a checked change of representation and direct a fresh writer to a different proof. Record each step independently. Keep unsuccessful assignments and refuse to infer an advantage from this pilot.
+
 **D21 · Check what remains after local proofs.** The [partial writer](gap-selection.md#partial-upper-bound) delivered an attempt. The first extractor lost classical scope and missed errors after the initial blocks. Keep that stop closed. The [offline review](gap-selection.md#offline-review-of-the-rejected-upper-bound) recovered a verified local proof and identified three sufficient premises. Prioritize evidence that the hardest branch can be reduced further. Count independently verified local progress separately from solving the original and from collaboration.
 
 **D20 · Separate submission failure from mathematical failure.** The [upper-bound recovery](gap-selection.md#upper-bound-specialist) stopped on two consecutive invalid responses. The old labels cannot identify the exact trigger. Preserve the checked construction and the unproved upper bound. First test whether a fresh writer can return an actual Lean attempt or explicitly abstain. Keep acceptance, abstention, format rejection and compiler rejection distinct. An increase in the budget needs evidence of progress on the mathematics.

@@ -125,9 +125,14 @@ export async function qualifyFacts(
   s: Split,
   check: (q: Query, fresh: true) => Promise<Checked>,
   explicit: boolean,
+  classical = false,
 ) {
   assert.deepEqual(splitPlan(t, s.proof, s.facts), s)
-  const template = conditional(t, s)
+  const scope = (code: string) =>
+    classical
+      ? code.replace(importLine(t), () => importLine(t) + 'open scoped Classical\n\n')
+      : code
+  const template = scope(conditional(t, s))
   const code = explicit
     ? template
         .replace(originalType(t), () => '(' + t.goal + ')')
@@ -142,7 +147,7 @@ export async function qualifyFacts(
   }
   if (!(await verify(query(t, code, 'helper'))).ok) return false
   for (const [i, fact] of s.facts.entries()) {
-    const q = query(t, (explicit ? closedStep : helper)(t, s, i, 'skip'), 'helper')
+    const q = query(t, scope((explicit ? closedStep : helper)(t, s, i, 'skip')), 'helper')
     if (explicit) q.countErrors = true
     const blank = await verify(q)
     if (explicit && blank.errors !== 1) return false

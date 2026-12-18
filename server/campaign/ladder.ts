@@ -28,6 +28,7 @@ import {
   qualifyUpperBound,
   type SavedConstruction,
 } from './graph-construction.ts'
+import { pivot, observe, decide, changed, redirect } from './pivot.ts'
 import { partialUpper, partialPrompt, decomposeUpper } from './partial-upper.ts'
 import { qualifyPair } from './paired-gaps.ts'
 import { counting, countingSupport } from './prime-counting.ts'
@@ -64,6 +65,7 @@ export type Plan = {
     | typeof construction.key
     | typeof upperBound.key
     | typeof partialUpper.key
+    | typeof pivot.key
   savedConstruction?: SavedConstruction
   excludedThreads?: string[]
   countingParent?: Split
@@ -83,6 +85,7 @@ export type Plan = {
     | 'construction-v1'
     | 'upper-bound-v1'
     | 'partial-upper-v1'
+    | 'pivot-v1'
   policy: string
   controls: string
   environment: ReturnType<typeof environment>
@@ -111,7 +114,7 @@ export type IO = {
   close?: () => void
 }
 type Rows = ReturnType<BudgetLedger['events']>
-type Arm = ReturnType<typeof order>[number]
+type Arm = ReturnType<typeof order>[number] | 'adaptive'
 type Outcome = {
   run: string
   arm: Arm
@@ -119,6 +122,7 @@ type Outcome = {
   solved: boolean
   assembly: boolean
   helpers: number
+  pivot?: { trigger: string | null; dispatched: boolean; changed: boolean | null }
   verifiedHelper?: string
   obligations?: string[]
   reason: string
@@ -268,6 +272,8 @@ async function execute(
       db.db.location('main') === null && key === ramsey.key,
       'Simulation requires a private in-memory ledger',
     )
+  const pivotStudy = key === pivot.key
+  assert(pivotStudy === (p.feedback === 'pivot-v1'))
   const guided = key === redirected.key
   const selecting = key === selection.key
   assert(selecting === (p.feedback === 'selection-v1'))
@@ -288,27 +294,30 @@ async function execute(
   assert(guided === !!p.opening && (!guided || p.feedback === 'counterexamples-v1'))
   const exploring = p.feedback === 'counterexamples-v2'
   const arithmetic = exploring || p.feedback === 'counterexamples-v1'
-  const improved = paired || selecting || arithmetic || p.feedback === 'adaptive-v2'
+  const improved = pivotStudy || paired || selecting || arithmetic || p.feedback === 'adaptive-v2'
   const routed = selecting || key === soloFirst.key || carried
-  const extended = routed || key === erdos.key
+  const extended = pivotStudy || routed || key === erdos.key
   const adaptive = extended || simulation
-  const limits = partialStudy
-    ? partialUpper.limits
-    : paired
-      ? construction.limits
-      : selecting
-        ? selection.limits
-        : focused
-          ? counting.limits
-          : guided
-            ? redirected.limits
-            : carried
-              ? specialist.limits
-              : adaptive
-                ? extensionLimits
-                : fixedLimits
-  const total =
-    carried || selecting
+  const limits = pivotStudy
+    ? pivot.limits
+    : partialStudy
+      ? partialUpper.limits
+      : paired
+        ? construction.limits
+        : selecting
+          ? selection.limits
+          : focused
+            ? counting.limits
+            : guided
+              ? redirected.limits
+              : carried
+                ? specialist.limits
+                : adaptive
+                  ? extensionLimits
+                  : fixedLimits
+  const total = pivotStudy
+    ? pivot.total
+    : carried || selecting
       ? limits
       : routed
         ? soloFirst.total
@@ -322,8 +331,19 @@ async function execute(
   const rows = () => db.events(key)
   assert.equal(rows().length, 0, 'One-time allowance already bound')
   assert(p.controls && p.policy && p.environment.model === model)
-  assert(carried === !!p.handoff && (!improved || routed))
-  if (routed) {
+  assert(carried === !!p.handoff && (!improved || routed || pivotStudy))
+  if (pivotStudy) {
+    assert(
+      p.excludedThreads?.length &&
+        p.targets.length === 2 &&
+        new Set(p.targets.map((t) => t.family)).size === 2,
+    )
+    if (db.db.location('main') !== null)
+      assert.deepEqual(
+        p.targets.map((t) => t.id),
+        pivot.ids,
+      )
+  } else if (routed) {
     if (carried) {
       const h = p.handoff!
       assert(
@@ -489,21 +509,23 @@ async function execute(
       if (carried) assert(width === 1 && jobs[0].role === 'specialist')
       const helper = jobs.some((j) => j.role.startsWith('lemma') || j.role === 'specialist')
       const kind = helper ? 'helper' : planning ? 'planner' : 'direct'
-      const need = building
-        ? construction.reserve
-        : selecting
-          ? helper
-            ? specialistReserve
-            : repairReserve(width) + specialist.writerSeconds - 900
-          : carried
-            ? reserveSeconds('helper', 1) + specialist.writerSeconds - 900
-            : routed && !helper
-              ? repairReserve(width)
-              : extended
-                ? reserveSeconds(kind, width)
-                : helper
-                  ? 3800
-                  : 3000
+      const need = pivotStudy
+        ? pivot.reserve
+        : building
+          ? construction.reserve
+          : selecting
+            ? helper
+              ? specialistReserve
+              : repairReserve(width) + specialist.writerSeconds - 900
+            : carried
+              ? reserveSeconds('helper', 1) + specialist.writerSeconds - 900
+              : routed && !helper
+                ? repairReserve(width)
+                : extended
+                  ? reserveSeconds(kind, width)
+                  : helper
+                    ? 3800
+                    : 3000
       const available = db.available(key, run, total, limits)
       if (
         available.calls < width ||
@@ -600,7 +622,7 @@ async function execute(
             a.turn &&
             a.thread &&
             !p.handoff?.threads.includes(a.thread) &&
-            (!(selecting || paired) || !p.excludedThreads?.includes(sha(a.thread))) &&
+            (!(selecting || paired || pivotStudy) || !p.excludedThreads?.includes(sha(a.thread))) &&
             !turns.has(a.turn) &&
             c.start >= ticket.start &&
             c.end >= c.start &&
@@ -697,6 +719,7 @@ async function execute(
       )
       return true
     }
+    let lastFull: Checked | undefined
     async function full(
       role: string,
       code: string,
@@ -705,7 +728,8 @@ async function execute(
     ): Promise<boolean> {
       if (duplicate(role, code)) return false
       const q = query(t, code)
-      const v = await check(q)
+      const v = await check(q, pivotStudy)
+      if (pivotStudy) lastFull = v
       if (!v.ok) {
         rejected.push({ session: role, source: v.source, log: v.log })
         if (!patched) rejection(role, code, v)
@@ -1001,7 +1025,60 @@ async function execute(
     let bestDirect = Infinity,
       staleDirect = 0
     if (p.handoff) await delegate(p.handoff)
-    while (!carried && !winner && calls < limits.calls) {
+    const restart: Outcome['pivot'] = { trigger: null, dispatched: false, changed: null }
+    if (pivotStudy) {
+      const initial: ReturnType<typeof observe>[] = [],
+        alternative: typeof initial = []
+      let consecutiveInvalid = 0
+      while (!winner && calls < limits.calls) {
+        const switched = restart.trigger !== null
+        const role = switched ? 'alternative' : 'initial'
+        const phase = switched ? alternative : initial
+        const task =
+          switched && !restart.dispatched
+            ? redirect(t, initial, restart.trigger!)
+            : calls === 0
+              ? 'When practical make the central intermediate claim explicit as a typed have with a proof.'
+              : ''
+        const [answer] = await wave([job(role, task)])
+        if (!answer) {
+          allocationStop = 'reserve'
+          break
+        }
+        if (switched) restart.dispatched = true
+        const body = valid(answer, role)
+        if (!body) {
+          if (++consecutiveInvalid >= 2) {
+            allocationStop = 'invalid_submission'
+            break
+          }
+          continue
+        }
+        consecutiveInvalid = 0
+        const code = direct(t, body)
+        // Reusing a rejection requires exact source identity within this target.
+        const prior = [...initial, ...alternative].find((x) => x.source === sha(code))
+        if (!prior) await full(role, code)
+        else record({ duplicate: prior.source, role })
+        const observed = prior ?? observe(t, body, lastFull!)
+        phase.push(observed)
+        const decision = prior
+          ? { action: switched ? 'stop' : 'switch', reason: 'duplicate' }
+          : decide(phase, switched)
+        if (switched) restart.changed = changed(initial, observed)
+        record({ route: { role, observed, decision, changed: restart.changed } })
+        if (decision.action === 'verified') break
+        if (decision.action === 'stop') {
+          allocationStop = 'alternative_stalled'
+          break
+        }
+        if (decision.action === 'switch') {
+          restart.trigger = decision.reason
+          io.close?.()
+        }
+      }
+    }
+    while (!pivotStudy && !carried && !winner && calls < limits.calls) {
       if (pendingGap) {
         const candidate = pendingGap
         pendingGap = undefined
@@ -1091,6 +1168,7 @@ async function execute(
       run,
       target: t.id,
       arm,
+      ...(pivotStudy ? { pivot: restart } : {}),
       reason: winner
         ? 'verified'
         : improved && allocationStop
@@ -1115,7 +1193,11 @@ async function execute(
   try {
     for (const [i, t] of p.targets.entries()) {
       let solved = false
-      const arms: Arm[] = carried || selecting ? ['cooperative'] : order(sha(t.goal))
+      const arms: Arm[] = pivotStudy
+        ? ['adaptive']
+        : carried || selecting
+          ? ['cooperative']
+          : order(sha(t.goal))
       for (const arm of arms) {
         const result = await attempt(t, arm)
         if (building) {
@@ -1147,7 +1229,7 @@ async function execute(
         })
         return progress(db, key)
       }
-      if (!solved && i === 0) {
+      if (!pivotStudy && !solved && i === 0) {
         record({ stop: 'futility', reason: 'no_first_solution' })
         return progress(db, key)
       }

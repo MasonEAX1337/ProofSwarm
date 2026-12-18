@@ -112,6 +112,7 @@ Live research uses a [Codex CLI](https://developers.openai.com/codex/cli/) signe
 | Autonomous selection and coordinated proof attempts | [Campaign roadmap](docs/autonomous-research-roadmap.md) | [Controller](server/campaign/controller.ts) · [Ledger](server/forecast/ledger.ts) |
 | Sustained search and budget comparisons | [Capability](docs/capability.md) · [Scaling](docs/scaling.md) | [Search loop](server/campaign/capability.ts) · [Parallel runs](server/campaign/scaling.ts) |
 | Autonomous decomposition and matched search | [Three strategies](docs/comparison.md) | [Split detection](server/campaign/decomposition.ts) · [Comparison](server/campaign/comparison.ts) · [Replay](benchmarks/campaign/comparison-replay.ts) |
+| Recovery from a stalled approach | [Structural alternatives](docs/pivot.md) | [Decision rule](server/campaign/pivot.ts) · [Lean controls](benchmarks/campaign/pivot.ts) |
 | Checked dependencies and transfer | [Cooperation test](docs/checked-handoff.md) | [Handoff](server/campaign/handoff.ts) · [Transfer](server/campaign/transfer.ts) · [Lemmas](server/lemmas.ts) |
 | Screening, repair and allocation | [Predictive search](docs/predictive-search.md) · [Earlier experiments](docs/research-history.md) | [Scheduler](server/search.ts) · [Repair](server/workspace/check.ts) |
 | Reproduction | [Evidence and limitations](docs/research.md) · [Review](docs/replication.md) | [Isolated workers](server/mathlib.ts) · [Benchmark checks](benchmarks/minif2f/verify.ts) |

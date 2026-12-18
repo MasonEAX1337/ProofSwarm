@@ -47,6 +47,8 @@ import { qualifyPair } from '../../server/campaign/paired-gaps.ts'
 import { localFork } from './offline-assembly.ts'
 import { reviewPartial } from './partial-review.ts'
 import { partialParent, rehearsePartial } from './partial-upper.ts'
+import { pivot } from '../../server/campaign/pivot.ts'
+import { pivotTargets, pivotControls, validatePivot } from './pivot.ts'
 import { partialUpper, partialSubmission } from '../../server/campaign/partial-upper.ts'
 import { constructionParent, upperBoundParent } from './graph-construction.ts'
 import { reviewPairs } from './paired-gaps.ts'
@@ -85,6 +87,7 @@ const argv = process.argv.slice(2)
 const guided = argv[0] === 'redirected'
 const focused = argv[0] === 'prime-counting'
 const building = argv[0] === 'graph-construction'
+const pivotStudy = argv[0] === 'pivot'
 const partialStudy = argv[0] === 'partial-upper'
 const bounding = partialStudy || argv[0] === 'upper-bound'
 const paired = building || bounding
@@ -103,39 +106,45 @@ const recovery = partialStudy
           : specialist
 const selecting = argv[0] === 'selection'
 const routed = selecting || argv[0] === 'solo-first'
-const adaptive = carried || routed || argv[0] === 'erdos358'
+const adaptive = pivotStudy || carried || routed || argv[0] === 'erdos358'
 const single = adaptive || argv[0] === 'ramsey'
 if (single) argv.shift()
-const key = selecting
-  ? selection.key
-  : carried
-    ? recovery.key
-    : routed
-      ? soloFirst.key
+const key = pivotStudy
+  ? pivot.key
+  : selecting
+    ? selection.key
+    : carried
+      ? recovery.key
+      : routed
+        ? soloFirst.key
+        : adaptive
+          ? erdos.key
+          : single
+            ? ramsey.key
+            : prior
+const total = pivotStudy
+  ? pivot.total
+  : selecting
+    ? selection.limits
+    : carried
+      ? recovery.limits
+      : routed
+        ? soloFirst.total
+        : adaptive
+          ? erdos.total
+          : single
+            ? ramsey.total
+            : priorTotal
+const limits = pivotStudy
+  ? pivot.limits
+  : selecting
+    ? selection.limits
+    : carried
+      ? recovery.limits
       : adaptive
-        ? erdos.key
-        : single
-          ? ramsey.key
-          : prior
-const total = selecting
-  ? selection.limits
-  : carried
-    ? recovery.limits
-    : routed
-      ? soloFirst.total
-      : adaptive
-        ? erdos.total
-        : single
-          ? ramsey.total
-          : priorTotal
-const limits = selecting
-  ? selection.limits
-  : carried
-    ? recovery.limits
-    : adaptive
-      ? extensionLimits
-      : fixedLimits
-const mode = carried || routed ? 'adaptive' : adaptive ? 'extended' : undefined
+        ? extensionLimits
+        : fixedLimits
+const mode = pivotStudy || carried || routed ? 'adaptive' : adaptive ? 'extended' : undefined
 const dir = join(root, key),
   receipt = join(root, 'receipts', key + '.json')
 if (carried && argv[0] === 'counterexample-controls')
@@ -162,6 +171,15 @@ function earlierThreads() {
 async function build(archive?: string) {
   assertPinned()
   const config = policy([
+    ...(pivotStudy
+      ? [
+          'benchmarks/campaign/pivot.ts',
+          'server/campaign/pivot.ts',
+          'server/campaign/paired-gaps.ts',
+          'server/forecast/targets.ts',
+          'docs/pivot.md',
+        ]
+      : []),
     ...(partialStudy
       ? ['benchmarks/campaign/partial-upper.ts', 'server/campaign/partial-upper.ts']
       : []),
@@ -216,6 +234,14 @@ async function build(archive?: string) {
     'docs/left-to-solve-ladder.md',
   ])
   const common = { ...config, limits, total, versions }
+  if (pivotStudy)
+    return {
+      ...common,
+      ...pivotTargets(),
+      study: pivot.key,
+      feedback: 'pivot-v1' as const,
+      excludedThreads: earlierThreads(),
+    }
   if (selecting) {
     const screen = await screenArchive(db, undefined, archive)
     return {
@@ -330,8 +356,49 @@ function sealPlan(base: Awaited<ReturnType<typeof build>>, evidence: { path: obj
 
 async function rehearse(archive?: string) {
   unused()
-  const b = await build(archive),
-    checks = []
+  const b = await build(archive)
+  const evidence = pivotStudy
+    ? await pivotControls(b.targets, async (q) => {
+        const v = independent(q)
+        console.error(q.id, q.kind, v.ok ? 'accepted' : 'rejected')
+        return v
+      })
+    : await standardControls(b)
+  if (pivotStudy)
+    await validatePivot(b.targets, evidence as Awaited<ReturnType<typeof pivotControls>>)
+  assert.deepEqual(await build(archive), b)
+  const plan = sealPlan(b, evidence),
+    manifest = hash(plan)
+  mkdirSync(join(root, 'previews'), { recursive: true, mode: 0o700 })
+  retain(preview(manifest), { plan, evidence })
+  return {
+    key,
+    manifest,
+    calls: 0,
+    targets: b.targets.map((t) => t.id),
+    limits,
+    total,
+    environment: b.environment,
+    ...('reductions' in evidence.path
+      ? {
+          reductions: evidence.path.reductions.map((r) => ({
+            id: r.id,
+            decision: r.decision,
+            premises: r.split.facts.length,
+            checks: r.results.length,
+          })),
+        }
+      : {}),
+    ...('handoff' in b
+      ? {
+          source: b.handoff.source,
+          statement: sha(b.handoff.split.facts[building ? construction.index : 0]),
+        }
+      : {}),
+  }
+}
+async function standardControls(b: Awaited<ReturnType<typeof build>>) {
+  const checks = []
   for (const t of b.targets) {
     checks.push(await preflight(t, mode))
     console.error('Passed statement and controls', t.id)
@@ -346,27 +413,7 @@ async function rehearse(archive?: string) {
           'savedConstruction' in b ? b.savedConstruction : undefined,
         )
       : await exercise(b.targets[0])
-  const evidence = { calls: 0, checks, path }
-  assert.deepEqual(await build(archive), b)
-  const plan = sealPlan(b, evidence),
-    manifest = hash(plan)
-  mkdirSync(join(root, 'previews'), { recursive: true, mode: 0o700 })
-  retain(preview(manifest), { plan, evidence })
-  return {
-    key,
-    manifest,
-    calls: 0,
-    targets: b.targets.map((t) => t.id),
-    limits,
-    total,
-    environment: b.environment,
-    ...('handoff' in b
-      ? {
-          source: b.handoff.source,
-          statement: sha(b.handoff.split.facts[building ? construction.index : 0]),
-        }
-      : {}),
-  }
+  return { calls: 0, checks, path }
 }
 async function gate(
   t: Target,
@@ -440,7 +487,14 @@ function live(p: Plan) {
           ...meta
         } = await sessions
           .get(session)!
-          .ask(prompt, carried || selecting ? specialist.writerSeconds * 1000 : 900000)
+          .ask(
+            prompt,
+            pivotStudy
+              ? pivot.writerSeconds * 1000
+              : carried || selecting
+                ? specialist.writerSeconds * 1000
+                : 900000,
+          )
         const parsed: ReturnType<typeof partialSubmission> = partialStudy
           ? partialSubmission(response)
           : adaptive
@@ -501,6 +555,11 @@ async function audit() {
   const frozen = read(preview(String(r.manifest)))
   assert.equal(hash(frozen.plan), r.manifest)
   assert.equal(hash(frozen.evidence), frozen.plan.controls)
+  if (pivotStudy) {
+    assert.deepEqual(frozen.plan.limits, pivot.limits)
+    assert.deepEqual(frozen.plan.total, pivot.total)
+    await validatePivot(frozen.plan.targets, frozen.evidence)
+  }
   if (selecting) {
     const p = frozen.plan
     assert.deepEqual(p.limits, selection.limits)
@@ -564,7 +623,7 @@ async function start(args: string[]) {
   assert(!process.env.CI && (await signedIn()), 'ChatGPT authentication required')
   const { plan, evidence } = read(preview(digest))
   assert.equal(hash(plan), digest)
-  if (single && !carried && !selecting)
+  if (single && !pivotStudy && !carried && !selecting)
     assert.equal((await replayLedger(db, prior)).status, 'halted')
   if (routed && !selecting) {
     const last = await replayLedger(db, erdos.key)
@@ -573,7 +632,7 @@ async function start(args: string[]) {
         last.ledger === read(join(root, 'receipts', erdos.key + '.json')).ledger,
     )
   }
-  if (adaptive && !carried && !selecting) {
+  if (adaptive && !pivotStudy && !carried && !selecting) {
     const previous = await replayLedger(db, ramsey.key)
     assert(
       previous.status === 'halted' &&
@@ -604,7 +663,8 @@ async function start(args: string[]) {
     )
     if (focused)
       assert('supportDigest' in plan && plan.supportDigest === evidence.path.supportDigest)
-  } else assert(evidence.path.synthetic && evidence.path.dep.used)
+  } else if (pivotStudy) await validatePivot(plan.targets, evidence)
+  else assert(evidence.path.synthetic && evidence.path.dep.used)
   for (const [i, v] of evidence.checks.entries())
     assert(v.id === plan.targets[i].id && v.identity.ok && !v.blank.ok && !v.simple.ok)
   mkdirSync(join(dir, 'sources'), { recursive: true, mode: 0o700 })
@@ -620,6 +680,7 @@ async function replay() {
   const p = read(preview(String(r.manifest))).plan
   assert.equal(p.environment.image, environment().image)
   const enhanced =
+    p.feedback === 'pivot-v1' ||
     p.feedback === 'partial-upper-v1' ||
     p.feedback === 'upper-bound-v1' ||
     p.feedback === 'construction-v1' ||
@@ -678,7 +739,7 @@ async function replay() {
 try {
   const [cmd, ...args] = argv
   const reviewing = partialStudy && (cmd === 'review' || cmd === 'verify-local')
-  if ((focused || paired) && !reviewing)
+  if ((pivotStudy || focused || paired) && !reviewing)
     assert(['status', 'rehearse', 'start', 'audit', 'replay'].includes(cmd))
   if (guided) assert(['status', 'rehearse', 'start', 'audit', 'replay', 'explore'].includes(cmd))
   if (selecting)
