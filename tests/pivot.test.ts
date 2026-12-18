@@ -80,6 +80,7 @@ const plan: Plan = {
   feedback: 'pivot-v1',
   excludedThreads: [sha('prior')],
   targets: [graph, color],
+  structures: [propose(graph)!, propose(color)!],
   controls: 'tested',
   policy: 'fixed',
   environment: { model, image: 'fixture', revision: 'test', cli: 'cli' },

@@ -10,6 +10,7 @@
     "recover": "node benchmarks/campaign/recover.ts",
     "scaling": "node benchmarks/campaign/scaling.ts",
     "solo-first": "node benchmarks/campaign/ladder.ts solo-first",
+    "pivot:offline": "node benchmarks/campaign/descent.ts",
     "pivot": "node benchmarks/campaign/ladder.ts pivot",
     "partial-upper": "node benchmarks/campaign/ladder.ts partial-upper",
     "upper-bound": "node benchmarks/campaign/ladder.ts upper-bound",

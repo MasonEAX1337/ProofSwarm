@@ -66,6 +66,7 @@ export type Plan = {
     | typeof upperBound.key
     | typeof partialUpper.key
     | typeof pivot.key
+  structures?: Split[]
   savedConstruction?: SavedConstruction
   excludedThreads?: string[]
   countingParent?: Split
@@ -273,7 +274,7 @@ async function execute(
       'Simulation requires a private in-memory ledger',
     )
   const pivotStudy = key === pivot.key
-  assert(pivotStudy === (p.feedback === 'pivot-v1'))
+  assert(pivotStudy === (p.feedback === 'pivot-v1') && pivotStudy === !!p.structures)
   const guided = key === redirected.key
   const selecting = key === selection.key
   assert(selecting === (p.feedback === 'selection-v1'))
@@ -338,6 +339,11 @@ async function execute(
         p.targets.length === 2 &&
         new Set(p.targets.map((t) => t.family)).size === 2,
     )
+    assert.equal(p.structures!.length, p.targets.length)
+    p.targets.forEach((t, i) => {
+      const s = p.structures![i]
+      assert.deepEqual(splitPlan(t, s.proof, s.facts), s)
+    })
     if (db.db.location('main') !== null)
       assert.deepEqual(
         p.targets.map((t) => t.id),
@@ -1036,7 +1042,7 @@ async function execute(
         const phase = switched ? alternative : initial
         const task =
           switched && !restart.dispatched
-            ? redirect(t, initial, restart.trigger!)
+            ? redirect(t, initial, restart.trigger!, p.structures![p.targets.indexOf(t)])
             : calls === 0
               ? 'When practical make the central intermediate claim explicit as a typed have with a proof.'
               : ''

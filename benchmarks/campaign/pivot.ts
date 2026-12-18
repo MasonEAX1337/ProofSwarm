@@ -7,6 +7,7 @@ import { checkHistory } from '../../server/campaign/ladder-targets.ts'
 import { inventory, hash } from '../../server/campaign/manifest.ts'
 import { direct, importLine, originalType, type Target } from '../../server/campaign/assembly.ts'
 import { query, type Query, type Checked } from '../../server/campaign/ladder-lean.ts'
+import { recoverStructure } from '../../server/campaign/descent.ts'
 import { qualifyFacts } from '../../server/campaign/paired-gaps.ts'
 import { pivot, propose, observe, decide } from '../../server/campaign/pivot.ts'
 
@@ -95,24 +96,29 @@ export async function pivotControls(targets: Target[], check: Check) {
     checks.push({ id: t.id, identity, blank, simple, introduced })
     const attempts = [observe(t, first, simple), observe(t, second, introduced)]
     const decision = decide(attempts, false)
-    const split = propose(t)
-    assert(split, 'No structural transformation available')
     const results: Checked[] = []
-    assert(
-      await qualifyFacts(
-        t,
-        split,
-        async (q) => {
-          const v = await verify(q)
-          results.push(v)
-          return v
-        },
-        false,
-        true,
-      ),
-      results.at(-1)?.log,
-    )
-    reductions.push({ id: t.id, attempts, decision, split, results })
+    const collect = async (q: Query) => {
+      const v = await verify(q)
+      results.push(v)
+      return v
+    }
+    const specialized = propose(t)
+    if (specialized) {
+      assert(await qualifyFacts(t, specialized, collect, false, true), results.at(-1)?.log)
+      reductions.push({
+        id: t.id,
+        attempts,
+        decision,
+        split: specialized,
+        method: specialized.facts.length === 2 ? 'parity' : 'partition',
+        base: null,
+        results,
+      })
+    } else {
+      const recovery = await recoverStructure(t, attempts, collect)
+      assert(recovery, 'No checked alternative available')
+      reductions.push({ id: t.id, attempts, decision, ...recovery, results })
+    }
   }
   return { calls: 0, checks, path: { reductions } }
 }

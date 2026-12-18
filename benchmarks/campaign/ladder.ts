@@ -175,6 +175,7 @@ async function build(archive?: string) {
       ? [
           'benchmarks/campaign/pivot.ts',
           'server/campaign/pivot.ts',
+          'server/campaign/descent.ts',
           'server/campaign/paired-gaps.ts',
           'server/forecast/targets.ts',
           'docs/pivot.md',
@@ -346,6 +347,10 @@ async function exercise(t: Target) {
 }
 function sealPlan(base: Awaited<ReturnType<typeof build>>, evidence: { path: object }) {
   const path = evidence.path
+  if ('study' in base && base.study === pivot.key) {
+    const { reductions } = path as Awaited<ReturnType<typeof pivotControls>>['path']
+    return { ...base, structures: reductions.map((r) => r.split), controls: hash(evidence) }
+  }
   if ('study' in base && base.study === counting.key) {
     assert('supportDigest' in path && typeof path.supportDigest === 'string')
     assert.match(path.supportDigest, /^[a-f0-9]{64}$/)
@@ -559,6 +564,11 @@ async function audit() {
     assert.deepEqual(frozen.plan.limits, pivot.limits)
     assert.deepEqual(frozen.plan.total, pivot.total)
     await validatePivot(frozen.plan.targets, frozen.evidence)
+    const { reductions } = frozen.evidence.path as Awaited<ReturnType<typeof pivotControls>>['path']
+    assert.deepEqual(
+      frozen.plan.structures,
+      reductions.map((r) => r.split),
+    )
   }
   if (selecting) {
     const p = frozen.plan

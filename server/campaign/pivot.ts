@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { sha } from '../../verifier/official/pins.ts'
 import { direct, splitPlan, type Target, type Split } from './assembly.ts'
+import { hash } from './manifest.ts'
 import { measuredSites } from './ladder-recovery.ts'
 import type { Checked } from './ladder-lean.ts'
 
@@ -189,6 +190,7 @@ export function observe(t: Target, proof: string, v: Checked) {
     for (const claim of claims) if (claim.line <= pos && pos < claim.end) blockers.add(claim.key)
   }
   return {
+    target: hash(t),
     source: v.source,
     issue,
     errors: issue === 'resource' || !sites?.length ? null : sites.length,
@@ -256,12 +258,16 @@ export function decide(history: Observation[], alternative: boolean) {
 
 // Suggest the checked implication only if the writer has not already tried
 // that representation. Neither branch supplies a proof of its premises.
-export function redirect(t: Target, history: Observation[], reason: string) {
-  const proposal = propose(t)
+export function redirect(t: Target, history: Observation[], reason: string, proposal: Split) {
+  assert(history.every((h) => h.target === hash(t)))
+  assert.deepEqual(splitPlan(t, proposal.proof, proposal.facts), proposal)
   const used = history.some(
     (x) =>
-      x.methods.includes('partition') ||
-      x.claims.some((s) => s.includes('2*_') || s.includes('Setℕ')),
+      proposal.facts.some((f) => x.claims.includes(normalize(f))) ||
+      (proposal.facts[0].includes('psSet') &&
+        x.claims.some((s) => s.includes('Setℕ') && s.includes('∉'))) ||
+      (proposal.proof.includes('psHalf') &&
+        x.claims.some((s) => s.includes('2*_') && s.includes('/2'))),
   )
   const outlines = [...new Set(history.flatMap((x) => x.outline))].slice(-3)
   const strategy = history.some((x) => x.methods.includes('induction'))
@@ -275,7 +281,7 @@ export function redirect(t: Target, history: Observation[], reason: string) {
       ? 'Eliminate the unavailable API by proving a primitive substitute.'
       : '',
     reason === 'resource' ? 'Isolate expensive steps as typed claims with explicit arguments.' : '',
-    proposal && !used
+    !used
       ? [
           'One optional Lean-checked implication follows. Its premises are UNSOLVED. To use it prove each as a local have named psFact1, psFact2 as applicable. The names do not already exist. Use classical if needed. Discard it if it does not help.',
           ...proposal.facts.map((f, i) => 'psFact' + (i + 1) + ' : ' + f),

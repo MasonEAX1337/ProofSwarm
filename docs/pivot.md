@@ -50,3 +50,25 @@ npm run pivot -- replay
 ```
 
 If the mechanism never engages, inspect the first blocking decision. If it engages without changing the argument, improve alternative generation before adding targets. If an alternative succeeds, first determine whether the writer actually used the proposed structure. Preserve all failed searches in any later comparison.
+
+## Offline transfer test
+
+The two initial transformations matched only two of the 908 Known development statements screened. A second operator handles an explicit leading universal quantifier over natural numbers. It packages the remaining statement, including any guards and dependent types, as a predicate. It can seek either a smaller counterexample to any positive failure or a successor step from an existing instance. Favor the successor step after an extremal argument. If a conditional proof fails its checks, try the other representation once.
+
+Run `npm run pivot:offline` to screen the same ordered catalogue and test the first additional match with difficulty at least 30. The assignment is fixed to the Bondy longest-cycle variant at difficulty 33. Expand one local definition and qualify one name, then require definitional equality with the imported type. The command uses the runner lock, isolated Lean workers and the same controller and control evidence as the pilot. It has no model access or live allowance.
+
+A failed boundary proof leaves zero as a separate open obligation. A successful one must also compile inside the final conditional proof. If the theorem assumes a positive parameter, the zero case is vacuous. Count it separately. Report how many **syntactic** candidates the operator generated and which implications actually passed Lean. Neither a change of representation nor proving a vacuous boundary establishes progress on the difficult case.
+
+## Offline findings
+
+The controller switched after two routine submissions on each of the three fresh statements. Each submission produced one located error. The 18 checks on the pilot statements and nine checks on the additional statement passed, including the intended rejections. Lean accepted the conditional implications and confirmed all four open dependencies.
+
+| Statement | Checked change of representation | Still needed |
+| --- | --- | --- |
+| Rademacher | Even and odd parameters with the floors removed | Both case proofs |
+| Hindman | A subset and its complement | A sequence satisfying the finite-sum property |
+| Bondy | Reduce a positive counterexample to a smaller one | The reduction step itself |
+
+Bondy's zero case was automatic because the positive-parameter hypothesis is false there. The screen proposed 47 additional candidates beyond the initial two. Only the first additional assignment received Lean checks. The total of 49 out of 908 measures syntax coverage. It says nothing about how often a writer can exploit these transformations.
+
+These scripted trials used zero model calls. No original proof or cross-writer cooperation was observed. A funded test must distinguish switching sessions, producing a different argument, and closing a theorem. Run the smallest two-target pilot before increasing concurrency or adding a comparison arm.

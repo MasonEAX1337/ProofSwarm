@@ -132,12 +132,14 @@ export async function qualifyFacts(
     classical
       ? code.replace(importLine(t), () => importLine(t) + 'open scoped Classical\n\n')
       : code
-  const template = scope(conditional(t, s))
-  const code = explicit
-    ? template
-        .replace(originalType(t), () => '(' + t.goal + ')')
-        .replace(importLine(t), () => importLine(t) + 'set_option autoImplicit false in\n')
-    : template
+  const template = conditional(t, s)
+  const code = scope(
+    explicit
+      ? template
+          .replace(originalType(t), () => '(' + t.goal + ')')
+          .replace(importLine(t), () => importLine(t) + 'set_option autoImplicit false in\n')
+      : template,
+  )
   const workers = new Set<string>()
   async function verify(q: Query) {
     const v = await check(q, true)
