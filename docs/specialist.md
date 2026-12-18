@@ -55,6 +55,8 @@ With the original private archive, use `npm run redirected -- status`, `rehearse
 
 ## Prime-counting specialist
 
+**Closed.** The one-time allowance was used and the archived checks were independently replayed. The commands below describe the frozen protocol. Use `status`, `audit` or `replay` with the existing local history. The [next decision](autonomous-research-roadmap.md#next-decision--can-the-team-earn-its-cost-on-new-families) concerns automatic selection of the prerequisite.
+
 The one-time study `prime-counting-01` asks whether one persistent specialist can finish the exposed development case using a weaker requirement. The controller recovers the exact audited split. It verifies the earlier ledgers, replay receipts, target, import, upstream revisions and source digests. It excludes all earlier thread identities. The new writer receives only its closed assignment, the submission contract, checked arithmetic and Mathlib signatures, a possible direction and feedback from its own session.
 
 **Qualification.** [Generate the counting formulation](../server/campaign/exploration.ts) with strict endpoints. An increase in the count between the rounded endpoints selects a prime in the required interval. Only arbitrarily large prime endpoints need to work. Check in Lean that the earlier eventual assumption implies this property and that it is equivalent to the prime-pair assignment. This changes the available proof techniques. It gives no evidence that the task is easier.
