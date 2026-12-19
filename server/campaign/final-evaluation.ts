@@ -43,6 +43,23 @@ export const completion = {
   },
 } as const
 
+// Nineteen unopened assignments and the unspent balance of one solo arm.
+export const balance = {
+  key: 'final-balance-01',
+  panel: panel.slice(8),
+  limited: panel[8][0] + '/solo',
+  finished: panel[8][0] + '/independent',
+  debit: { calls: 1, tokens: 44346, seconds: 764 },
+  limitedCaps: { calls: 11, tokens: 345654, seconds: 6436 },
+  limits: study.limits,
+  total: { calls: 239, tokens: 7755654, seconds: 143236 },
+  parent: {
+    manifest: '911d0760d9edf9a72c8e7948108c977ef344bbd27aa26ae89a3467d52b7b613f',
+    ledger: 'a14241afee72cc9bb495816ec6eecaeebd965926cc7af3a2773035f4e898cb17',
+    replay: 'c6592edd99ac65ec0dd40388497187cc1bb7a01b64196a215693fe4dcecdd16d',
+  },
+} as const
+
 // Leave the existing serial verification reserve untouched. Stamp the
 // decision boundary first so replay computes the same integer number of seconds.
 export function writerSeconds(available: number, need: number) {

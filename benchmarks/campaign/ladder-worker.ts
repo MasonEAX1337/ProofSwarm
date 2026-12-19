@@ -22,4 +22,4 @@ if (query.kind === 'signatures' && query.id === hindman.id) {
       log: signatureText(raw.code, raw.out),
     }),
   )
-} else console.log(JSON.stringify(await runCheck(query, mode)))
+} else console.log(JSON.stringify(await runCheck(query, mode, process.argv.at(3) === 'bounded')))

@@ -147,7 +147,7 @@ export async function checkMathlib(t: Problem, code: string, timeout: number) {
   const { worker: _worker, ...verdict } = await officialWorker(t, code, timeout)
   return verdict
 }
-export async function officialWorker(t: Problem, code: string, timeout: number) {
+export async function officialWorker(t: Problem, code: string, timeout: number, bounded = false) {
   if (!t.official || !/^[A-Za-z0-9_][A-Za-z0-9_.'-]*$/.test(t.id))
     throw Error('Unknown Mathlib target.')
   const result = await mathlibWorker([t.id], code, timeout, false)
@@ -157,7 +157,29 @@ export async function officialWorker(t: Problem, code: string, timeout: number) 
       'Mathlib worker unavailable. Check Docker and the pinned installation. ' +
         result.out.slice(-500),
     )
-  return { ...inspectOfficial(t, code, result.code, JSON.parse(line)), worker: result.worker }
+  const value = JSON.parse(line)
+  if (bounded && result.code === 1 && value?.reason === leanKilled) {
+    const events = await workerEvents(result.start)
+    const end = Date.now()
+    const receipt = officialMemoryReceipt(
+      result.worker,
+      events,
+      result.start,
+      end,
+      t.id,
+      result.code,
+      value,
+    )
+    if (receipt)
+      throw new OfficialMemoryLimit({
+        ...receipt,
+        start: result.start,
+        end,
+        status: result.code,
+        verdict: value,
+      })
+  }
+  return { ...inspectOfficial(t, code, result.code, value), worker: result.worker }
 }
 
 const helperScript = readFileSync(resolve(dir, 'helper.sh'), 'utf8')
@@ -236,6 +258,54 @@ async function nameInventory(timeout: number, repair: boolean) {
 // An exit of 137 alone could also be an external kill. Require the daemon's
 // ordered memory and death events for this exact ephemeral container.
 export function memoryReceipt(name: string, events: string, start: number, end: number) {
+  return orderedKill(name, events, start, end, '137')
+}
+
+// The pinned shell wrapper returns 1 when Lean itself was killed with 137.
+// Require the complete rejected envelope AND the daemon's matching OOM.
+// A failed worker, timeout, missing events or unknown signal remains a fault.
+const leanKilled = 'does not compile (exit 137: killed)'
+export function officialMemoryReceipt(
+  name: string,
+  events: string,
+  start: number,
+  end: number,
+  id: string,
+  status: number,
+  value: unknown,
+) {
+  const v = verdictSchema.safeParse(value)
+  if (
+    status !== 1 ||
+    !v.success ||
+    // check.sh retains the lint success bit even when Lean rejects the file.
+    !v.data.ok ||
+    v.data.errors.length ||
+    v.data.verdict !== 'rejected' ||
+    v.data.problem !== id ||
+    v.data.file !== 'proofs/' + id + '.lean' ||
+    v.data.reason !== leanKilled
+  )
+    return
+  return orderedKill(name, events, start, end, '1')
+}
+export type MemoryEvidence = {
+  name: string
+  events: string
+  start: number
+  end: number
+  status: number
+  verdict: unknown
+}
+export class OfficialMemoryLimit extends Error {
+  evidence: MemoryEvidence
+  constructor(evidence: MemoryEvidence) {
+    super('Official submission exceeded worker memory')
+    this.evidence = evidence
+  }
+}
+function orderedKill(name: string, events: string, start: number, end: number, exit: string) {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end) return
   if (!/^proofswarm-[a-f0-9-]{36}$/.test(name)) return
   const lines = events
     .trim()
@@ -251,7 +321,7 @@ export function memoryReceipt(name: string, events: string, start: number, end: 
     b[3] !== a[3] ||
     a[4] !== 'oom' ||
     b[4] !== 'die' ||
-    b[5] !== '137' ||
+    b[5] !== exit ||
     ![a[0], b[0]].every((s) => /^\d{19}$/.test(s)) ||
     a[0] > b[0] ||
     Number(a[0].slice(0, -6)) < start ||
@@ -329,28 +399,33 @@ async function mathlibWorker(
     throw e
   }
   if (observeMemory && result.code === 137) {
-    const events = await execute(
-      'docker',
-      [
-        'events',
-        '--since',
-        String(Math.floor(start / 1000) - 1),
-        '--until',
-        (Date.now() / 1000).toFixed(3),
-        '--filter',
-        'type=container',
-        '--filter',
-        'event=oom',
-        '--filter',
-        'event=die',
-        '--format',
-        '{{.TimeNano}} {{.Actor.ID}} {{.Actor.Attributes.name}} {{.Actor.Attributes.image}} {{.Action}} {{.Actor.Attributes.exitCode}}',
-      ],
-      5000,
-    )
-    const receipt = events.code === 0 && memoryReceipt(name, events.out, start, Date.now())
+    const events = await workerEvents(start)
+    const receipt = memoryReceipt(name, events, start, Date.now())
     if (receipt) throw new WorkerMemoryLimit(receipt)
     throw Error('Unexplained worker exit')
   }
-  return { ...result, worker: name }
+  return { ...result, worker: name, start }
+}
+
+async function workerEvents(start: number) {
+  const events = await execute(
+    'docker',
+    [
+      'events',
+      '--since',
+      String(Math.floor(start / 1000) - 1),
+      '--until',
+      (Date.now() / 1000).toFixed(3),
+      '--filter',
+      'type=container',
+      '--filter',
+      'event=oom',
+      '--filter',
+      'event=die',
+      '--format',
+      '{{.TimeNano}} {{.Actor.ID}} {{.Actor.Attributes.name}} {{.Actor.Attributes.image}} {{.Action}} {{.Actor.Attributes.exitCode}}',
+    ],
+    5000,
+  )
+  return events.code === 0 ? events.out : ''
 }

@@ -7,7 +7,7 @@ import { versions, sha, assertPinned } from '../../verifier/official/pins.ts'
 import { BudgetLedger } from '../../server/forecast/ledger.ts'
 import { reviewInterrupted } from './ladder-review.ts'
 import { byId } from '../../server/official.ts'
-import { inspectOfficial } from '../../server/mathlib.ts'
+import { inspectOfficial, officialMemoryReceipt } from '../../server/mathlib.ts'
 import { signedIn } from '../../server/adapters.ts'
 import { runner } from '../../server/campaign/service.ts'
 import { environment, hash } from '../../server/campaign/manifest.ts'
@@ -85,12 +85,13 @@ import { writerProcess, SessionFault } from '../minif2f/threads.ts'
 import { researchSubmission } from '../../server/proofs.ts'
 
 process.umask(0o077)
-import { study, summary, completion } from '../../server/campaign/final-evaluation.ts'
-import { finalTargets, checkedParent } from './final-evaluation.ts'
+import { study, summary, completion, balance } from '../../server/campaign/final-evaluation.ts'
+import { finalTargets, checkedParent, checkedBalance, balanceSummary } from './final-evaluation.ts'
 const argv = process.argv.slice(2)
-const finishing = argv[0] === 'final-completion'
+const unspent = argv[0] === 'final-balance'
+const finishing = unspent || argv[0] === 'final-completion'
 const finalPanel = finishing || argv[0] === 'final-evaluation'
-const evaluation = finishing ? completion : study
+const evaluation = unspent ? balance : finishing ? completion : study
 const recovering = argv[0] === 'hindman'
 const guided = argv[0] === 'redirected'
 const focused = argv[0] === 'prime-counting'
@@ -185,6 +186,7 @@ function earlierThreads() {
 async function build(archive?: string) {
   assertPinned()
   const config = policy([
+    ...(unspent ? ['docs/final-balance.md'] : []),
     ...(finishing ? ['docs/final-completion.md'] : []),
     ...(finalPanel
       ? [
@@ -269,7 +271,9 @@ async function build(archive?: string) {
   ])
   const common = { ...config, limits, total, versions }
   if (finalPanel) {
-    const parent = finishing ? await checkedParent(db, inventoryNames()) : null
+    const parent = finishing
+      ? await (unspent ? checkedBalance : checkedParent)(db, inventoryNames())
+      : null
     if (parent) {
       const prior = parent.plan
       assert.deepEqual(
@@ -281,7 +285,18 @@ async function build(archive?: string) {
     }
     return {
       ...common,
-      ...finalTargets(parent ? { targets: parent.plan.targets, rows: parent.rows } : undefined),
+      ...finalTargets(
+        parent ? { targets: parent.plan.targets, rows: parent.rows } : undefined,
+        unspent,
+      ),
+      ...(unspent
+        ? {
+            carry: balance.debit,
+            limited: balance.limited,
+            limitedCaps: balance.limitedCaps,
+            omit: balance.finished,
+          }
+        : {}),
       study: evaluation.key,
       feedback: 'counterexamples-v2' as const,
       index: hash(inventoryNames()),
@@ -349,7 +364,7 @@ async function build(archive?: string) {
     ...common,
   }
 }
-function independent(q: Query, workerMode: Mode | undefined = mode): Checked {
+function independent(q: Query, workerMode: Mode | undefined = mode, bounded = false): Checked {
   const home = mkdtempSync(join(tmpdir(), 'proofswarm-lts-'))
   try {
     const host = execFileSync(
@@ -361,7 +376,11 @@ function independent(q: Query, workerMode: Mode | undefined = mode): Checked {
     return JSON.parse(
       execFileSync(
         process.execPath,
-        ['benchmarks/campaign/ladder-worker.ts', ...(workerMode ? [workerMode] : [])],
+        [
+          'benchmarks/campaign/ladder-worker.ts',
+          ...(workerMode ? [workerMode] : []),
+          ...(bounded ? ['bounded'] : []),
+        ],
         {
           input: JSON.stringify(q),
           encoding: 'utf8',
@@ -477,7 +496,17 @@ async function standardControls(b: Awaited<ReturnType<typeof build>>) {
           'savedConstruction' in b ? b.savedConstruction : undefined,
         )
       : await exercise(b.targets[0])
-  return { calls: 0, checks, path }
+  return { calls: 0, checks, path, ...(unspent ? { memory: memoryControl() } : {}) }
+}
+function memoryControl(saved?: Checked) {
+  const row = db.events(completion.key).at(-2)
+  assert(row?.kind === 'decision' && row.run === balance.limited && row.detail.fault)
+  const q = row.detail.check as Query
+  const v = saved ?? independent(q, 'adaptive', true)
+  const m = v.memory
+  assert(v.source === sha(q.code) && !v.ok && !v.receipt && m?.name === v.worker && m)
+  assert(officialMemoryReceipt(v.worker, m.events, m.start, m.end, q.id, m.status, m.verdict))
+  return v
 }
 async function gate(
   t: Target,
@@ -603,7 +632,7 @@ function live(p: Plan) {
     },
     async check(q, fresh) {
       retain(join(dir, 'sources', sha(q.code) + '.lean'), q.code)
-      return fresh ? independent(q) : runCheck(q, mode)
+      return fresh ? independent(q) : runCheck(q, mode, unspent)
     },
     close() {
       for (const s of sessions.values()) s.close()
@@ -628,9 +657,9 @@ async function audit() {
   assert.equal(hash(frozen.plan), r.manifest)
   assert.equal(hash(frozen.evidence), frozen.plan.controls)
   if (finishing) {
-    const parent = await checkedParent(db, inventoryNames())
-    assert.deepEqual(frozen.plan.targets, parent.plan.targets.slice(4))
-    assert.deepEqual(frozen.plan.total, completion.total)
+    const parent = await (unspent ? checkedBalance : checkedParent)(db, inventoryNames())
+    assert.deepEqual(frozen.plan.targets, parent.plan.targets.slice(unspent ? 8 : 4))
+    assert.deepEqual(frozen.plan.total, evaluation.total)
     assert.deepEqual(frozen.plan.limits, completion.limits)
   }
   if (pivotStudy) {
@@ -733,6 +762,10 @@ async function start(args: string[]) {
     sealPlan(await build(selecting ? plan.screen.digest : undefined), evidence),
   )
   assert(evidence.calls === 0 && evidence.checks.length === plan.targets.length)
+  if (unspent) {
+    assert(evidence.memory)
+    memoryControl(evidence.memory)
+  }
   if (carried) {
     assert('handoff' in plan)
     assert(Array.isArray(evidence.path.checks))
@@ -789,7 +822,12 @@ async function replay() {
       old = e.detail.data as Checked
     const code = readFileSync(join(dir, 'sources', old.source + '.lean'), 'utf8')
     assert.equal(code, q.code)
-    const v = independent({ ...q, code }, enhanced ? 'adaptive' : adaptive ? 'extended' : undefined)
+    const v = independent(
+      { ...q, code },
+      enhanced ? 'adaptive' : adaptive ? 'extended' : undefined,
+      unspent && !!old.memory,
+    )
+    assert.equal(!!v.memory, !!old.memory)
     assert(
       !workers.has(v.worker) &&
         v.source === old.source &&
@@ -897,6 +935,7 @@ try {
             if (cmd === 'replay') return replay()
             if (cmd === 'comparison' && adaptive && !carried) {
               const r = await audit()
+              if (unspent) return balanceSummary(db)
               if (finalPanel)
                 return summary(r, db.events(key), read(preview(String(r.manifest))).plan.targets)
               return compareCheckpoint(db.events(key))

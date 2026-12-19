@@ -40,7 +40,8 @@ async function trial(mode: string, plan = p) {
     const io: IO = {
       async write(session, prompt, reset, deadline) {
         if (mode === 'deadline') return { fault: 'deadline' }
-        if (plan.study === 'final-completion-01') assert(deadline && deadline > Date.now() + 900000)
+        if (plan.study === 'final-completion-01' || plan.study === 'final-balance-01')
+          assert(deadline && deadline > Date.now() + 900000)
         else assert.equal(deadline, undefined)
         if (mode === 'unknown') return { fault: 'provider' }
         const turn = String(++n)
@@ -75,6 +76,8 @@ async function trial(mode: string, plan = p) {
         }
       },
       async check(q) {
+        if (mode === 'unconfirmed')
+          throw Error('Official checker failed. does not compile (exit 137: killed)')
         const ok = q.code.includes('  trivial')
         return {
           source: sha(q.code),
@@ -208,4 +211,33 @@ test('extra writer time shrinks with remaining time without borrowing from verif
   assert.equal(writerSeconds(7200, 4820), 3275)
   assert.equal(writerSeconds(7200, 3000), 3600)
   assert.equal(writerSeconds(3005, 3000), 900)
+})
+
+test('only the twenty outstanding assignments can spend the balance, including the partial solo debit', async () => {
+  const plan: Plan = { ...p, study: 'final-balance-01', targets: p.targets.slice(8) }
+  await assert.rejects(trial('wins', { ...plan, targets: p.targets.slice(7) }))
+  const { rows, result } = await trial('wins', plan)
+  assert.equal(result.status, 'complete')
+  assert.deepEqual(
+    result.runs.map((r) => r.run),
+    plan.targets.flatMap((t, i) =>
+      order(sha(t.goal))
+        .filter((a) => i !== 0 || a !== 'independent')
+        .map((a) => t.id + '/' + a),
+    ),
+  )
+  assert.equal(result.runs.length, 20)
+  for (const e of rows)
+    if (e.kind === 'reserve') {
+      assert.deepEqual(e.request.caps, { calls: 239, tokens: 7755654, seconds: 143236 })
+      assert.deepEqual(
+        e.request.runCaps,
+        e.request.run === plan.targets[0].id + '/solo'
+          ? { calls: 11, tokens: 345654, seconds: 6436 }
+          : study.limits,
+      )
+    }
+  const bad = await trial('unconfirmed', plan)
+  assert.equal(bad.result.reason, 'verifier_fault')
+  assert.equal(bad.result.runs.length, 0)
 })

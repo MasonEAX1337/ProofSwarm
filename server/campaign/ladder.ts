@@ -8,6 +8,7 @@ import {
 } from '../../benchmarks/minif2f/threads.ts'
 import { sha } from '../../verifier/official/pins.ts'
 import type { Restriction, RestrictedTrigger } from '../proofs.ts'
+import { officialMemoryReceipt } from '../mathlib.ts'
 import { BudgetLedger } from '../forecast/ledger.ts'
 import { hash, type environment } from './manifest.ts'
 import { order } from './comparison.ts'
@@ -56,7 +57,7 @@ import {
 import { ramsey, ids, limits as fixedLimits } from './ladder-targets.ts'
 import { invalidHint, repeatedRejections, measuredSites } from './ladder-recovery.ts'
 
-import { study, panel, completion, writerSeconds } from './final-evaluation.ts'
+import { study, panel, completion, balance, writerSeconds } from './final-evaluation.ts'
 const priorKey = 'lts-01'
 export { fixedLimits as limits }
 const historicalTotal = { calls: 54, tokens: 3510000, seconds: 64800 }
@@ -77,6 +78,7 @@ export type Plan = {
     | typeof hindman.key
     | typeof study.key
     | typeof completion.key
+    | typeof balance.key
   structures?: Split[]
   savedConstruction?: SavedConstruction
   excludedThreads?: string[]
@@ -182,7 +184,9 @@ function prompt(
     .join('\n')
 }
 export function progress(db: BudgetLedger, key: string = priorKey) {
-  const rows = db.events(key)
+  return progressFromRows(db.events(key), key, db.now)
+}
+export function progressFromRows(rows: Rows, key: string, now: () => number = Date.now) {
   function tally(all: Rows) {
     let calls = 0,
       settled = 0,
@@ -256,7 +260,7 @@ export function progress(db: BudgetLedger, key: string = priorKey) {
     reason: result && last?.kind === 'decision' ? last.detail.reason : undefined,
     manifest: first?.kind === 'decision' ? first.detail.scope : undefined,
     ledger: last?.digest,
-    elapsedMs: first ? (result ? last!.time : db.now()) - first.time : 0,
+    elapsedMs: first ? (result ? last!.time : now()) - first.time : 0,
     ...tally(rows),
     runs,
     active: result ? null : last?.kind === 'reserve' ? last.request.run : last?.run,
@@ -286,7 +290,8 @@ async function execute(
       db.db.location('main') === null && key === ramsey.key,
       'Simulation requires a private in-memory ledger',
     )
-  const finishing = key === completion.key
+  const remainingStudy = key === balance.key
+  const finishing = remainingStudy || key === completion.key
   const finalPanel = finishing || key === study.key
   const pivotStudy = key === pivot.key
   assert(pivotStudy === (p.feedback === 'pivot-v1') && pivotStudy === !!p.structures)
@@ -338,7 +343,9 @@ async function execute(
                     : fixedLimits
   const total = finalPanel
     ? finishing
-      ? completion.total
+      ? remainingStudy
+        ? balance.total
+        : completion.total
       : study.total
     : pivotStudy
       ? pivot.total
@@ -358,7 +365,7 @@ async function execute(
   assert(p.controls && p.policy && p.environment.model === model)
   assert(carried === !!p.handoff && (!improved || routed || pivotStudy))
   if (finalPanel) {
-    const expected = finishing ? completion.panel : panel
+    const expected = remainingStudy ? balance.panel : finishing ? completion.panel : panel
     assert.equal(p.feedback, 'counterexamples-v2')
     assert(names?.length && p.index === hash(names) && p.excludedThreads?.length)
     assert.deepEqual(
@@ -464,8 +471,11 @@ async function execute(
     workers = new Set<string>()
   record({ plan: p, scope, limits, total, ...(simulation ? { simulation: true } : {}) })
   const start = last()
+  const armLimits = limits
   async function attempt(t: Target, arm: Arm) {
     run = t.id + '/' + arm
+    const limited = remainingStudy && run === balance.limited
+    const limits = limited ? balance.limitedCaps : armLimits
     record({ begin: run })
     const since = last()
     const cumulative = new Map<string, Meter>()
@@ -744,6 +754,19 @@ async function execute(
         v.source === sha(q.code) && v.worker && !workers.has(v.worker),
         'checker_integrity',
       )
+      if (v.memory) {
+        const m = v.memory
+        requireValid(
+          remainingStudy &&
+            !fresh &&
+            q.kind === 'full' &&
+            !v.ok &&
+            !v.receipt &&
+            m.name === v.worker &&
+            !!officialMemoryReceipt(m.name, m.events, m.start, m.end, q.id, m.status, m.verdict),
+          'memory_integrity',
+        )
+      }
       workers.add(v.worker)
       if (improved && v.probe) {
         requireValid(!v.ok && v.probe.worker && !workers.has(v.probe.worker), 'probe_integrity')
@@ -1220,10 +1243,18 @@ async function execute(
       }
       let selected = roles.filter((r) => !retired.has(r)),
         reserve = 65000
-      if (adaptive && calls >= fixedLimits.calls) {
+      if (adaptive && calls + (limited ? balance.debit.calls : 0) >= fixedLimits.calls) {
         // Timestamp the observation boundary so shadow replay uses the same remaining time.
         record({ checkpoint: calls })
-        const decision = assess(rows(), run, t, last(), 'checked', extended)
+        const decision = assess(
+          rows(),
+          run,
+          t,
+          last(),
+          'checked',
+          extended,
+          limited ? balance.debit : undefined,
+        )
         record({ allocation: decision })
         if (!decision.roles.length) {
           allocationStop = decision.reason
@@ -1291,6 +1322,7 @@ async function execute(
           ? ['cooperative']
           : order(sha(t.goal))
       for (const arm of arms) {
+        if (remainingStudy && t.id + '/' + arm === balance.finished) continue
         const result = await attempt(t, arm)
         if (building) {
           record(

@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { sha } from '../../verifier/official/pins.ts'
 import { byId } from '../official.ts'
-import { officialWorker, helperWorker } from '../mathlib.ts'
+import {
+  officialWorker,
+  helperWorker,
+  OfficialMemoryLimit,
+  type MemoryEvidence,
+} from '../mathlib.ts'
 import { inspectHelper } from '../lemmas.ts'
 import { snapshots, type Branch } from './counterexamples.ts'
 import { signatureSource, parseSignatures } from './prime-counting.ts'
@@ -24,6 +29,7 @@ export type Checked = Diagnostic & {
   branches?: Branch[]
   used?: boolean
   receipt?: unknown
+  memory?: MemoryEvidence
 }
 export function query(t: Target, code: string, kind: Query['kind'] = 'full'): Query {
   return { id: t.id, code, kind }
@@ -51,7 +57,7 @@ export function term(t: Target, code: string, count: number, partialIndex?: numb
   )
 }
 export type Mode = 'diagnostic' | 'extended' | 'adaptive'
-export async function runCheck(q: Query, mode?: Mode): Promise<Checked> {
+export async function runCheck(q: Query, mode?: Mode, bounded = false): Promise<Checked> {
   if (mode === 'diagnostic') assert(q.kind === 'helper')
   const start = Date.now()
   const time = () =>
@@ -66,7 +72,19 @@ export async function runCheck(q: Query, mode?: Mode): Promise<Checked> {
   )
   const source = sha(q.code)
   if (q.kind === 'full') {
-    const r = await officialWorker(t, q.code, time())
+    let r
+    try {
+      r = await officialWorker(t, q.code, time(), bounded)
+    } catch (err) {
+      if (!bounded || !(err instanceof OfficialMemoryLimit)) throw err
+      return {
+        source,
+        worker: err.evidence.name,
+        ok: false,
+        memory: err.evidence,
+        log: 'Submission exceeded the isolated 4 GiB memory limit. No proof verdict is available.',
+      }
+    }
     if (!r.ok) {
       const why = await rejectionFeedback(
         r.log,

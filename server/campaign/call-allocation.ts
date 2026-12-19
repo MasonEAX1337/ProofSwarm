@@ -125,6 +125,7 @@ export function assess(
   now: number,
   state: Inputs['state'],
   extended = false,
+  debit?: { tokens: number; seconds: number },
 ) {
   const local = rows.filter((e) => (e.kind === 'reserve' ? e.request.run : e.run) === run)
   const first = local[0]
@@ -134,7 +135,8 @@ export function assess(
     run === target.id + '/' + arm &&
       (arm === 'independent' || arm === 'solo' || arm === 'cooperative'),
   )
-  const history: Observation[] = []
+  // The interrupted solo call consumed budget but produced no usable feedback.
+  const history: Observation[] = debit ? [{ role: 'solo', tokens: debit.tokens }] : []
   let pending: Extract<Rows[number], { kind: 'reserve' }> | undefined
   let wave: Observation[] = []
   let previous: Checked | undefined
@@ -203,7 +205,10 @@ export function assess(
   const key =
     rows[0]?.kind === 'decision' ? (rows[0].detail.plan as { study?: string })?.study : undefined
   const repairs =
-    key === soloFirst.key || key === 'final-evaluation-01' || key === 'final-completion-01'
+    key === soloFirst.key ||
+    key === 'final-evaluation-01' ||
+    key === 'final-completion-01' ||
+    key === 'final-balance-01'
   const pendingIntegration =
     split >= 0 &&
     repairs &&
@@ -218,7 +223,7 @@ export function assess(
       )
   const decision = allocate({
     arm,
-    elapsedMs: now - first.time,
+    elapsedMs: now - first.time + (debit?.seconds ?? 0) * 1000,
     state,
     history,
     extended,

@@ -11,6 +11,7 @@
     "scaling": "node benchmarks/campaign/scaling.ts",
     "solo-first": "node benchmarks/campaign/ladder.ts solo-first",
     "pivot:offline": "node benchmarks/campaign/descent.ts",
+    "final-balance": "node benchmarks/campaign/ladder.ts final-balance",
     "final-completion": "node benchmarks/campaign/ladder.ts final-completion",
     "final-evaluation": "node benchmarks/campaign/ladder.ts final-evaluation",
     "hindman": "node benchmarks/campaign/ladder.ts hindman",
