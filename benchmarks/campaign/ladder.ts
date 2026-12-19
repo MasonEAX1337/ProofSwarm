@@ -85,10 +85,12 @@ import { writerProcess, SessionFault } from '../minif2f/threads.ts'
 import { researchSubmission } from '../../server/proofs.ts'
 
 process.umask(0o077)
-import { study, summary } from '../../server/campaign/final-evaluation.ts'
-import { finalTargets } from './final-evaluation.ts'
+import { study, summary, completion } from '../../server/campaign/final-evaluation.ts'
+import { finalTargets, checkedParent } from './final-evaluation.ts'
 const argv = process.argv.slice(2)
-const finalPanel = argv[0] === 'final-evaluation'
+const finishing = argv[0] === 'final-completion'
+const finalPanel = finishing || argv[0] === 'final-evaluation'
+const evaluation = finishing ? completion : study
 const recovering = argv[0] === 'hindman'
 const guided = argv[0] === 'redirected'
 const focused = argv[0] === 'prime-counting'
@@ -118,7 +120,7 @@ const adaptive = pivotStudy || carried || routed || argv[0] === 'erdos358'
 const single = adaptive || argv[0] === 'ramsey'
 if (single) argv.shift()
 const key = finalPanel
-  ? study.key
+  ? evaluation.key
   : pivotStudy
     ? pivot.key
     : selecting
@@ -133,7 +135,7 @@ const key = finalPanel
               ? ramsey.key
               : prior
 const total = finalPanel
-  ? study.total
+  ? evaluation.total
   : pivotStudy
     ? pivot.total
     : selecting
@@ -183,6 +185,7 @@ function earlierThreads() {
 async function build(archive?: string) {
   assertPinned()
   const config = policy([
+    ...(finishing ? ['docs/final-completion.md'] : []),
     ...(finalPanel
       ? [
           'benchmarks/campaign/final-evaluation.ts',
@@ -265,15 +268,26 @@ async function build(archive?: string) {
     'docs/left-to-solve-ladder.md',
   ])
   const common = { ...config, limits, total, versions }
-  if (finalPanel)
+  if (finalPanel) {
+    const parent = finishing ? await checkedParent(db, inventoryNames()) : null
+    if (parent) {
+      const prior = parent.plan
+      assert.deepEqual(
+        { ...prior.environment, revision: common.environment.revision },
+        common.environment,
+      )
+      assert.equal(prior.index, hash(inventoryNames()))
+      assert.deepEqual(prior.versions, versions)
+    }
     return {
       ...common,
-      ...finalTargets(),
-      study: study.key,
+      ...finalTargets(parent ? { targets: parent.plan.targets, rows: parent.rows } : undefined),
+      study: evaluation.key,
       feedback: 'counterexamples-v2' as const,
       index: hash(inventoryNames()),
       excludedThreads: earlierThreads(),
     }
+  }
   if (pivotStudy)
     return {
       ...common,
@@ -527,7 +541,7 @@ async function gate(
 function live(p: Plan) {
   const sessions = new Map<string, ReturnType<typeof writerProcess>>()
   const io: IO = {
-    async write(session, prompt, reset) {
+    async write(session, prompt, reset, deadline) {
       try {
         assert.deepEqual(environment(), p.environment)
         if (finalPanel) assert(await signedIn(), 'ChatGPT session changed')
@@ -537,20 +551,19 @@ function live(p: Plan) {
           sessions.set(session, child)
           await child.open()
         }
-        const {
-          response,
-          cumulative: _,
-          ...meta
-        } = await sessions
+        const { response, cumulative, ...identity } = await sessions
           .get(session)!
           .ask(
             prompt,
-            pivotStudy
-              ? pivot.writerSeconds * 1000
-              : carried || selecting
-                ? specialist.writerSeconds * 1000
-                : 900000,
+            deadline !== undefined
+              ? Math.max(1, deadline - Date.now())
+              : pivotStudy
+                ? pivot.writerSeconds * 1000
+                : carried || selecting
+                  ? specialist.writerSeconds * 1000
+                  : 900000,
           )
+        const meta = finishing ? { ...identity, cumulative } : identity
         const parsed: ReturnType<typeof partialSubmission> = partialStudy
           ? partialSubmission(response)
           : adaptive
@@ -581,7 +594,10 @@ function live(p: Plan) {
         }
       } catch (err) {
         return err instanceof SessionFault
-          ? { fault: err.issue ?? 'provider', usage: err.usage ?? undefined }
+          ? {
+              fault: err.issue ?? (finishing ? err.message : 'provider'),
+              usage: err.usage ?? undefined,
+            }
           : { fault: 'writer' }
       }
     },
@@ -611,6 +627,12 @@ async function audit() {
   const frozen = read(preview(String(r.manifest)))
   assert.equal(hash(frozen.plan), r.manifest)
   assert.equal(hash(frozen.evidence), frozen.plan.controls)
+  if (finishing) {
+    const parent = await checkedParent(db, inventoryNames())
+    assert.deepEqual(frozen.plan.targets, parent.plan.targets.slice(4))
+    assert.deepEqual(frozen.plan.total, completion.total)
+    assert.deepEqual(frozen.plan.limits, completion.limits)
+  }
   if (pivotStudy) {
     assert.deepEqual(frozen.plan.limits, pivot.limits)
     assert.deepEqual(frozen.plan.total, pivot.total)

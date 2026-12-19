@@ -30,6 +30,25 @@ export const study = {
   total: { calls: 540, tokens: 17550000, seconds: 324000 },
 } as const
 
+// Separately authorized suffix. Never resume or refund the first ledger.
+export const completion = {
+  key: 'final-completion-01',
+  limits: study.limits,
+  total: { calls: 396, tokens: 12870000, seconds: 237600 },
+  panel: panel.slice(4),
+  parent: {
+    manifest: '87ba4f5ed8e0850b21e7943890db105f6c900616b38a6bac3b161201ab1be8e5',
+    ledger: 'ab1f413cdcaee1c0f260fa2c9c40351df4786bcf1dc0ef53237b44b85cfaee11',
+    replay: 'd6cbb814a34ba21e11a459338d106914f3bfd91e929fd4236a3ecd178e8f671d',
+  },
+} as const
+
+// Leave the existing serial verification reserve untouched. Stamp the
+// decision boundary first so replay computes the same integer number of seconds.
+export function writerSeconds(available: number, need: number) {
+  return 900 + Math.max(0, Math.min(2700, Math.floor(available - need - 5)))
+}
+
 type Rows = ReturnType<BudgetLedger['events']>
 type Outcome = boolean | null
 type Pair = [Outcome, Outcome]

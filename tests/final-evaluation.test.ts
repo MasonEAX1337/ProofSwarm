@@ -7,7 +7,13 @@ import { hash } from '../server/campaign/manifest.ts'
 import { BudgetLedger } from '../server/forecast/ledger.ts'
 import { ladder, replayLedger, type IO, type Plan } from '../server/campaign/ladder.ts'
 import { order } from '../server/campaign/comparison.ts'
-import { panel, study, paired, summary } from '../server/campaign/final-evaluation.ts'
+import {
+  panel,
+  study,
+  paired,
+  summary,
+  writerSeconds,
+} from '../server/campaign/final-evaluation.ts'
 const names = ['Nat.mul_comm']
 const p: Plan = {
   study: study.key,
@@ -32,7 +38,10 @@ async function trial(mode: string, plan = p) {
   try {
     let n = 0
     const io: IO = {
-      async write(session, prompt, reset) {
+      async write(session, prompt, reset, deadline) {
+        if (mode === 'deadline') return { fault: 'deadline' }
+        if (plan.study === 'final-completion-01') assert(deadline && deadline > Date.now() + 900000)
+        else assert.equal(deadline, undefined)
         if (mode === 'unknown') return { fault: 'provider' }
         const turn = String(++n)
         const first = session.startsWith(p.targets[0].id + '/')
@@ -45,6 +54,17 @@ async function trial(mode: string, plan = p) {
           effort: 'xhigh',
           schema: hash(formatSchema('tactics')),
           proof: win ? 'trivial' : 'exact (bad' + turn + ')',
+          ...(deadline
+            ? {
+                cumulative: {
+                  inputTokens: 500,
+                  cachedInputTokens: 100,
+                  outputTokens: 500,
+                  reasoningOutputTokens: mode === 'corrupt' ? 201 : 200,
+                  totalTokens: 1000,
+                },
+              }
+            : {}),
           usage: {
             inputTokens: 500,
             cachedInputTokens: 100,
@@ -65,8 +85,8 @@ async function trial(mode: string, plan = p) {
       },
     }
     const result = await ladder(db, plan, io, names)
-    assert.deepEqual(await replayLedger(db, study.key, names), result)
-    const rows = db.events(study.key)
+    assert.deepEqual(await replayLedger(db, plan.study, names), result)
+    const rows = db.events(plan.study!)
     return { result, rows }
   } finally {
     db.close()
@@ -148,4 +168,44 @@ test('polymorphic controls tie both sides to the same arbitrary universe', () =>
   assert(q.code.includes('@' + t.id + '.{u}'))
   assert(identityQuery(t).code.includes('Type*'))
   assert.throws(() => identityQuery({ ...t, goal: t.goal + ' ∧ ∀ (β : Type*), True' }, true))
+})
+
+test('fresh completion binds exactly the remaining eleven and preserves verification time and prior exposure', async () => {
+  const plan: Plan = { ...p, study: 'final-completion-01', targets: p.targets.slice(4) }
+  const { result, rows } = await trial('wins', plan)
+  assert.equal(result.status, 'complete')
+  assert.deepEqual(
+    result.runs.map((r) => r.run),
+    plan.targets.flatMap((t) => order(sha(t.goal)).map((a) => t.id + '/' + a)),
+  )
+  for (const r of rows)
+    if (r.kind === 'reserve') {
+      assert.deepEqual(r.request.runCaps, study.limits)
+      assert.deepEqual(r.request.caps, { calls: 396, tokens: 12870000, seconds: 237600 })
+      const seconds = Number(r.request.context.writerSeconds)
+      assert(seconds > 900 && seconds <= 3600)
+      assert.equal(r.request.minSeconds - seconds, r.request.width === 2 ? 3920 : 2100)
+    }
+  await assert.rejects(trial('wins', { ...plan, targets: p.targets }))
+  await assert.rejects(trial('wins', { ...plan, targets: plan.targets.toReversed() }))
+  const corrupt = await trial('corrupt', plan)
+  assert.equal(corrupt.result.reason, 'unknown_usage')
+  assert.equal(corrupt.result.tokens, null)
+  const stopped = await trial('deadline', plan)
+  assert.equal(stopped.result.reason, 'unknown_usage')
+  assert.equal(stopped.result.tokens, null)
+  const payments = stopped.rows.filter((e) => e.kind === 'settle')
+  assert.equal(payments.length, 1)
+  for (const c of payments[0].charges) assert.deepEqual(c.evidence?.answer, { fault: 'deadline' })
+})
+
+test('extra writer time shrinks with remaining time without borrowing from verification', () => {
+  for (const need of [3000, 4820, 5200])
+    for (const spare of [0, 5, 10.5, 575, 1500, 4000]) {
+      const w = writerSeconds(need + spare, need)
+      assert(w >= 900 && w <= 3600 && w <= 900 + spare)
+    }
+  assert.equal(writerSeconds(7200, 4820), 3275)
+  assert.equal(writerSeconds(7200, 3000), 3600)
+  assert.equal(writerSeconds(3005, 3000), 900)
 })

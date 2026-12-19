@@ -240,7 +240,24 @@ export function writerProcess(effort: Effort, format?: WriterFormat) {
     const done = new Promise<string>((resolve) => {
       finish = resolve
     })
-    const timer = setTimeout(() => finish('deadline'), timeout)
+    // Terminal status and accounting travel as separate notifications. Join
+    // both for this turn only, including when cancellation races completion.
+    let terminal: { id: string; status: string; error?: unknown } | undefined
+    let meterTurn: string | undefined, started: string | undefined
+    let expired = false
+    let drain: ReturnType<typeof setTimeout> | undefined
+    const joinTurn = () => {
+      if (!terminal) return
+      if (usage && cumulative) finish('terminal')
+      else drain ??= setTimeout(() => finish('meter'), 5000)
+    }
+    const timer = setTimeout(() => {
+      if (terminal) return
+      expired = true
+      drain = setTimeout(() => finish('deadline'), 20000)
+      if (started)
+        void rpc('turn/interrupt', { threadId, turnId: started }).catch(() => finish('deadline'))
+    }, timeout)
     const exit = () => finish('transport')
     proc.once('exit', exit)
     onEvent = ({ method, params: p }) => {
@@ -252,10 +269,10 @@ export function writerProcess(effort: Effort, format?: WriterFormat) {
       if (method === 'thread/tokenUsage/updated') {
         const last = meter.safeParse(p.tokenUsage?.last)
         const total = meter.safeParse(p.tokenUsage?.total)
-        if (last.success && total.success) {
-          usage = last.data
-          cumulative = total.data
-        }
+        meterTurn = p.turnId
+        usage = last.data
+        cumulative = total.data
+        joinTurn()
       }
       if (method === 'item/completed') {
         const a = p.item
@@ -266,8 +283,14 @@ export function writerProcess(effort: Effort, format?: WriterFormat) {
       if (method === 'model/rerouted') fault ??= 'reroute'
       if (method === 'error') fault ??= 'provider_event'
       if (method === 'thread/compacted') fault ??= 'compaction'
-      if (method === 'turn/completed')
-        finish(p.turn.status === 'completed' && !p.turn.error ? p.turn.id : 'failed')
+      if (method === 'turn/completed') {
+        terminal = p.turn
+        if (expired) {
+          clearTimeout(drain)
+          drain = undefined
+        }
+        joinTurn()
+      }
     }
     try {
       const reply = await rpc('turn/start', {
@@ -278,18 +301,28 @@ export function writerProcess(effort: Effort, format?: WriterFormat) {
         outputSchema,
         environments: [],
       })
+      started = reply.turn.id
       const ended = await done
-      if (ended === 'deadline') throw new SessionFault('deadline', usage)
-      if (!usage) throw new SessionFault('meter')
-      if (!cumulative)
-        throw new SessionFault('turn-integrity', usage, fault ?? 'missing_cumulative')
-      if (!turnId) fault ??= 'missing_identity'
-      if (turnId !== reply.turn.id) fault ??= 'start_identity'
-      if (ended !== turnId) fault ??= 'completion'
+      if (ended !== 'terminal' || !terminal || !usage || !cumulative)
+        throw new SessionFault(expired ? 'deadline' : ended)
+      if (
+        !turnId ||
+        meterTurn !== turnId ||
+        started !== turnId ||
+        terminal.id !== turnId ||
+        fault === 'changed_turn'
+      )
+        throw new SessionFault('turn-integrity', undefined, 'changed_turn')
+      try {
+        validateTurn(usage, cumulative, previous)
+      } catch {
+        throw new SessionFault('meter')
+      }
+      if (expired) throw new SessionFault('deadline', usage)
+      if (terminal.status !== 'completed' || terminal.error) fault ??= 'completion'
       if (users !== 1) fault ??= 'user_count'
       if (fault || typeof answer !== 'string')
         throw new SessionFault('turn-integrity', usage, fault ?? 'missing_answer')
-      validateTurn(usage, cumulative, previous)
       previous = cumulative
       return {
         thread: sha(threadId),
@@ -303,9 +336,10 @@ export function writerProcess(effort: Effort, format?: WriterFormat) {
       }
     } catch (e) {
       if (e instanceof SessionFault) throw e
-      throw new SessionFault('transport', usage)
+      throw new SessionFault('transport')
     } finally {
       clearTimeout(timer)
+      clearTimeout(drain)
       proc.off('exit', exit)
       onEvent = undefined
     }

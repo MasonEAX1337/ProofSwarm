@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict'
-import { formatSchema, meter, model, type Meter } from '../../benchmarks/minif2f/threads.ts'
+import {
+  formatSchema,
+  meter,
+  validateTurn,
+  model,
+  type Meter,
+} from '../../benchmarks/minif2f/threads.ts'
 import { sha } from '../../verifier/official/pins.ts'
 import type { Restriction, RestrictedTrigger } from '../proofs.ts'
 import { BudgetLedger } from '../forecast/ledger.ts'
@@ -50,7 +56,7 @@ import {
 import { ramsey, ids, limits as fixedLimits } from './ladder-targets.ts'
 import { invalidHint, repeatedRejections, measuredSites } from './ladder-recovery.ts'
 
-import { study, panel } from './final-evaluation.ts'
+import { study, panel, completion, writerSeconds } from './final-evaluation.ts'
 const priorKey = 'lts-01'
 export { fixedLimits as limits }
 const historicalTotal = { calls: 54, tokens: 3510000, seconds: 64800 }
@@ -70,6 +76,7 @@ export type Plan = {
     | typeof pivot.key
     | typeof hindman.key
     | typeof study.key
+    | typeof completion.key
   structures?: Split[]
   savedConstruction?: SavedConstruction
   excludedThreads?: string[]
@@ -100,6 +107,7 @@ type Answer = {
   proof?: string
   abstained?: true
   facts?: string[]
+  cumulative?: Meter
   usage?: Meter
   model?: string
   effort?: string
@@ -115,7 +123,7 @@ type Answer = {
 }
 type Charge = { answer: Answer; start: number; end: number }
 export type IO = {
-  write: (session: string, prompt: string, reset: boolean) => Promise<Answer>
+  write: (session: string, prompt: string, reset: boolean, deadline?: number) => Promise<Answer>
   check: (q: Query, fresh: boolean) => Promise<Checked>
   close?: () => void
 }
@@ -278,7 +286,8 @@ async function execute(
       db.db.location('main') === null && key === ramsey.key,
       'Simulation requires a private in-memory ledger',
     )
-  const finalPanel = key === study.key
+  const finishing = key === completion.key
+  const finalPanel = finishing || key === study.key
   const pivotStudy = key === pivot.key
   assert(pivotStudy === (p.feedback === 'pivot-v1') && pivotStudy === !!p.structures)
   const recovering = key === hindman.key
@@ -328,7 +337,9 @@ async function execute(
                     ? extensionLimits
                     : fixedLimits
   const total = finalPanel
-    ? study.total
+    ? finishing
+      ? completion.total
+      : study.total
     : pivotStudy
       ? pivot.total
       : carried || selecting
@@ -347,13 +358,14 @@ async function execute(
   assert(p.controls && p.policy && p.environment.model === model)
   assert(carried === !!p.handoff && (!improved || routed || pivotStudy))
   if (finalPanel) {
+    const expected = finishing ? completion.panel : panel
     assert.equal(p.feedback, 'counterexamples-v2')
     assert(names?.length && p.index === hash(names) && p.excludedThreads?.length)
     assert.deepEqual(
       p.targets.map((t) => t.id),
-      panel.map(([id]) => id),
+      expected.map(([id]) => id),
     )
-    assert.equal(new Set(p.targets.map((t) => t.family)).size, panel.length)
+    assert.equal(new Set(p.targets.map((t) => t.family)).size, expected.length)
     assert(p.targets.every((t) => t.id === t.decl))
     assert.deepEqual(limits, study.limits)
   } else if (pivotStudy) {
@@ -456,6 +468,7 @@ async function execute(
     run = t.id + '/' + arm
     record({ begin: run })
     const since = last()
+    const cumulative = new Map<string, Meter>()
     let calls = 0,
       firstVerifiedMs: number | null = null,
       winner: string | null = null,
@@ -615,6 +628,13 @@ async function execute(
         reset: !threads.has(run + '/' + j.role),
         prompt: sha(j.prompt),
       }))
+      let window: number | undefined
+      if (finishing) {
+        record({ writerBoundary: calls })
+        const left = Math.min(remaining().seconds, total.seconds - (last() - start) / 1000)
+        if (left < need) return []
+        window = writerSeconds(left, need)
+      }
       const ticket = db.reserve({
         campaign: key,
         run,
@@ -623,9 +643,9 @@ async function execute(
         width,
         caps: total,
         runCaps: limits,
-        minSeconds: need,
+        minSeconds: need + (window ?? 900) - 900,
         perCallTokens,
-        context: { jobs: specs, schema },
+        context: { jobs: specs, schema, ...(window ? { writerSeconds: window } : {}) },
       })
       const old = next()
       if (trace) assert(old?.kind === 'settle')
@@ -637,14 +657,34 @@ async function execute(
                 const start = db.now()
                 let answer: Answer
                 try {
-                  answer = await io.write(s.session, jobs[i].prompt, s.reset)
+                  answer = await io.write(
+                    s.session,
+                    jobs[i].prompt,
+                    s.reset,
+                    window ? ticket.start + window * 1000 : undefined,
+                  )
                 } catch {
                   answer = { fault: 'writer' }
                 }
-                if (!meter.safeParse(answer.usage).success) answer = { fault: 'meter' }
+                if (!meter.safeParse(answer.usage).success)
+                  answer = { fault: finishing ? (answer.fault ?? 'meter') : 'meter' }
                 return { start, end: db.now(), answer }
               }),
             )
+      // Validate the adapter's numbers again on both dispatch and ledger replay.
+      // A corrupt count must never release the next wave.
+      if (finishing)
+        for (const [i, c] of charges.entries()) {
+          const a = c.answer
+          if (a.fault) continue
+          const id = specs[i].session
+          try {
+            validateTurn(a.usage!, a.cumulative!, cumulative.get(id))
+            cumulative.set(id, a.cumulative!)
+          } catch {
+            c.answer = { fault: 'meter' }
+          }
+        }
       const pay = db.settle(
         ticket,
         charges.map((c) => ({ tokens: c.answer.usage?.totalTokens ?? null, evidence: c })),

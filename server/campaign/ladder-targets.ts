@@ -118,6 +118,7 @@ export function checkHistory(
   selection = '',
   receipt?: Receipt,
   aliases: string[] = [],
+  archivedRows: string[] = [],
 ) {
   const files = globSync('.data/**/*.sqlite').sort()
   for (const file of files) {
@@ -130,14 +131,22 @@ export function checkHistory(
           .some((x) => x.name === 'body')
       )
         continue
+      // Only the exact, independently authenticated parent records can be
+      // discounted. Continue scanning the dashboard and every other ledger.
+      const omit = file === '.data/forecast/dashboard.sqlite' ? archivedRows : []
+      const filter = omit.length ? ' and hash not in (' + omit.map(() => '?').join(',') + ')' : ''
       if (aliases.length) {
-        const find = db.prepare('select campaign from events where instr(body,?) limit 1')
-        for (const alias of new Set(aliases)) assert(!find.get(alias), 'Exposed sibling or import')
+        const find = db.prepare(
+          'select campaign from events where instr(body,?)' + filter + ' limit 1',
+        )
+        for (const alias of new Set(aliases))
+          assert(!find.get(alias, ...omit), 'Exposed sibling or import')
       }
       const skipSelection = selection && file === '.data/forecast/dashboard.sqlite'
       const query = db.prepare(
         'select campaign from events where (instr(body,?) or instr(body,?) or instr(body,?) or instr(body,?))' +
           (skipSelection ? " and not (campaign='lts-01' and hash=?)" : '') +
+          filter +
           ' limit 1',
       )
       for (const t of targets)
@@ -148,6 +157,7 @@ export function checkHistory(
             t.family,
             pool.candidates.find((x) => x.id === t.id)!.statementHash,
             ...(skipSelection ? [selection] : []),
+            ...omit,
           ),
           'Exposed family',
         )

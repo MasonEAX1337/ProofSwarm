@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { inventory } from '../../server/campaign/manifest.ts'
-import { panel } from '../../server/campaign/final-evaluation.ts'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { root, read } from '../../server/campaign/store.ts'
+import { replayLedger, type Plan } from '../../server/campaign/ladder.ts'
+import type { BudgetLedger } from '../../server/forecast/ledger.ts'
+import { inventory, hash } from '../../server/campaign/manifest.ts'
+import { panel, study, completion } from '../../server/campaign/final-evaluation.ts'
 import { loadSnapshot, byId, moduleContext } from '../../server/official.ts'
 import { features, groups } from '../../server/forecast/targets.ts'
-import { oma, versions } from '../../verifier/official/pins.ts'
+import { oma, versions, sha } from '../../verifier/official/pins.ts'
 import { checkHistory } from '../../server/campaign/ladder-targets.ts'
 import type { Target } from '../../server/campaign/assembly.ts'
 
-export function finalTargets() {
+export function finalTargets(parent?: { targets: Target[]; rows: string[] }) {
   const pool = inventory(),
     snap = [...loadSnapshot().values()],
     families = groups(snap)
@@ -16,7 +20,7 @@ export function finalTargets() {
     id: string
     difficulty: number
   }[]
-  const targets = panel.map(([id, defs, difficulty]): Target => {
+  const original = panel.map(([id, defs, difficulty]): Target => {
     const x = pool.candidates.find((c) => c.id === id),
       m = byId(id)?.official
     assert(
@@ -67,10 +71,50 @@ export function finalTargets() {
         .join('\n'),
     }
   })
+  if (parent) assert.deepEqual(original, parent.targets)
+  const targets = parent ? original.slice(panel.length - completion.panel.length) : original
   const selected = new Set(targets.map((t) => t.family))
-  assert.equal(selected.size, panel.length)
+  assert.equal(selected.size, targets.length)
   const aliases = snap
     .filter((x) => selected.has(families.get(x.id)!))
     .flatMap((x) => [x.id, features(x).statementHash, x.official!.module])
-  return checkHistory(pool, targets, '', undefined, aliases)
+  return checkHistory(pool, targets, '', undefined, aliases, parent?.rows)
+}
+
+export async function checkedParent(db: BudgetLedger, names: readonly string[]) {
+  const { manifest, ledger, replay } = completion.parent
+  const r = await replayLedger(db, study.key, names)
+  const rows = db.events(study.key)
+  const dir = join(root, study.key)
+  assert.equal(r.manifest, manifest)
+  assert.equal(r.ledger, ledger)
+  assert.equal(r.status, 'halted')
+  assert.equal(r.reason, 'unknown_usage')
+  assert.equal(r.unknown, 1)
+  assert.equal(r.runs.length, 12)
+  assert.deepEqual(read(join(dir, 'report.json')), JSON.parse(JSON.stringify(r)))
+  assert.deepEqual(read(join(dir, 'events.json')), rows)
+  const sources = join(dir, 'sources')
+  const files = readdirSync(sources)
+    .sort()
+    .map((f) => [f, sha(readFileSync(join(sources, f)))])
+  assert.deepEqual(read(join(root, 'receipts', study.key + '.json')), { manifest, ledger, files })
+  const audit = read(join(root, 'checks', study.key + '-replay-' + replay + '.json'))
+  assert(
+    hash(audit) === replay &&
+      audit.ledger === ledger &&
+      audit.results.length === 71 &&
+      audit.calls === 0,
+  )
+  const first = rows[0],
+    last = rows.at(-2)
+  assert(first.kind === 'decision' && last?.kind === 'settle')
+  const plan = first.detail.plan as Plan & { versions: typeof versions }
+  assert.equal(hash(plan), manifest)
+  assert.equal(last.run, completion.panel[0][0] + '/independent')
+  assert.deepEqual(
+    last.charges.map((c) => c.tokens),
+    [11954, null],
+  )
+  return { plan, rows: rows.map((r) => r.digest) }
 }
