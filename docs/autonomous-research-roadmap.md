@@ -322,6 +322,8 @@ The linked specification governs the full conjunction of requirements. Passing a
 
 ### Next decision · can the team earn its cost on new families?
 
+**D25 · Close the frozen evaluation with an incomplete comparison.** The [final study](final-evaluation-results.md) stopped on a missing usage record after four of 15 complete families. The three strategies solved the same three problems. Independent proof replay succeeded. No specialist was dispatched and no full-panel inference is justified. Keep the persistent writer as the reference strategy, preserve the unused assignments and leave feature development frozen. The one-time binding is closed.
+
 **D24 · Recover checked work from a rejected submission.** The [Hindman follow-up](hindman.md#verified-recovery) completed the original in two new calls. Independent replay and separate deletion checks confirmed contributions from both sessions. The reduction and signature list were selected offline. Test automatic extraction on the archived failure and negative controls before spending again. Preserve the rejection and require an independently checked dependency. Keep the matched three-strategy comparison gated until this works without target-specific selection.
 
 **D23 · Separate a direct solve from evidence for restarting.** The [two-target pilot](pivot.md#live-pilot-results) verified one original in the initial session and stopped the other assignment before a mathematical submission. Neither run tested the fresh-writer mechanism. Check theorem signatures and the missing mathematical implication before funding another attempt. Preserve both outcomes and the existing rejection rules. Keep the three-arm comparison gated.

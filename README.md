@@ -9,6 +9,8 @@ ProofSwarm is a research system for finding proofs in Lean 4. The aim is to give
 
 [Research roadmap](docs/autonomous-research-roadmap.md) · [Scaling experiment](docs/scaling.md) · [Stable v1.5.0](https://github.com/MasonEAX1337/ProofSwarm/releases/tag/v1.5.0) · [Contributor guide](AGENTS.md)
 
+**[Final comparison results](docs/final-evaluation-results.md)** · All three strategies solved the same three of four completed problems. A missing token count stopped the study on the fifth of 15 families. All 71 recorded Lean checks replayed independently. ProofSwarm used fewer tokens on the four completed problems, but never dispatched a specialist. The value of cooperation remains unresolved.
+
 ## What should the next unit of compute buy?
 
 Suppose three attempts at a theorem fail. One found a promising reduction, another proved a prerequisite, and the third hit a misspelled Mathlib name. A useful system would check whether the prerequisite closes the reduction, try the cheap name repair locally, and spend the next long reasoning session on the remaining mathematical gap.
