@@ -82,7 +82,9 @@ async function run() {
   const names = inventoryNames()
   const { cases, controls, sealed, excludedThreads } = archive(db, names)
   assertPinned()
-  if (command === 'audit' || command === 'replay') {
+  const interrupted = command === 'audit-interrupted' || command === 'replay-interrupted'
+  const replay = command === 'replay' || command === 'replay-interrupted'
+  if (command === 'audit' || replay || interrupted) {
     const plan: Plan = read(join(dir, 'manifest.json'))
     assert.deepEqual(plan.cases, cases)
     assert.deepEqual(plan.excludedThreads, excludedThreads)
@@ -93,9 +95,25 @@ async function run() {
     assert.equal(plan.key, key)
     assert.deepEqual(plan.limits, limits)
     assert.deepEqual(plan.total, total)
-    const data = await audit(db, plan, command === 'replay' ? verify : undefined, names)
-    if (command === 'replay') retain(join(dir, 'replay-' + hash(data) + '.json'), data)
-    return { ledger: data.ledger, checks: data.receipts.length, receipt: hash(data), calls: 0 }
+    const data = await audit(
+      db,
+      plan,
+      replay ? verify : undefined,
+      names,
+      interrupted ? 'interrupted' : 'closed',
+    )
+    if (replay)
+      retain(
+        join(dir, (interrupted ? 'interrupted-replay-' : 'replay-') + hash(data) + '.json'),
+        data,
+      )
+    return {
+      interruption: data.interruption,
+      ledger: data.ledger,
+      checks: data.receipts.length,
+      receipt: hash(data),
+      calls: 0,
+    }
   }
   const runtime = version()
   const plan: Plan = {

@@ -7,6 +7,7 @@ import {
   formatSchema,
   validateTurn,
   SessionFault,
+  integrityIssue,
   meter,
   type Turn,
 } from '../../benchmarks/minif2f/threads.ts'
@@ -367,8 +368,25 @@ export async function audit(
   p: Plan,
   independent?: Check,
   names: readonly string[] = [],
+  mode: 'closed' | 'interrupted' = 'closed',
 ) {
   const rows = db.events(p.key)
+  const status = report(db, p.key)
+  const interrupted = mode === 'interrupted'
+  let interruption: string | undefined
+  if (interrupted) {
+    // Only a final, fully settled session integrity fault is reviewable.
+    // Never infer a missing charge, reconstruct a discarded answer or resume.
+    const last = rows.at(-1),
+      settlement = rows.at(-2)
+    assert(!status.closed && !status.pending && status.tokens !== null)
+    assert(last?.kind === 'decision' && last.detail.fault === 'campaign_interrupted')
+    assert(settlement?.kind === 'settle' && settlement.run === last.run && !settlement.halt)
+    const bad = settlement.charges.filter((c) => c.evidence?.fault)
+    assert.equal(bad.length, 1)
+    interruption = integrityIssue.parse(bad[0].evidence!.fault)
+    assert.equal(meter.parse(bad[0].evidence!.usage).totalTokens, bad[0].tokens)
+  } else assert(status.closed, 'Incomplete campaign')
   const shadow: BudgetLedger = new BudgetLedger(
     ':memory:',
     (): number => rows[shadow.events(p.key).length]?.time ?? rows.at(-1)!.time,
@@ -376,13 +394,10 @@ export async function audit(
   const checks = rows.filter(
     (e): e is Extract<Row, { kind: 'decision' }> => e.kind === 'decision' && !!e.detail.check,
   )
-  assert(report(db, p.key).closed, 'Incomplete campaign')
-  const turns = rows.flatMap((e) =>
-    e.kind === 'settle' ? e.charges.map((c) => c.evidence!.turn as Turn) : [],
-  )
+  const turns = rows.flatMap((e) => (e.kind === 'settle' ? e.charges : []))
   let i = 0
   try {
-    await conduct(shadow, p, {
+    const run = conduct(shadow, p, {
       names,
       stopping: () => {
         const next = rows[shadow.events(p.key).length]
@@ -391,7 +406,17 @@ export async function audit(
           (next.detail.result as Result | undefined)?.reason === 'operator_stop'
         )
       },
-      ask: async () => turns.shift()!,
+      ask: async () => {
+        const evidence = turns.shift()!.evidence!
+        if (interrupted && evidence.fault) {
+          throw new SessionFault(
+            'turn-integrity',
+            meter.parse(evidence.usage),
+            integrityIssue.parse(evidence.fault),
+          )
+        }
+        return evidence.turn as Turn
+      },
       check: async (q, fresh) => {
         const r = checks[i++].detail
         assert.deepEqual(q, r.check)
@@ -399,6 +424,10 @@ export async function audit(
         return r.data as Awaited<ReturnType<Check>>
       },
     })
+    if (interrupted) await assert.rejects(run, /Session integrity failure/)
+    else await run
+    assert.equal(turns.length, 0)
+    assert.equal(i, checks.length)
     assert.equal(
       shadow.events(p.key).at(-1)?.digest,
       rows.at(-1)?.digest,
@@ -429,5 +458,5 @@ export async function audit(
       assert.equal(replayLog(v.log), replayLog(old.log))
       receipts.push(v)
     }
-  return { ledger: rows.at(-1)!.digest, receipts }
+  return { ledger: rows.at(-1)!.digest, receipts, ...(interruption ? { interruption } : {}) }
 }

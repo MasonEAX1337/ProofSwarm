@@ -53,3 +53,27 @@ Inspect the recorded decisions and submissions, including failures. Report verif
 Only separately authorized development recovery can use `npm run director -- start <rehearsal-digest>`. A rehearsal grants no spending authority. The CLI fixes the four cases above with at most five calls including direction, 325,000 reported tokens and two hours per case. Total ceilings are 20 calls, 1.3 million reported tokens and eight hours. Each stops at a verified result, director stop, invalid direction, operator stop or insufficient reserve. Use at most three writers and one isolated verifier. The CLI requires the exact clean revision and environment. The local dashboard reads the same ledger. Use `npm run director -- stop` to drain outstanding work and close without renewal.
 
 After closure, `npm run director -- audit` reconstructs decisions, prompts, charges and queries without inference. `npm run director -- replay` additionally checks every recorded query in a separate process. Private artifacts remain under `.data`. Keep these exposed cases out of any fresh comparison. A future comparison needs a separate decision, matched solo and independent controls, and full coordination costs.
+
+## First recovery outcome
+
+The [frozen implementation](https://github.com/MasonEAX1337/ProofSwarm/commit/d146fea4cc216c4253aba2d15bed03f233aa2e9d) recovered one proof. A session integrity fault stopped the study during its third assignment. Two cases reached mathematical outcomes. The fourth never started. These are exposed development cases and the [earlier comparison](final-panel-results.md) remains unchanged.
+
+| Case | New outcome | Calls | Reported tokens | Elapsed |
+| --- | --- | ---: | ---: | ---: |
+| Erdős 395 | Verified after two directed repairs | 4 | 47,770 | 10m 36s |
+| Erdős 1111 | Unsolved at the call limit | 5 | 118,059 | 17m 46s |
+| MathOverflow 486451 | Interrupted before any new Lean verdict | 5 | 144,418 | 28m 51s |
+| Two-hyperperfect characterization | Unopened | 0 | 0 | — |
+
+Six director calls used 115,756 reported tokens. Eight writer calls used 194,491. The total of 310,247 includes 44,544 cached input tokens and 131,744 reasoning tokens. The three opened prefixes had already cost 152,407 tokens. Live elapsed time was 57m 13s including 11m 24s of verification. All calls settled.
+
+The director preserved the Erdős 395 draft through a name correction and a second repair based on Lean feedback. The second writer used the first writer's draft. The result was a direct proof with no demonstrated dependency on a verified specialist lemma. On Erdős 1111 the director abandoned the unsupported contradiction. Its replacement construction still had type and arithmetic errors. On MathOverflow the director rejected the unsuitable witness, but neither initial response passed submission validation. The final session produced a message outside the expected final-answer phase. The adapter recorded the charge and stopped. The retained evidence cannot identify the exact phase or the two earlier validation errors.
+
+After dispatch stopped, a separate offline review reconstructed the journal through the metered fault. All eight recorded Lean queries replayed independently, including confirmation of the recovered proof and its failing deletion control. The new commands require the private archive and a fully settled terminal integrity fault. They never resume the journal or mark it complete.
+
+```sh
+npm run director -- audit-interrupted
+npm run director -- replay-interrupted
+```
+
+**Decision.** Hold the benchmark. Test the turn adapter with synthetic message sequences and retain bounded rejection categories before considering new inference. This recovery demonstrates draft reuse. It cannot establish a speed or solve-rate advantage over the controls.

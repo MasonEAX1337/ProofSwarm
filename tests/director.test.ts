@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { BudgetLedger } from '../server/forecast/ledger.ts'
-import { model, formatSchema } from '../benchmarks/minif2f/threads.ts'
+import { model, formatSchema, SessionFault } from '../benchmarks/minif2f/threads.ts'
 import { sha } from '../verifier/official/pins.ts'
 import {
   conduct,
@@ -332,5 +332,42 @@ test('wrong model and mismatched accounting stop before a writer can launch', as
     const r = report(db, 'fixture')
     assert.equal(r.calls, 1)
     assert.equal(r.tokens, mode === 'model' ? 100 : null)
+  }
+})
+
+test('independent interruption review reconstructs metered phase faults without closing or resuming the campaign', async () => {
+  const p = make()
+  const { db, io } = fixture([
+    direct(job()),
+    response('exact wrong'),
+    direct(job()),
+    response('trivial'),
+  ])
+  const ask = io.ask
+  let calls = 0
+  io.ask = async (...args) => {
+    const turn = await ask(...args)
+    if (++calls === 4) throw new SessionFault('turn-integrity', turn.usage, 'unexpected_phase')
+    return turn
+  }
+  await assert.rejects(conduct(db, p, io), /Session integrity/)
+  const before = report(db, p.key)
+  assert.equal(before.tokens, 400)
+  assert.equal(before.closed, false)
+  await assert.rejects(audit(db, p), /Incomplete/)
+  const review = await audit(db, p, io.check, [], 'interrupted')
+  assert.equal(review.interruption, 'unexpected_phase')
+  assert.equal(review.receipts.length, 1)
+  assert.equal(review.ledger, before.ledger)
+  assert.deepEqual(report(db, p.key), before)
+  await assert.rejects(audit(db, make([]), undefined, [], 'interrupted'))
+  await assert.rejects(conduct(db, p, io))
+})
+test('interruption review rejects unknown spend and completed runs', async () => {
+  for (const first of [null, direct()]) {
+    const { db, io } = fixture([first])
+    if (first) await conduct(db, make(), io)
+    else await assert.rejects(conduct(db, make(), io))
+    await assert.rejects(audit(db, make(), undefined, [], 'interrupted'))
   }
 })
