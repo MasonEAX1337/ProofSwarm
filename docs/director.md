@@ -98,3 +98,24 @@ npm run director -- continuation rehearse both
 ```
 
 Only an explicit matching grant permits `npm run director -- continuation start <rehearsal-digest>`. The ceiling is five calls, 325,000 tokens and two hours per selected case, including all planning and writing. The same prefix supports `stop`, `audit` and `replay`. The campaign dashboard keeps both ledgers separate. Review how many responses reached Lean, whether any progress events actually occurred, which mathematical obstacles remained and whether any solution required another writer's checked lemma. No new comparison is implied.
+
+## Recovery continuation results
+
+**One verified original and one unsolved case.** The [frozen continuation](https://github.com/MasonEAX1337/ProofSwarm/commit/315b989877473a3d09495600817382a516b311cb) closed without an integrity fault. It used eight calls, 241,246 reported tokens and 41m 58s of live elapsed time. Five Lean queries replayed independently after closure. Each case had its own ceiling of five calls, 325,000 tokens and two hours.
+
+| Case | Outcome | Director + writer calls | New tokens | Elapsed | In Lean |
+| --- | --- | ---: | ---: | ---: | ---: |
+| MathOverflow 486451 | Verified | 1 + 2 | 98,592 | 21m 21s | 5m 38s |
+| Two-hyperperfect characterization | Unsolved at call limit | 2 + 3 | 142,654 | 20m 37s | 0s |
+
+**MathOverflow.** The director requested two independent constructions. Both reached Lean. One failed and the other passed twice, passed a separate replay and failed when the proof body was deleted. The first acceptance came after 19m 22s. The winning writer received no other writer's draft or checked lemma. This is a successful directed parallel search. The independent pair and solo writer also solved this problem in the [earlier comparison](final-panel-results.md).
+
+**Hyperperfect numbers.** The director recognized the numerical witness as the remaining obstacle. It selected the archived checked bound for a specialist, sent another writer on a fresh approach, then assigned the last call to the unresolved witness. All three writer responses had empty tactic bodies. No new proof reached Lean. The recorded categories cannot tell us why the writers returned empty proofs. The study established neither a new witness nor a completed proof.
+
+### Accounting and decision
+
+Direction used 77,351 tokens and writing used 163,895. Of the 93,774 input tokens, 29,696 were cached. Output totaled 147,472 tokens including 137,482 reasoning tokens. All eight calls settled. No commentary or partial-answer events occurred, so this run did not exercise the new phase handling. The submission labels did identify the three empty bodies. The two unused MathOverflow calls did not transfer.
+
+The interrupted attempt remains charged separately. MathOverflow cost 243,010 tokens across its two attempts. Across both recovery runs, including the interruption, the total was 22 calls, 551,493 tokens and 1h 39m 11s. These totals exclude prior development prefixes and subsequent offline review. They describe recovery on exposed problems with unequal opportunities. They do not change the original scores or establish a cooperation advantage.
+
+**Next decision.** Test whether a bounded exact arithmetic search can supply a valid witness before allocating further model calls to formalization. Require the defining equality and exclusion from the proposed family before handing a candidate to a writer. Keep failed searches distinct from mathematical impossibility. Hold the larger benchmark.

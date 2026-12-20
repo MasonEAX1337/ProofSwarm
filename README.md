@@ -11,7 +11,7 @@ ProofSwarm is a research system for finding proofs in Lean 4. The aim is to give
 
 **[Final comparison results](docs/final-panel-results.md)** · Independent writers solved 6 of 15 problems, a persistent solo writer solved 5 and ProofSwarm solved 3. All 268 completed Lean checks replayed independently. Thirteen specialist calls produced one verified helper and no completed proof that used another writer’s mathematics. The small panel and two interruptions limit generalization. Solo remains the reference strategy.
 
-**[ProofSwarm v2 development](docs/director.md)** · An AI research director selects which drafts to repair, which assumptions to challenge, when to ask for a lemma and when to stop. In the [first recovery run](docs/director.md#first-recovery-outcome), two directed repairs solved Erdős 395. A session integrity fault interrupted the third case. Historical scores stay fixed.
+**[ProofSwarm v2 development](docs/director.md)** · An AI research director selects which drafts to repair, which assumptions to challenge, when to ask for a lemma and when to stop. The [first recovery run](docs/director.md#first-recovery-outcome) solved Erdős 395 before a session interruption. The [continuation](docs/director.md#recovery-continuation-results) verified MathOverflow 486451 and left the hyperperfect case unsolved. Neither recovery demonstrated a required cross-writer lemma. Historical scores stay fixed.
 
 ## What should the next unit of compute buy?
 
