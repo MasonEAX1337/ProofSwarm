@@ -1,3 +1,4 @@
+import { schema, type Format as ResearchFormat } from '../../server/campaign/director-schema.ts'
 // One local app-server per ephemeral writer. No session files, history import,
 // API credentials, external tools, model fallback or shared directories.
 import assert from 'node:assert/strict'
@@ -108,8 +109,9 @@ const config = [
   ),
 ]
 export type Format = 'original' | 'attempt' | 'rated'
-type WriterFormat = Format | 'tactics' | 'partial'
+type WriterFormat = ResearchFormat | Format | 'tactics' | 'partial'
 export function formatSchema(format: WriterFormat) {
+  if (format === 'director' || format === 'researcher') return schema(format)
   // The transfer checker supplies := by. Constrain just the first token,
   // allowing by_cases, by_contra and nested blocks. Keep the independent
   // server-side filter unchanged even if the provider ignores the pattern.

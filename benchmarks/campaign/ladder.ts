@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, readdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { independent as isolated } from './independent.ts'
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { versions, sha, assertPinned } from '../../verifier/official/pins.ts'
 import { BudgetLedger } from '../../server/forecast/ledger.ts'
@@ -364,40 +363,8 @@ async function build(archive?: string) {
     ...common,
   }
 }
-function independent(q: Query, workerMode: Mode | undefined = mode, bounded = false): Checked {
-  const home = mkdtempSync(join(tmpdir(), 'proofswarm-lts-'))
-  try {
-    const host = execFileSync(
-      'docker',
-      ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
-      { encoding: 'utf8' },
-    ).trim()
-    assert(host.startsWith('unix://'))
-    return JSON.parse(
-      execFileSync(
-        process.execPath,
-        [
-          'benchmarks/campaign/ladder-worker.ts',
-          ...(workerMode ? [workerMode] : []),
-          ...(bounded ? ['bounded'] : []),
-        ],
-        {
-          input: JSON.stringify(q),
-          encoding: 'utf8',
-          maxBuffer: 2 ** 22,
-          timeout: 400000,
-          env: {
-            PATH: process.env.PATH,
-            HOME: home,
-            CODEX_HOME: join(home, 'codex'),
-            DOCKER_HOST: host,
-          },
-        },
-      ),
-    )
-  } finally {
-    rmSync(home, { force: true, recursive: true })
-  }
+function independent(q: Query, workerMode: Mode | undefined = mode, bounded = false) {
+  return isolated(q, workerMode, bounded)
 }
 async function exercise(t: Target) {
   // Synthetic theorem in the same imported module. No candidate solution for a panel target.

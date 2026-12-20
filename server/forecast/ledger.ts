@@ -133,9 +133,9 @@ export class BudgetLedger {
       output: (digest) => digest,
     }))
   }
-  available(campaign: string, run: string, caps: Limits, runCaps: Limits) {
+  available(campaign: string, run: string, caps: Limits, runCaps: Limits, atLastEvent = false) {
     const rows = this.events(campaign),
-      now = this.now()
+      now = atLastEvent && rows.length ? rows.at(-1)!.time : this.now()
     const global = usage(rows, caps, now),
       local = usage(forRun(rows, run), runCaps, now)
     return {

@@ -294,6 +294,11 @@ The linked specification governs the full conjunction of requirements. Passing a
 
 ## Decision log
 
+### Reopen development for [v2 recovery](director.md)
+
+The frozen comparison remains closed. The prior controller discarded a promising draft, confused fewer diagnostics with progress and sometimes disabled planning after an invalid submission. Give an AI director the mathematical choices and keep resource enforcement and acceptance in deterministic code. Rehearse on archived prefixes before live recovery. Preserve both independent openings for future fresh tasks. Require an explicit new decision before a benchmark. Record whether the director changed an attempt and whether a verified contribution survived dependency checks separately.
+
+
 | ID | Initial decision | Reason and evidence that would change it |
 | --- | --- | --- |
 | D01 | Build a campaign around an existing official target first. | The [research mechanisms](research.md) and [editor](proof-workspace.md) already exist. Add a new backend only after a reproducible failure of the existing route. |

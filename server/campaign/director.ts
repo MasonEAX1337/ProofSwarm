@@ -1,0 +1,433 @@
+import assert from 'node:assert/strict'
+import { BudgetLedger } from '../forecast/ledger.ts'
+import type { Limits } from '../forecast/policy.ts'
+import { sha } from '../../verifier/official/pins.ts'
+import {
+  model,
+  formatSchema,
+  validateTurn,
+  SessionFault,
+  meter,
+  type Turn,
+} from '../../benchmarks/minif2f/threads.ts'
+import { hash } from './manifest.ts'
+import type { Target } from './assembly.ts'
+import { replayLog } from './ladder-recovery.ts'
+import type { Card } from './director-evidence.ts'
+import { directorPrompt, researcherPrompt, parseDirection } from './director-prompts.ts'
+import type { Format, Job } from './director-schema.ts'
+import { candidate, evaluate, type Check } from './director-verify.ts'
+export type { Card }
+export const recoveryKey = 'director-recovery-01'
+export type Plan = {
+  key: string
+  cases: { target: Target; cards: Card[] }[]
+  limits: Limits
+  total: Limits
+  pins: Record<string, unknown>
+  excludedThreads?: string[]
+}
+export type IO = {
+  ask: (format: Format, prompt: string, deadline: number) => Promise<Turn>
+  check: Check
+  stopping?: () => boolean
+  admit?: () => Promise<void>
+  names?: readonly string[]
+}
+type Result = {
+  id: string
+  reason: string
+  cooperation: boolean
+  source?: string
+  contributors?: string[]
+}
+type Row = ReturnType<BudgetLedger['events']>[number]
+const tokenSlot = 65000
+// One verifier at a time. A helper can also trigger assembly, term inspection
+// and two deletion controls. Only the first complete proof needs final review.
+const secondsPerCheck = 410
+function reserve(jobs: Pick<Job, 'mode'>[]) {
+  const lemmas = jobs.filter((j) => j.mode === 'lemma').length
+  return (
+    120 +
+    secondsPerCheck *
+      (jobs.length +
+        2 * lemmas +
+        jobs.filter((j) => ['explore', 'integrate', 'repair'].includes(j.mode)).length +
+        (lemmas ? 6 : 3))
+  )
+}
+function timestamp(db: BudgetLedger, key: string) {
+  return db.events(key).at(-1)!.time
+}
+
+export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
+  const { key, limits, total } = p
+  assert.equal(db.events(key).length, 0, 'Allowance already opened')
+  const scope = hash(p)
+  const sessions = new Set<string>(),
+    workers = new Set<string>()
+  db.record(key, 'study', { plan: p, scope })
+  for (const { target: t, cards: initial } of p.cases) {
+    const cards = structuredClone(initial),
+      history: string[] = []
+    const run = t.id
+    let at = 0,
+      writers = 0
+    const record = (detail: Record<string, unknown>) => db.record(key, run, detail)
+    const available = () => db.available(key, run, total, limits, true)
+    function boundary() {
+      record({ boundary: at })
+      // Stamp the decision before computing the prompt so replay uses the same clock.
+      return available()
+    }
+    const check: Check = async (q, fresh = false) => {
+      record({ verifying: sha(q.code) })
+      assert(available().seconds >= secondsPerCheck, 'Verification reserve exhausted')
+      const data = await io.check(q, fresh).catch(() => {
+        record({ check: q, fresh, fault: 'verifier_unavailable' })
+        throw Error('Verifier unavailable')
+      })
+      record({ check: q, fresh, data })
+      assert(available().seconds >= 0 && data.source === sha(q.code))
+      for (const w of [data.worker, ...(data.probe ? [data.probe.worker] : [])]) {
+        assert(w && !workers.has(w), 'Worker reused')
+        workers.add(w)
+      }
+      return data
+    }
+    async function wave(
+      format: Format,
+      prompts: string[],
+      jobs: Job[],
+      protect: number,
+      width: number,
+    ) {
+      await io.admit?.()
+      const ticket = db.reserve({
+        campaign: key,
+        run,
+        at,
+        scope,
+        caps: total,
+        runCaps: limits,
+        width: prompts.length,
+        perCallTokens: tokenSlot,
+        minSeconds: protect + 300,
+        context: { format, prompts, jobs },
+      })
+      at += prompts.length
+      const deadline = ticket.deadline - protect * 1000
+      const answers = await Promise.all(
+        prompts.map(async (prompt, i) => {
+          try {
+            const turn = await io.ask(format, prompt, deadline)
+            validateTurn(turn.usage, turn.cumulative)
+            const { thread, turn: id, effort, model: m, schema, usage } = turn
+            if (
+              m !== model ||
+              p.excludedThreads?.includes(sha(thread)) ||
+              effort !== 'xhigh' ||
+              schema !== hash(formatSchema(format)) ||
+              ![thread, id].every((x) => /^[a-f0-9]{64}$/.test(x) && !sessions.has(x)) ||
+              thread === id
+            )
+              throw new SessionFault('identity', usage)
+            sessions.add(thread)
+            sessions.add(id)
+            const accepted =
+              format === 'director'
+                ? parseDirection(turn.response, width, t, cards)
+                : candidate(t, jobs[i], turn.response)
+            // Store only validated fields. Invalid bodies are never reintroduced as instructions.
+            return {
+              tokens: usage.totalTokens,
+              evidence: { turn: { ...turn, response: accepted ? JSON.stringify(accepted) : '' } },
+            }
+          } catch (e) {
+            const u = e instanceof SessionFault ? meter.safeParse(e.usage).data : null
+            return {
+              tokens: u?.totalTokens ?? null,
+              evidence: {
+                fault: e instanceof SessionFault ? (e.issue ?? 'session') : 'transport',
+                ...(u ? { usage: u } : {}),
+              },
+            }
+          }
+        }),
+      )
+      const settled = db.settle(ticket, answers)
+      if (settled.reason) throw Error(settled.reason)
+      assert(timestamp(db, key) <= deadline + 30000, 'Session deadline')
+      return answers.map((a) => {
+        assert(a.evidence.turn, 'Session integrity failure')
+        return a.evidence.turn
+      })
+    }
+    async function solve(): Promise<Result> {
+      let fallback: Job | undefined
+      const stop = (reason: string) => ({ id: run, reason, cooperation: false })
+      while (true) {
+        const left = boundary()
+        if (io.stopping?.()) return stop('operator_stop')
+        const width = Math.min(3, left.calls - 1, Math.floor(left.tokens / tokenSlot) - 1)
+        let jobs: Job[]
+        let repairIndex = -1
+        if (fallback && width === 0) {
+          jobs = [fallback]
+          fallback = undefined
+          record({ lastCall: jobs[0] })
+        } else if (width < 1 || left.seconds < reserve([{ mode: 'repair' }]) + 750)
+          return stop('reserve')
+        else if (!cards.length) {
+          jobs = Array.from({ length: 2 }, () => ({
+            mode: 'explore',
+            sources: [],
+            obligation: '',
+            brief: 'Find an independent complete proof. Test crucial assumptions first.',
+          }))
+        } else {
+          const prompt = directorPrompt(
+            t,
+            cards,
+            { ...left, calls: left.calls - 1 },
+            width,
+            history,
+          )
+          const [director] = await wave(
+            'director',
+            [prompt],
+            [],
+            reserve([{ mode: 'repair' }]) + 420,
+            width,
+          )
+          const decision = parseDirection(director.response, width, t, cards)
+          if (!decision) return stop('invalid_direction')
+          record({ decision })
+          history.push(JSON.stringify(decision))
+          fallback = undefined
+          if (decision.lastCall !== 'none') repairIndex = Number(decision.lastCall.at(-1)) - 1
+          jobs = decision.jobs
+          if (!jobs.length) return stop('director_stop')
+        }
+        const now = boundary()
+        if (io.stopping?.()) return stop('operator_stop')
+        const protect = reserve(jobs)
+        if (
+          now.calls < jobs.length ||
+          now.tokens < jobs.length * tokenSlot ||
+          now.seconds < protect + 330
+        )
+          return stop('reserve')
+        const replies = await wave(
+          'researcher',
+          jobs.map((j) => researcherPrompt(t, cards, j)),
+          jobs,
+          protect,
+          width,
+        )
+        for (const [i, a] of replies.entries()) {
+          const n = cards.length
+          const win = await evaluate(
+            t,
+            cards,
+            jobs[i],
+            'w' + ++writers,
+            a.response,
+            a.usage.totalTokens,
+            io.names ?? [],
+            check,
+          )
+          record({ cards: cards.slice(n) })
+          if (i === repairIndex) {
+            const j = jobs[i],
+              c = cards[n]
+            const sameLemma = j.mode === 'lemma' && c.status !== 'checked'
+            fallback = {
+              mode: sameLemma ? 'lemma' : 'repair',
+              obligation: sameLemma ? j.obligation : '',
+              sources: [...j.sources, ...cards.slice(n).map((x) => x.id)],
+              brief:
+                'Final turn on this branch. Use the new diagnostics, retain valid work and correct the underlying issue. Prior assignment: ' +
+                j.brief,
+            }
+          }
+          if (win) return { id: run, reason: 'verified', ...win }
+        }
+      }
+    }
+    const result = await solve().catch((err) => {
+      record({ fault: 'campaign_interrupted' })
+      throw err
+    })
+    record({ result })
+    assert(available().seconds >= 0, 'Time overrun')
+    if (result.reason === 'operator_stop') break
+  }
+  db.record(key, 'study', { closed: scope })
+  return report(db, key)
+}
+
+export function report(db: BudgetLedger, key: string) {
+  const rows = db.events(key)
+  let calls = 0,
+    knownTokens = 0,
+    unknown = 0,
+    pending = 0,
+    cached = 0,
+    reasoning = 0,
+    directors = 0,
+    verifierMs = 0
+  const results: Result[] = []
+  const charges = new Map<
+    string,
+    {
+      id: string
+      calls: number
+      tokens: number | null
+      start: number
+      elapsedMs: number
+      verifierMs: number
+    }
+  >()
+  let fault: string | null = null
+  const decisions: { id: string; modes: string[]; reason: string }[] = []
+  let previous = 0
+  for (const r of rows) {
+    const id = r.kind === 'reserve' ? r.request.run : r.run
+    const a = charges.get(id) ?? {
+      id,
+      calls: 0,
+      tokens: 0,
+      start: r.time,
+      elapsedMs: 0,
+      verifierMs: 0,
+    }
+    if (id !== 'study') charges.set(id, a)
+    a.elapsedMs = r.time - a.start
+    if (r.kind === 'reserve') {
+      a.calls += r.request.width
+      pending += r.request.width
+      calls += r.request.width
+      if (r.request.context.format === 'director') directors++
+    } else if (r.kind === 'settle') {
+      fault ??= r.halt ?? null
+      pending -= r.charges.length
+      for (const c of r.charges) {
+        a.tokens = a.tokens === null || c.tokens === null ? null : a.tokens + c.tokens
+        if (c.tokens === null) unknown++
+        else knownTokens += c.tokens
+        const evidence = c.evidence as { turn?: Turn; usage?: Turn['usage'] }
+        const u = evidence?.turn?.usage ?? evidence?.usage
+        cached += u?.cachedInputTokens ?? 0
+        reasoning += u?.reasoningOutputTokens ?? 0
+      }
+    } else {
+      if (r.detail.fault) fault ??= String(r.detail.fault)
+      if (r.detail.result) results.push(r.detail.result as Result)
+      const d = r.detail.decision as { reason: string; jobs: Job[] }
+      if (d) decisions.push({ id: r.run, modes: d.jobs.map((j) => j.mode), reason: d.reason })
+      if (r.detail.check) {
+        verifierMs += r.time - previous
+        a.verifierMs += r.time - previous
+      }
+    }
+    previous = r.time
+  }
+  const last = rows.at(-1)
+  if (last && pending) {
+    const row = rows.findLast((x) => x.kind === 'reserve')
+    if (row?.kind === 'reserve') charges.get(row.request.run)!.tokens = null
+  }
+  return {
+    key,
+    fault,
+    assignments: Array.from(charges.values()),
+    ledger: last?.digest,
+    closed: last?.kind === 'decision' && !!last.detail.closed,
+    calls,
+    directors,
+    tokens: unknown || pending ? null : knownTokens,
+    knownTokens,
+    cached,
+    reasoning,
+    unknown,
+    pending,
+    elapsedMs: last ? last.time - rows[0].time : 0,
+    verifierMs,
+    results,
+    decisions,
+  }
+}
+
+// Replay the entire controller with archived, sanitized responses. Validate
+// causal order, prompts, reservations, charges and exact queries before Lean.
+export async function audit(
+  db: BudgetLedger,
+  p: Plan,
+  independent?: Check,
+  names: readonly string[] = [],
+) {
+  const rows = db.events(p.key)
+  const shadow: BudgetLedger = new BudgetLedger(
+    ':memory:',
+    (): number => rows[shadow.events(p.key).length]?.time ?? rows.at(-1)!.time,
+  )
+  const checks = rows.filter(
+    (e): e is Extract<Row, { kind: 'decision' }> => e.kind === 'decision' && !!e.detail.check,
+  )
+  assert(report(db, p.key).closed, 'Incomplete campaign')
+  const turns = rows.flatMap((e) =>
+    e.kind === 'settle' ? e.charges.map((c) => c.evidence!.turn as Turn) : [],
+  )
+  let i = 0
+  try {
+    await conduct(shadow, p, {
+      names,
+      stopping: () => {
+        const next = rows[shadow.events(p.key).length]
+        return (
+          next?.kind === 'decision' &&
+          (next.detail.result as Result | undefined)?.reason === 'operator_stop'
+        )
+      },
+      ask: async () => turns.shift()!,
+      check: async (q, fresh) => {
+        const r = checks[i++].detail
+        assert.deepEqual(q, r.check)
+        assert.equal(fresh, r.fresh)
+        return r.data as Awaited<ReturnType<Check>>
+      },
+    })
+    assert.equal(
+      shadow.events(p.key).at(-1)?.digest,
+      rows.at(-1)?.digest,
+      'Ledger reconstruction mismatch',
+    )
+  } finally {
+    shadow.close()
+  }
+  const workers = new Set(
+    checks.flatMap((r) => {
+      const v = r.detail.data as Awaited<ReturnType<Check>>
+      return [v.worker, v.probe?.worker]
+    }),
+  )
+  const receipts = []
+  if (independent)
+    for (const r of checks) {
+      const old = r.detail.data as Awaited<ReturnType<Check>>
+      const v = await independent(r.detail.check as Parameters<Check>[0], true)
+      for (const w of [v.worker, ...(v.probe ? [v.probe.worker] : [])]) {
+        assert(w && !workers.has(w))
+        workers.add(w)
+      }
+      assert.equal(v.source, old.source)
+      assert.equal(v.ok, old.ok)
+      assert.equal(v.used, old.used)
+      assert.equal(!!v.memory, !!old.memory)
+      assert.equal(replayLog(v.log), replayLog(old.log))
+      receipts.push(v)
+    }
+  return { ledger: rows.at(-1)!.digest, receipts }
+}

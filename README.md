@@ -11,6 +11,8 @@ ProofSwarm is a research system for finding proofs in Lean 4. The aim is to give
 
 **[Final comparison results](docs/final-panel-results.md)** · Independent writers solved 6 of 15 problems, a persistent solo writer solved 5 and ProofSwarm solved 3. All 268 completed Lean checks replayed independently. Thirteen specialist calls produced one verified helper and no completed proof that used another writer’s mathematics. The small panel and two interruptions limit generalization. Solo remains the reference strategy.
 
+**[ProofSwarm v2 development](docs/director.md)** · An AI research director selects which drafts to repair, which assumptions to challenge, when to ask for a lemma and when to stop. The next gate is recovery from archived failures. Historical scores stay fixed.
+
 ## What should the next unit of compute buy?
 
 Suppose three attempts at a theorem fail. One found a promising reduction, another proved a prerequisite, and the third hit a misspelled Mathlib name. A useful system would check whether the prerequisite closes the reduction, try the cheap name repair locally, and spend the next long reasoning session on the remaining mathematical gap.

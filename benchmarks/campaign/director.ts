@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { assertPinned } from '../../verifier/official/pins.ts'
+import { BudgetLedger } from '../../server/forecast/ledger.ts'
+import { signedIn } from '../../server/adapters.ts'
+import { runner } from '../../server/campaign/service.ts'
+import { policy } from '../../server/campaign/capability-lean.ts'
+import { root, read, retain } from '../../server/campaign/store.ts'
+import { hash } from '../../server/campaign/manifest.ts'
+import {
+  audit,
+  conduct,
+  report,
+  recoveryKey as key,
+  type Plan,
+  type IO,
+} from '../../server/campaign/director.ts'
+import { runCheck, preflight } from '../../server/campaign/ladder-lean.ts'
+import { replayLog } from '../../server/campaign/ladder-recovery.ts'
+import { writerProcess } from '../minif2f/threads.ts'
+import { inventoryNames } from './solo-first.ts'
+import { archive, regression } from './director-history.ts'
+import { independent } from './independent.ts'
+
+const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
+const dir = join(root, key),
+  folder = join(root, 'checks', 'director-v2')
+const drain = join(dir, 'stop.json')
+function stop() {
+  const r = report(db, key)
+  assert(r.ledger && !r.closed && runner(db).owner() === key)
+  retain(drain, { stop: true })
+  return { draining: true }
+}
+const [command = 'status', seal, ...extra] = process.argv.slice(2)
+const limits = { calls: 5, tokens: 325000, seconds: 7200 }
+const total = { calls: 20, tokens: 1300000, seconds: 28800 }
+const version = () =>
+  policy([
+    'benchmarks/campaign/director.ts',
+    'benchmarks/campaign/director-history.ts',
+    'benchmarks/campaign/solo-first.ts',
+    'server/campaign/final-evaluation.ts',
+    'server/campaign/manifest.ts',
+    'benchmarks/campaign/independent.ts',
+    'benchmarks/campaign/ladder-worker.ts',
+    ...[
+      'director',
+      'director-verify',
+      'director-prompts',
+      'director-evidence',
+      'director-schema',
+      'assembly',
+      'ladder-lean',
+      'ladder-recovery',
+      'solo-first',
+    ].map((s) => 'server/campaign/' + s + '.ts'),
+  ])
+const verify: IO['check'] = async (q, fresh) =>
+  fresh ? independent(q, 'adaptive', true) : runCheck(q, 'adaptive', true)
+const ask: IO['ask'] = async (format, text, deadline) => {
+  const writer = writerProcess('xhigh', format)
+  try {
+    await writer.open()
+    const ms = deadline - Date.now()
+    assert(ms > 0)
+    return await writer.ask(text, ms)
+  } finally {
+    writer.close()
+  }
+}
+function clean() {
+  assert.equal(
+    execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }),
+    '',
+    'Uncommitted files',
+  )
+}
+async function run() {
+  const names = inventoryNames()
+  const { cases, controls, sealed, excludedThreads } = archive(db, names)
+  assertPinned()
+  if (command === 'audit' || command === 'replay') {
+    const plan: Plan = read(join(dir, 'manifest.json'))
+    assert.deepEqual(plan.cases, cases)
+    assert.deepEqual(plan.excludedThreads, excludedThreads)
+    assert.equal(plan.pins.names, hash(names))
+    assert.equal(plan.pins.controls, hash(controls))
+    assert.deepEqual(plan.pins.sealed, sealed)
+    assert.deepEqual(read(join(dir, 'events.json')), db.events(key))
+    assert.equal(plan.key, key)
+    assert.deepEqual(plan.limits, limits)
+    assert.deepEqual(plan.total, total)
+    const data = await audit(db, plan, command === 'replay' ? verify : undefined, names)
+    if (command === 'replay') retain(join(dir, 'replay-' + hash(data) + '.json'), data)
+    return { ledger: data.ledger, checks: data.receipts.length, receipt: hash(data), calls: 0 }
+  }
+  const runtime = version()
+  const plan: Plan = {
+    key,
+    cases,
+    excludedThreads,
+    limits,
+    total,
+    pins: { runtime, sealed, controls: hash(controls), names: hash(names) },
+  }
+  const path = join(folder, hash(plan) + '.json')
+  assert(!db.events(key).length && !existsSync(dir), 'Already opened')
+  if (command === 'rehearse') {
+    clean()
+    const controlsReport = regression(db, names)
+    assert.equal(controlsReport.failures, 12)
+    assert.equal(controlsReport.acceptedControls, 10)
+    mkdirSync(folder, { recursive: true, mode: 0o700 })
+    const targets = []
+    for (const { target: t } of cases) {
+      console.error('Controls', t.id)
+      targets.push(await preflight(t, 'adaptive', t.goal.includes('Type*')))
+    }
+    const checks = []
+    for (const { check: q, data: v } of controls) {
+      console.error('Replay', q.id, q.kind)
+      const r = await verify(q, true)
+      assert(r.source === v.source && r.ok === v.ok && r.worker !== v.worker)
+      assert.equal(replayLog(r.log), replayLog(v.log))
+      checks.push(r)
+    }
+    clean()
+    assert.deepEqual(runtime, version())
+    const evidence = { plan, targets, checks, controlsReport }
+    const digest = hash(evidence)
+    retain(join(folder, digest + '.json'), evidence)
+    retain(path, { scope: hash(plan) })
+    return {
+      scope: hash(plan),
+      seal: digest,
+      limits,
+      total,
+      targets: targets.length,
+      checks: checks.length,
+      calls: 0,
+    }
+  }
+  assert(command === 'start' && seal && /^[0-9a-f]{64}$/.test(seal))
+  const evidence = read(join(folder, seal + '.json'))
+  assert(
+    hash(evidence) === seal &&
+      read(path).scope === hash(plan) &&
+      hash(evidence.plan) === hash(plan),
+  )
+  assert(evidence.targets.length === cases.length && evidence.checks.length === controls.length)
+  async function admit() {
+    clean()
+    assertPinned()
+    assert.deepEqual(version(), runtime)
+    assert(!process.env.CI && (await signedIn()), 'ChatGPT authentication required')
+  }
+  await admit()
+  mkdirSync(dir, { mode: 0o700 })
+  retain(join(dir, 'manifest.json'), plan)
+  try {
+    const result = await conduct(db, plan, {
+      ask,
+      check: verify,
+      names,
+      admit,
+      stopping: () => existsSync(drain),
+    })
+    await audit(db, plan, undefined, names)
+    return result
+  } finally {
+    retain(join(dir, 'events.json'), db.events(key))
+  }
+}
+try {
+  assert(!extra.length && (command === 'start' ? !!seal : !seal))
+  console.log(
+    JSON.stringify(
+      command === 'status'
+        ? report(db, key)
+        : command === 'stop'
+          ? stop()
+          : command === 'regression'
+            ? regression(db, inventoryNames())
+            : await runner(db).run(key, run),
+      null,
+      2,
+    ),
+  )
+} finally {
+  db.close()
+}

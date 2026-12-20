@@ -75,7 +75,13 @@ export function replacement(missing: string, names: readonly string[]) {
 
 // Work only on a canonical direct submission with one exact source location.
 // Never edit the wrapper, substitute a second name or credit an unchecked patch.
-export function repairCandidate(t: Target, code: string, log: string, names: readonly string[]) {
+export function repairCandidate(
+  t: Target,
+  code: string,
+  log: string,
+  names: readonly string[],
+  project = false,
+) {
   if (!errorCount(log, true)) return null
   const refs = [
     ...log.matchAll(
@@ -104,7 +110,9 @@ export function repairCandidate(t: Target, code: string, log: string, names: rea
   if (body.split(from).length !== 2) return null
   try {
     if (code !== direct(t, body)) return null
-    const to = replacement(from, names)
+    const base = project ? from.replace(/\.(mp|mpr)$/, '') : from
+    const found = replacement(base, names)
+    const to = found && found + from.slice(base.length)
     if (!to) return null
     const patched = direct(t, body.replace(from, to))
     if (patched !== code.replace(from, to)) return null

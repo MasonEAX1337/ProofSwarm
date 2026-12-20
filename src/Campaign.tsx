@@ -1,3 +1,4 @@
+import type { report as directorReport } from '../server/campaign/director.ts'
 import type { recoveredProof } from '../server/campaign/recover.ts'
 import type { summary as transferSummary } from '../server/campaign/transfer-evidence.ts'
 import { useEffect, useState } from 'react'
@@ -24,7 +25,9 @@ import './campaign.css'
 
 type Transfer = NonNullable<ReturnType<typeof transferSummary>>
 type Recovery = NonNullable<ReturnType<typeof recoveredProof>>
+type DirectorReport = ReturnType<typeof directorReport>
 type Data = {
+  director?: DirectorReport
   recovered?: Recovery | null
   run: View | null
   owner: string | null
@@ -33,6 +36,75 @@ type Data = {
 const count = (n: number | null) => (n === null ? 'Unknown' : n.toLocaleString('en-US'))
 const duration = (s: number) => Math.floor(Math.round(s) / 60) + 'm ' + (Math.round(s) % 60) + 's'
 const words = (s: string) => s.replaceAll('_', ' ')
+function DirectorPanel({ r, active }: { r: DirectorReport; active: boolean }) {
+  const label = r.fault
+    ? words(r.fault)
+    : r.closed
+      ? 'Closed'
+      : active
+        ? r.pending
+          ? 'Model active'
+          : 'Verifying'
+        : 'Interrupted'
+  return (
+    <section className="panel cPanel">
+      <div className="pageHead">
+        <div className="cKicker">
+          <Waypoints />
+          ProofSwarm v2 · Development
+        </div>
+        <div className="cPill">{label}</div>
+      </div>
+      <h2>Research director</h2>
+      <p>
+        Recovery from archived failures. Each assignment includes the cost of direction and every
+        writer. Historical scores stay separate.
+      </p>
+      <div className="cLine">
+        <span>
+          {r.results.filter((x) => x.reason === 'verified').length} verified · {r.results.length}{' '}
+          finished
+        </span>
+        <span>
+          {r.directors} director calls · {r.calls - r.directors} writer calls
+        </span>
+        <span>{count(r.tokens)} tokens</span>
+        <span>{duration(r.elapsedMs / 1000)} through last event</span>
+      </div>
+      {r.assignments.map((a) => {
+        const result = r.results.find((x) => x.id === a.id)
+        return (
+          <details key={a.id}>
+            <summary>
+              {a.id.split('.')[0]} · {result ? words(result.reason) : label} · {a.calls} calls
+            </summary>
+            <p>
+              {count(a.tokens)} tokens · {duration(a.elapsedMs / 1000)} elapsed ·{' '}
+              {duration(a.verifierMs / 1000)} in Lean
+            </p>
+            {r.decisions
+              .filter((d) => d.id === a.id)
+              .map((d, i) => (
+                <p key={i}>
+                  <strong>{d.modes.join(' + ') || 'Stop'}</strong> · {d.reason}
+                </p>
+              ))}
+            {result?.source && (
+              <>
+                <p>
+                  {result.cooperation
+                    ? 'Shared lemma required by the verified proof'
+                    : 'No verified cross-writer dependency established'}
+                </p>
+                <code>SHA-256 {result.source}</code>
+              </>
+            )}
+          </details>
+        )
+      })}
+    </section>
+  )
+}
 function RecoveredProof({ r }: { r: Recovery }) {
   const label = r.id.replace(
     /^putnam_(\d+)_(\w\d)$/,
@@ -477,15 +549,18 @@ export function CampaignPage({ state, settings }: { state: State; settings: () =
             : 'Awaiting resume'
   return (
     <div className="campaign">
-      {(data?.transfer || data?.recovered) && !fault && (
+      {(data?.director?.ledger || data?.transfer || data?.recovered) && !fault && (
         <>
           <h1>Research campaigns</h1>
+          {data.director?.ledger && (
+            <DirectorPanel r={data.director} active={data.owner === data.director.key} />
+          )}
           {data.recovered && <RecoveredProof r={data.recovered} />}
           {data.transfer && <TransferPanel result={data.transfer} owner={owner ?? null} />}
         </>
       )}
       <div className="pageHead">
-        {(data?.transfer || data?.recovered) && !fault ? (
+        {(data?.director?.ledger || data?.transfer || data?.recovered) && !fault ? (
           <h2>C1 · Original campaign</h2>
         ) : (
           <h1>Research campaign</h1>
