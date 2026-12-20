@@ -83,6 +83,15 @@ function DirectorPanel({
         <span>{count(r.tokens)} tokens</span>
         <span>{duration(r.elapsedMs / 1000)} through last event</span>
       </div>
+      {(r.experiments.completed > 0 ||
+        r.experiments.incomplete > 0 ||
+        r.experiments.denied > 0) && (
+        <p>
+          Numerical experiments · {r.experiments.completed} completed · {r.experiments.incomplete}{' '}
+          incomplete · {r.experiments.denied} denied · {count(r.experiments.steps)} steps ·{' '}
+          {count(r.experiments.elapsedMs)} ms
+        </p>
+      )}
       {r.assignments.map((a) => {
         const result = r.results.find((x) => x.id === a.id)
         return (

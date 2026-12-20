@@ -15,6 +15,7 @@ export type Card = {
     | 'conditional'
     | 'checked'
     | 'challenge'
+    | 'experiment'
     | 'verified'
     | 'memory'
   proof?: string

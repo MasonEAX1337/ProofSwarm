@@ -119,3 +119,49 @@ Direction used 77,351 tokens and writing used 163,895. Of the 93,774 input token
 The interrupted attempt remains charged separately. MathOverflow cost 243,010 tokens across its two attempts. Across both recovery runs, including the interruption, the total was 22 calls, 551,493 tokens and 1h 39m 11s. These totals exclude prior development prefixes and subsequent offline review. They describe recovery on exposed problems with unequal opportunities. They do not change the original scores or establish a cooperation advantage.
 
 **Next decision.** Test whether a bounded exact arithmetic search can supply a valid witness before allocating further model calls to formalization. Require the defining equality and exclusion from the proposed family before handing a candidate to a writer. Keep failed searches distinct from mathematical impossibility. Hold the larger benchmark.
+
+## Bounded numerical experiments
+
+**The hyperperfect case remains unsolved.** Two offline searches agreed on the five values satisfying the equation for $1 < n \le 10^{18}$. Every value belongs to the proposed family. The target asks for an exception, so none can finish the proof. This evidence covers a finite range only. It does not establish the universal statement or its negation.
+
+| Test | Observation |
+| --- | --- |
+| Replay three archived numerical suggestions | Two fail the divisor equation. The third, 2,133, is a family member with $m=3$. |
+| Direct proper-divisor sieve through 200,000 | Matches the search, including endpoint tests |
+| Search by count of distinct primes through $10^{18}$ | 161,099,947 work steps in 5.58 seconds |
+| Separate traversal of prime-power prefixes through $10^{18}$ | 37,906,190 visited prefixes in 9.38 seconds |
+| Exact hits in both traversals | 21, 2,133, 19,521, 176,661 and 129,127,041, with $m=1,3,4,5,8$ respectively |
+
+Times are from one local run. The traversals count different operations. Both use the divisor-sum identity and ordering of prime factors. The second uses its own sieve, an exact geometric bound and direct prime-power sums. The primary search also checks every hit by pairing divisors. These checks are computational. No candidate reached Lean, no additional model calls or tokens were used and no new cooperation was tested. The original ledgers remain closed.
+
+### Reproduce offline
+
+Use Node.js 24.6+ with installed dependencies. The benchmark runs both traversals. Only the archive command needs the local sealed continuation history.
+
+```sh
+npm run experiment -- benchmark
+npm run experiment -- archive
+npm run experiment -- '{"kind":"check","n":"2133"}'
+npm run experiment -- '{"kind":"search","limit":"1000000","steps":100000}'
+npm run experiment -- '{"kind":"counterexample","vars":["x"],"premises":[["lt",0,"x"]],"goal":["lt","x",4],"steps":64}'
+node --test tests/experiments.test.ts
+```
+
+### What the agents can ask
+
+Phase-aware plans can opt into a campaign-wide request and work limit. The configured recovery design allows six requests and 200 million steps total. It pins the archived target by digest and requests an opening search with up to 165 million steps before the first director decision on that target. The opening draws on the same pool. Existing plans without this field retain their original prompts. No new live run is enabled by a previous grant.
+
+- A director can put `experiment` followed by a space and one JSON object on the first line of a job brief. The controller runs it before dispatch and attaches the result to that job. A sibling gets no copy.
+- A writer can put the same request in `finding` with an empty proof and no facts. This consumes a normal writer call. The next decision can use the result. There is no automatic follow-up call.
+- `check` accepts positive decimal strings through $10^{12}$. `search` accepts an inclusive upper bound through $10^{18}$. `counterexample` uses the existing typed arithmetic evaluator on up to six naturals in 0 through 64 with a maximum of 10,000 nodes. The example above returns $x=4$.
+- The interface accepts data only. The ledger records requests, results, steps and timestamps. Audit recomputes the results and reconstructs the prompts. A completed search with no witness is distinct from depletion, unsupported arithmetic or a denied request. Numerical results are advisory. They cannot certify a lemma, prove a goal or earn cooperation credit.
+
+### Why the range is searchable
+
+For $n>1$, let $\sigma(n)$ include $n$ itself. The target equation becomes $2\sigma(n)=3n+1$, so $n$ is odd. Write a prefix of its increasing prime powers as $A$, put $B=2\sigma(A)$ and $D=3A-B$. When appending copies of a new prime $q$, the residual starts at $D$ and each copy sends $d$ to $qd-B$ with the same prefix $B$. The final residual must be $-1$. A nonpositive residual before the end makes that impossible. Also, for a prefix of complete prime powers, $B$ divides the final divisor sum doubled, so it must be coprime to $3n$.
+
+For the final prime to exponent one, $q=(B-1)/D$. For a repeated final prime, the first residual must lie strictly between zero and $D$, since a nondecreasing residual could never reach $-1$. Hence only $q=\lfloor B/D\rfloor+1$ needs testing in that case. The search checks integrality, primality, ordering, powers and the inclusive size bound.
+
+If $k$ distinct primes remain and the smallest is $p$, their combined divisor-sum ratio is below $(p/(p-1))^k$. Reaching the target requires $(1-1/p)^k < B/(3A)$. Bernoulli's inequality gives $pD<3Ak$. When $k\ge3$, $p^3\le n$. When $k=2$, $p<6A$ and $Ap^2\le n$, so $p^3<6n$. A sieve through two million therefore covers all nonterminal primes in this range. The control also enumerates repeated last primes directly, for which $p<3A$ and $Ap^2\le n$.
+
+**Next decision.** Hold further formalization calls on this case. Pursue a structural construction or a new restriction on possible factors beyond the checked range. Require an independently checked divisor sum and family exclusion before asking a writer to formalize a numerical witness.

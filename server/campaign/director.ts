@@ -18,10 +18,12 @@ import type { Card } from './director-evidence.ts'
 import { directorPrompt, researcherPrompt, parseDirection } from './director-prompts.ts'
 import type { Format, Job } from './director-schema.ts'
 import { candidate, evaluate, rejection, screen, type Check } from './director-verify.ts'
+import { TrialBudget, propose, trialGuide, writerRequest, type TrialLimits } from './trials.ts'
 export type { Card }
 export const recoveryKey = 'director-recovery-01'
 export type Plan = {
   protocol?: 'phase-aware-v1'
+  experiments?: TrialLimits
   key: string
   cases: { target: Target; cards: Card[] }[]
   limits: Limits
@@ -69,6 +71,16 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
   assert.equal(db.events(key).length, 0, 'Allowance already opened')
   const scope = hash(p)
   const revised = p.protocol === 'phase-aware-v1'
+  const lab = p.experiments ? new TrialBudget(p.experiments) : null
+  if (lab) assert(revised)
+  const opening = lab?.limits.opening
+  if (opening) {
+    const matches = p.cases.filter((c) => hash(c.target) === opening.target)
+    assert(
+      matches.length === 1 && matches[0].cards.length > 0,
+      'Expected one archived opening target',
+    )
+  }
   const issues = new Map<string, ReturnType<typeof rejection.parse>>()
   const sessions = new Set<string>(),
     workers = new Set<string>()
@@ -85,6 +97,32 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
       record({ boundary: at })
       // Stamp the decision before computing the prompt so replay uses the same clock.
       return available()
+    }
+    function compute(
+      text: string,
+      id: string,
+      owner: 'director' | 'writer' | 'opening',
+      job: Job,
+      cost?: number,
+    ) {
+      if (!lab) return false
+      const request = propose(text)
+      if (!request) return false
+      record({ experimentStart: { id, owner, request } })
+      const result =
+        available().seconds < 60 ? { status: 'unavailable', steps: 0 } : lab.run(request)
+      record({ experiment: { id, owner, request, result } })
+      assert(available().seconds >= 0, 'Time overrun')
+      const card: Card = {
+        id,
+        mode: job.mode,
+        sources: [...job.sources],
+        status: 'experiment',
+        feedback: 'Numerical experiment only. ' + JSON.stringify({ request, result }),
+        ...(cost !== undefined ? { cost } : {}),
+      }
+      cards.push(card)
+      return true
     }
     const check: Check = async (q, fresh = false) => {
       record({ verifying: sha(q.code) })
@@ -140,14 +178,18 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
               throw new SessionFault('identity', usage)
             sessions.add(thread)
             sessions.add(id)
+            const trial = lab && format === 'researcher' ? writerRequest(turn.response) : null
             const review =
-              revised && format === 'researcher' ? screen(t, jobs[i], turn.response) : undefined
+              !trial && revised && format === 'researcher'
+                ? screen(t, jobs[i], turn.response)
+                : undefined
             const accepted =
-              format === 'director'
+              trial ??
+              (format === 'director'
                 ? parseDirection(turn.response, width, t, cards)
                 : review
                   ? review.data
-                  : candidate(t, jobs[i], turn.response)
+                  : candidate(t, jobs[i], turn.response))
             // Rejected content never enters the ledger. On replay the fixed
             // category is the only surviving observation about rejected bytes.
             let issue = review?.issue
@@ -185,6 +227,18 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
     async function solve(): Promise<Result> {
       let fallback: Job | undefined
       const stop = (reason: string) => ({ id: run, reason, cooperation: false })
+      if (opening && hash(t) === opening.target) {
+        if (io.stopping?.()) return stop('operator_stop')
+        const brief = 'experiment ' + JSON.stringify(opening.request)
+        assert(
+          compute(brief, 'x0', 'opening', {
+            mode: 'challenge',
+            sources: [],
+            brief,
+            obligation: '',
+          }),
+        )
+      }
       while (true) {
         const left = boundary()
         if (io.stopping?.()) return stop('operator_stop')
@@ -205,13 +259,9 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
             brief: 'Find an independent complete proof. Test crucial assumptions first.',
           }))
         } else {
-          const prompt = directorPrompt(
-            t,
-            cards,
-            { ...left, calls: left.calls - 1 },
-            width,
-            history,
-          )
+          const prompt =
+            (lab ? trialGuide(lab, 'brief') : '') +
+            directorPrompt(t, cards, { ...left, calls: left.calls - 1 }, width, history)
           const [director] = await wave(
             'director',
             [prompt],
@@ -225,7 +275,11 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
           history.push(JSON.stringify(decision))
           fallback = undefined
           if (decision.lastCall !== 'none') repairIndex = Number(decision.lastCall.at(-1)) - 1
-          jobs = decision.jobs
+          jobs = decision.jobs.map((job, i) => {
+            const id = 'x' + at + '-' + (i + 1)
+            if (!compute(job.brief, id, 'director', job)) return job
+            return { ...job, sources: [...job.sources, id] }
+          })
           if (!jobs.length) return stop('director_stop')
         }
         const now = boundary()
@@ -239,24 +293,31 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
           return stop('reserve')
         const replies = await wave(
           'researcher',
-          jobs.map((j) => researcherPrompt(t, cards, j, revised)),
+          jobs.map(
+            (j) => (lab ? trialGuide(lab, 'finding') : '') + researcherPrompt(t, cards, j, revised),
+          ),
           jobs,
           protect,
           width,
         )
         for (const [i, a] of replies.entries()) {
           const n = cards.length
-          const win = await evaluate(
-            t,
-            cards,
-            jobs[i],
-            'w' + ++writers,
-            a.response,
-            a.usage.totalTokens,
-            io.names ?? [],
-            check,
-            issues.get(a.turn),
-          )
+          const id = 'w' + ++writers
+          const trial = lab ? writerRequest(a.response) : null
+          const win =
+            trial && compute(trial.finding, id, 'writer', jobs[i], a.usage.totalTokens)
+              ? undefined
+              : await evaluate(
+                  t,
+                  cards,
+                  jobs[i],
+                  id,
+                  a.response,
+                  a.usage.totalTokens,
+                  io.names ?? [],
+                  check,
+                  issues.get(a.turn),
+                )
           record({ cards: cards.slice(n) })
           if (i === repairIndex) {
             const j = jobs[i],
@@ -298,6 +359,7 @@ export function report(db: BudgetLedger, key: string) {
     directors = 0,
     verifierMs = 0
   const results: Result[] = []
+  const experiments = { completed: 0, incomplete: 0, denied: 0, steps: 0, elapsedMs: 0 }
   const rejections: string[] = []
   const progress = { commentary: 0, partial: 0 }
   const charges = new Map<
@@ -349,6 +411,15 @@ export function report(db: BudgetLedger, key: string) {
         reasoning += u?.reasoningOutputTokens ?? 0
       }
     } else {
+      if (r.detail.experiment) {
+        const { result } = r.detail.experiment as { result: { status: string; steps: number } }
+        if (result.status === 'unavailable') experiments.denied++
+        else if (result.status === 'budget' || result.status === 'unsupported')
+          experiments.incomplete++
+        else experiments.completed++
+        experiments.steps += result.steps
+        experiments.elapsedMs += r.time - previous
+      }
       if (r.detail.fault) fault ??= String(r.detail.fault)
       if (r.detail.result) results.push(r.detail.result as Result)
       const d = r.detail.decision as { reason: string; jobs: Job[] }
@@ -369,6 +440,7 @@ export function report(db: BudgetLedger, key: string) {
     key,
     fault,
     assignments: Array.from(charges.values()),
+    experiments,
     progress,
     rejections,
     ledger: last?.digest,

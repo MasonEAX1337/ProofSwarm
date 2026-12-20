@@ -308,6 +308,10 @@ The frozen comparison remains closed. The prior controller discarded a promising
 | D05 | Reuse published methods selectively. | [DeepSeek-Prover-V2](https://arxiv.org/abs/2504.21801) motivates decomposition, [LEGO-Prover](https://arxiv.org/abs/2310.00656) motivates growing a checked library and [LeanDojo](https://arxiv.org/abs/2306.15626) motivates controlled retrieval evaluation. Test their relevant mechanisms under local constraints. Their benchmark results supply no expected ProofSwarm win rate. |
 | D06 | Keep v1.5.0 stable and separate campaign stages from release numbers. | A product release and a scientific claim require different evidence. Preserve [the predictive specification](predictive-search-roadmap.md) and its deployment standards. |
 
+### Check numerical assumptions before paying for formalization
+
+Three empty proof bodies on the hyperperfect case left the witness unresolved. [Bounded numerical experiments](director.md#bounded-numerical-experiments) now let the director and writers test arithmetic claims. Two offline traversals found no exception through $10^{18}$. Keep the benchmark closed. Revisit this case when a new construction or factor restriction can change the search, and verify any candidate before allocating a formalization call.
+
 ### Execution discipline
 
 - Before each milestone record the hypothesis, smallest discriminating test, predeclared decision rule, budget, expected observation and rollback. A change that cannot affect the next decision gets no experimental spend.

@@ -60,6 +60,9 @@ const version = () =>
     ...[
       'director',
       'director-continuation',
+      'experiments',
+      'trials',
+      'counterexample-search',
       'director-verify',
       'director-prompts',
       'director-evidence',
@@ -163,6 +166,22 @@ async function run() {
   const runtime = version()
   const plan: Plan = {
     ...protocol,
+    ...(follow
+      ? {
+          experiments: {
+            requests: 6,
+            work: 200_000_000,
+            opening: {
+              target: '7565719bbd37a1817b610327d3ff82e8a72851391b17fa78c9468399091f331f',
+              request: {
+                kind: 'search' as const,
+                limit: '1000000000000000000',
+                steps: 165_000_000,
+              },
+            },
+          },
+        }
+      : {}),
     key,
     cases,
     excludedThreads,
