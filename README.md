@@ -13,7 +13,7 @@ ProofSwarm is a research system for finding proofs in Lean 4. The aim is to give
 
 **[ProofSwarm v2 development](docs/director.md)** · An AI research director selects which drafts to repair, which assumptions to challenge, when to ask for a lemma and when to stop. The [first recovery run](docs/director.md#first-recovery-outcome) solved Erdős 395 before a session interruption. The [continuation](docs/director.md#recovery-continuation-results) verified MathOverflow 486451 and left the hyperperfect case unsolved. Neither recovery demonstrated a required cross-writer lemma. Historical scores stay fixed.
 
-The director and writers can now request [bounded numerical experiments](docs/director.md#bounded-numerical-experiments). Two offline searches found no exception to the hyperperfect family through $10^{18}$. Run both locally with `npm run experiment -- benchmark`.
+The director and writers can now request [bounded numerical experiments](docs/director.md#bounded-numerical-experiments). Two offline searches found no exception to the hyperperfect family through $10^{18}$. Run both locally with `npm run experiment -- benchmark`. The [structural investigation](docs/director.md#structural-investigation) generates and tests prime factor patterns with `npm run experiment -- structural`.
 
 ## What should the next unit of compute buy?
 

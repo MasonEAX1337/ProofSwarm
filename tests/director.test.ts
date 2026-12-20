@@ -371,3 +371,66 @@ test('interruption review rejects unknown spend and completed runs', async () =>
     await assert.rejects(audit(db, make(), undefined, [], 'interrupted'))
   }
 })
+
+test('structural study delivers a writer experiment and its rationale to a fresh decision without proof credit', async () => {
+  const first = { ...job('challenge'), brief: 'Develop a structure and test it.' }
+  const trial =
+    'experiment {"kind":"shape","three":[2,4],"powers":[1,1],"width":50,"steps":5000}\nCheck two-prime obstruction'
+  const { db, io, prompts } = fixture([
+    direct(first),
+    { ...response(''), finding: trial },
+    direct(),
+  ])
+  const p: Plan = {
+    ...make(),
+    protocol: 'phase-aware-v1',
+    structural: true,
+    experiments: { requests: 8, work: 200000000 },
+  }
+  const result = await conduct(db, p, io)
+  assert.match(prompts[0], /structural investigation/)
+  assert.match(prompts[1], /powers/)
+  assert.match(prompts[2], /Check two-prime obstruction/)
+  assert.match(prompts[2], /excluded/)
+  assert.equal(result.experiments.completed, 1)
+  assert.equal(result.verifierMs, 0)
+  assert.equal(result.results[0].reason, 'director_stop')
+  await audit(db, p)
+  db.close()
+})
+test('structural investigation refuses proof assignments before spending a writer call', async () => {
+  const { db, io } = fixture([direct(job())])
+  const p: Plan = {
+    ...make(),
+    protocol: 'phase-aware-v1',
+    structural: true,
+    experiments: { requests: 8, work: 200000000 },
+  }
+  const result = await conduct(db, p, io)
+  assert.equal(result.calls, 1)
+  assert.equal(result.results[0].reason, 'invalid_direction')
+  await audit(db, p)
+  db.close()
+})
+
+test('an incomplete shape window cannot count as a completed experiment', async () => {
+  const { db, io } = fixture([
+    direct(job('challenge')),
+    {
+      ...response(''),
+      finding: 'experiment {"kind":"shape","three":[8,9],"powers":[1,1,1],"width":4,"steps":50000}',
+    },
+    direct(),
+  ])
+  const p: Plan = {
+    ...make(),
+    protocol: 'phase-aware-v1',
+    structural: true,
+    experiments: { requests: 8, work: 200000000 },
+  }
+  const result = await conduct(db, p, io)
+  assert.equal(result.experiments.completed, 0)
+  assert.equal(result.experiments.incomplete, 1)
+  await audit(db, p)
+  db.close()
+})

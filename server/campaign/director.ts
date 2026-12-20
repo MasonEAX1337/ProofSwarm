@@ -15,7 +15,12 @@ import { hash } from './manifest.ts'
 import type { Target } from './assembly.ts'
 import { replayLog } from './ladder-recovery.ts'
 import type { Card } from './director-evidence.ts'
-import { directorPrompt, researcherPrompt, parseDirection } from './director-prompts.ts'
+import {
+  structuralPrompt,
+  directorPrompt,
+  researcherPrompt,
+  parseDirection,
+} from './director-prompts.ts'
 import type { Format, Job } from './director-schema.ts'
 import { candidate, evaluate, rejection, screen, type Check } from './director-verify.ts'
 import { TrialBudget, propose, trialGuide, writerRequest, type TrialLimits } from './trials.ts'
@@ -24,6 +29,7 @@ export const recoveryKey = 'director-recovery-01'
 export type Plan = {
   protocol?: 'phase-aware-v1'
   experiments?: TrialLimits
+  structural?: true
   key: string
   cases: { target: Target; cards: Card[] }[]
   limits: Limits
@@ -73,6 +79,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
   const revised = p.protocol === 'phase-aware-v1'
   const lab = p.experiments ? new TrialBudget(p.experiments) : null
   if (lab) assert(revised)
+  if (p.structural) assert(lab && p.cases.every((c) => c.cards.length > 0))
   const opening = lab?.limits.opening
   if (opening) {
     const matches = p.cases.filter((c) => hash(c.target) === opening.target)
@@ -98,6 +105,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
       // Stamp the decision before computing the prompt so replay uses the same clock.
       return available()
     }
+    let found = false
     function compute(
       text: string,
       id: string,
@@ -112,12 +120,16 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
       const result =
         available().seconds < 60 ? { status: 'unavailable', steps: 0 } : lab.run(request)
       record({ experiment: { id, owner, request, result } })
+      if (p.structural && result.status === 'candidate') found = true
       assert(available().seconds >= 0, 'Time overrun')
       const card: Card = {
         id,
         mode: job.mode,
         sources: [...job.sources],
         status: 'experiment',
+        ...(p.structural && owner === 'writer'
+          ? { finding: text.split('\n').slice(1).join('\n') }
+          : {}),
         feedback: 'Numerical experiment only. ' + JSON.stringify({ request, result }),
         ...(cost !== undefined ? { cost } : {}),
       }
@@ -178,7 +190,8 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
               throw new SessionFault('identity', usage)
             sessions.add(thread)
             sessions.add(id)
-            const trial = lab && format === 'researcher' ? writerRequest(turn.response) : null
+            const trial =
+              lab && format === 'researcher' ? writerRequest(turn.response, p.structural) : null
             const review =
               !trial && revised && format === 'researcher'
                 ? screen(t, jobs[i], turn.response)
@@ -240,6 +253,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
         )
       }
       while (true) {
+        if (found) return stop('numerical_candidate')
         const left = boundary()
         if (io.stopping?.()) return stop('operator_stop')
         const width = Math.min(3, left.calls - 1, Math.floor(left.tokens / tokenSlot) - 1)
@@ -261,7 +275,13 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
         } else {
           const prompt =
             (lab ? trialGuide(lab, 'brief') : '') +
-            directorPrompt(t, cards, { ...left, calls: left.calls - 1 }, width, history)
+            (p.structural ? structuralPrompt : directorPrompt)(
+              t,
+              cards,
+              { ...left, calls: left.calls - 1 },
+              width,
+              history,
+            )
           const [director] = await wave(
             'director',
             [prompt],
@@ -270,16 +290,22 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
             width,
           )
           const decision = parseDirection(director.response, width, t, cards)
-          if (!decision) return stop('invalid_direction')
+          if (
+            !decision ||
+            (p.structural &&
+              (decision.lastCall !== 'none' || decision.jobs.some((j) => j.mode !== 'challenge')))
+          )
+            return stop('invalid_direction')
           record({ decision })
           history.push(JSON.stringify(decision))
           fallback = undefined
           if (decision.lastCall !== 'none') repairIndex = Number(decision.lastCall.at(-1)) - 1
           jobs = decision.jobs.map((job, i) => {
             const id = 'x' + at + '-' + (i + 1)
-            if (!compute(job.brief, id, 'director', job)) return job
+            if (found || !compute(job.brief, id, 'director', job)) return job
             return { ...job, sources: [...job.sources, id] }
           })
+          if (found) return stop('numerical_candidate')
           if (!jobs.length) return stop('director_stop')
         }
         const now = boundary()
@@ -294,7 +320,11 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
         const replies = await wave(
           'researcher',
           jobs.map(
-            (j) => (lab ? trialGuide(lab, 'finding') : '') + researcherPrompt(t, cards, j, revised),
+            (j) =>
+              (lab ? trialGuide(lab, 'finding') : '') +
+              (p.structural
+                ? structuralPrompt(t, cards, now, width, history, j)
+                : researcherPrompt(t, cards, j, revised)),
           ),
           jobs,
           protect,
@@ -303,7 +333,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
         for (const [i, a] of replies.entries()) {
           const n = cards.length
           const id = 'w' + ++writers
-          const trial = lab ? writerRequest(a.response) : null
+          const trial = lab ? writerRequest(a.response, p.structural) : null
           const win =
             trial && compute(trial.finding, id, 'writer', jobs[i], a.usage.totalTokens)
               ? undefined
@@ -332,6 +362,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
                 j.brief,
             }
           }
+          if (found) return stop('numerical_candidate')
           if (win) return { id: run, reason: 'verified', ...win }
         }
       }
@@ -414,7 +445,11 @@ export function report(db: BudgetLedger, key: string) {
       if (r.detail.experiment) {
         const { result } = r.detail.experiment as { result: { status: string; steps: number } }
         if (result.status === 'unavailable') experiments.denied++
-        else if (result.status === 'budget' || result.status === 'unsupported')
+        else if (
+          result.status === 'window' ||
+          result.status === 'budget' ||
+          result.status === 'unsupported'
+        )
           experiments.incomplete++
         else experiments.completed++
         experiments.steps += result.steps

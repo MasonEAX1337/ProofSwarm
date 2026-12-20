@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { assertPinned } from '../../verifier/official/pins.ts'
+import { assertPinned, sha } from '../../verifier/official/pins.ts'
 import { BudgetLedger } from '../../server/forecast/ledger.ts'
 import { signedIn } from '../../server/adapters.ts'
 import { runner } from '../../server/campaign/service.ts'
@@ -20,6 +20,9 @@ import {
 import {
   continuation,
   continuationKey,
+  structuralKey,
+  structuralHistory,
+  previous,
   verifyParent,
   parent,
 } from '../../server/campaign/director-continuation.ts'
@@ -28,13 +31,15 @@ import { replayLog } from '../../server/campaign/ladder-recovery.ts'
 import { writerProcess } from '../minif2f/threads.ts'
 import { inventoryNames } from './solo-first.ts'
 import { archive, regression } from './director-history.ts'
+import { study, summaryCard, certificateQueries } from './structure-study.ts'
 import { independent } from './independent.ts'
 
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const args = process.argv.slice(2)
-const follow = args[0] === 'continuation'
+const structural = args[0] === 'structural'
+const follow = structural || args[0] === 'continuation'
 if (follow) args.shift()
-const key = follow ? continuationKey : recoveryKey
+const key = structural ? structuralKey : follow ? continuationKey : recoveryKey
 const dir = join(root, key),
   folder = join(root, 'checks', 'director-v2')
 const drain = join(dir, 'stop.json')
@@ -51,6 +56,8 @@ const originalTotal = { calls: 20, tokens: 1300000, seconds: 28800 }
 const version = () =>
   policy([
     'benchmarks/campaign/director.ts',
+    'benchmarks/campaign/structure-study.ts',
+    'benchmarks/campaign/structure-control.ts',
     'benchmarks/campaign/director-history.ts',
     'benchmarks/campaign/solo-first.ts',
     'server/campaign/final-evaluation.ts',
@@ -61,6 +68,7 @@ const version = () =>
       'director',
       'director-continuation',
       'experiments',
+      'structure',
       'trials',
       'counterexample-search',
       'director-verify',
@@ -112,19 +120,47 @@ async function run() {
       read(join(base, 'interrupted-replay-' + parent.replay + '.json')),
       names,
     )
-    if (command === 'rehearse') scope = argument
+    if (structural) {
+      const history = join(root, continuationKey)
+      const prior: Plan = read(join(history, 'manifest.json'))
+      assert.deepEqual(prior.excludedThreads, excludedThreads)
+      assert.deepEqual(prior.cases, archived.cases.slice(2))
+      assert.deepEqual(read(join(history, 'events.json')), db.events(continuationKey))
+      excludedThreads = await structuralHistory(
+        db,
+        prior,
+        read(join(history, 'replay-' + previous.replay + '.json')),
+        names,
+      )
+      scope = 'structural'
+    } else if (command === 'rehearse') scope = argument
     else if (command === 'start') {
       assert(seal && /^[0-9a-f]{64}$/.test(seal))
       scope = read(join(folder, seal + '.json')).plan.pins.scope
     } else scope = read(join(dir, 'manifest.json')).pins.scope
-    assert(scope === 'both' || scope === 'untouched')
+    assert(structural ? scope === 'structural' : scope === 'both' || scope === 'untouched')
   }
-  const { cases, limits, total } = scope
-    ? continuation(archived.cases, scope)
-    : { cases: archived.cases, limits: originalLimits, total: originalTotal }
+  const offline = structural ? study() : undefined
+  const ceiling = { calls: 6, tokens: 390000, seconds: 7200 }
+  const { cases, limits, total } = offline
+    ? {
+        cases: [{ target: archived.cases[3].target, cards: [summaryCard(offline)] }],
+        limits: ceiling,
+        total: ceiling,
+      }
+    : scope
+      ? continuation(archived.cases, scope)
+      : { cases: archived.cases, limits: originalLimits, total: originalTotal }
   const controls = archived.controls.filter((r) => cases.some((c) => c.target.id === r.check.id))
   const protocol = follow ? { protocol: 'phase-aware-v1' as const } : {}
-  const origin = follow ? { scope, parent } : {}
+  const structuralPolicy = offline
+    ? { structural: true as const, experiments: { requests: 8, work: 200000000 } }
+    : null
+  const origin = offline
+    ? { scope, parent, previous, survey: hash(offline) }
+    : follow
+      ? { scope, parent }
+      : {}
   const interrupted = command === 'audit-interrupted' || command === 'replay-interrupted'
   const replay = command === 'replay' || command === 'replay-interrupted'
   if (command === 'audit' || replay || interrupted) {
@@ -133,6 +169,12 @@ async function run() {
       assert.equal(plan.protocol, protocol.protocol)
       assert.deepEqual(plan.pins.parent, parent)
       assert.equal(plan.pins.scope, scope)
+    }
+    if (offline) {
+      assert.equal(plan.structural, true)
+      assert.deepEqual(plan.experiments, structuralPolicy!.experiments)
+      assert.equal(plan.pins.survey, hash(offline))
+      assert.deepEqual(plan.pins.previous, previous)
     }
     assert.deepEqual(plan.cases, cases)
     assert.deepEqual(plan.excludedThreads, excludedThreads)
@@ -163,25 +205,57 @@ async function run() {
       calls: 0,
     }
   }
+  if (command === 'certificates') {
+    assert(offline)
+    const batch = certificateQueries(cases[0].target, offline)
+    const start = Date.now()
+    const checks = []
+    const workers = new Set<string>()
+    mkdirSync(folder, { recursive: true, mode: 0o700 })
+    for (const [q, fresh] of [
+      [batch.positive, false],
+      [batch.positive, true],
+      [batch.negative, true],
+    ] as const) {
+      const v = await verify(q, fresh)
+      const evidence = { survey: hash(offline), q, fresh, v }
+      const receipt = hash(evidence)
+      retain(join(folder, 'modular-' + receipt + '.json'), evidence)
+      assert.equal(v.source, sha(q.code))
+      assert(v.worker && !workers.has(v.worker))
+      workers.add(v.worker)
+      assert.equal(v.ok, q === batch.positive, v.log.slice(0, 1000))
+      if (!v.ok) assert(v.log.includes('unsolved goals'))
+      checks.push(receipt)
+    }
+    return {
+      scope: 'modular implications only',
+      count: batch.count,
+      checks,
+      calls: 0,
+      elapsedMs: Date.now() - start,
+    }
+  }
   const runtime = version()
   const plan: Plan = {
     ...protocol,
-    ...(follow
-      ? {
-          experiments: {
-            requests: 6,
-            work: 200_000_000,
-            opening: {
-              target: '7565719bbd37a1817b610327d3ff82e8a72851391b17fa78c9468399091f331f',
-              request: {
-                kind: 'search' as const,
-                limit: '1000000000000000000',
-                steps: 165_000_000,
+    ...(structuralPolicy ??
+      (follow
+        ? {
+            experiments: {
+              requests: 6,
+              work: 200_000_000,
+              opening: {
+                target: '7565719bbd37a1817b610327d3ff82e8a72851391b17fa78c9468399091f331f',
+                request: {
+                  kind: 'search' as const,
+                  limit: '1000000000000000000',
+                  steps: 165_000_000,
+                },
               },
             },
-          },
-        }
-      : {}),
+          }
+        : {})),
     key,
     cases,
     excludedThreads,
@@ -212,7 +286,7 @@ async function run() {
     }
     clean()
     assert.deepEqual(runtime, version())
-    const evidence = { plan, targets, checks, controlsReport }
+    const evidence = { plan, targets, checks, controlsReport, ...(offline ? { offline } : {}) }
     const digest = hash(evidence)
     retain(join(folder, digest + '.json'), evidence)
     retain(path, { scope: hash(plan) })
@@ -238,6 +312,7 @@ async function run() {
     clean()
     assertPinned()
     assert.deepEqual(version(), runtime)
+    if (structural) assert.equal(db.events(continuationKey).at(-1)?.digest, previous.ledger)
     if (follow) assert.equal(db.events(recoveryKey).at(-1)?.digest, parent.ledger)
     assert(!process.env.CI && (await signedIn()), 'ChatGPT authentication required')
   }
@@ -261,7 +336,9 @@ async function run() {
 try {
   assert(
     !extra.length &&
-      (command === 'start' || (follow && command === 'rehearse') ? !!argument : !argument),
+      (command === 'start' || (follow && !structural && command === 'rehearse')
+        ? !!argument
+        : !argument),
   )
   console.log(
     JSON.stringify(

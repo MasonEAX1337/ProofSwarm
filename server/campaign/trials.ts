@@ -1,3 +1,4 @@
+import { shape, probe } from './structure.ts'
 import { z } from 'zod'
 import { experiment, request, maxWork } from './experiments.ts'
 import { findWitness, instance, validateBranch, type Branch } from './counterexample-search.ts'
@@ -11,7 +12,7 @@ const counterexample = z.strictObject({
   premises: z.array(z.unknown()).max(40),
   goal: z.unknown(),
 })
-const query = z.union([request, counterexample])
+const query = z.union([request, counterexample, shape])
 export const trialLimits = z.strictObject({
   requests: z.int().min(1).max(8),
   work: z.int().min(1).max(maxWork),
@@ -70,7 +71,7 @@ export class TrialBudget {
         ...(r.status === 'found' ? { values: r.values, claim } : {}),
       }
     }
-    const r = experiment(q, remaining)
+    const r = q.kind === 'shape' ? probe(q, remaining) : experiment(q, remaining)
     this.work += r.steps
     return r
   }
@@ -92,7 +93,7 @@ export function trialGuide(b: TrialBudget, field: 'brief' | 'finding') {
   )
 }
 
-export function writerRequest(text: string) {
+export function writerRequest(text: string, preserve = false) {
   let data
   try {
     data = JSON.parse(text)
@@ -109,5 +110,9 @@ export function writerRequest(text: string) {
   )
     return null
   const q = propose(data.finding)
-  return q ? { proof: '', facts: [], finding: 'experiment ' + JSON.stringify(q) } : null
+  if (!q) return null
+  const line = 'experiment ' + JSON.stringify(q)
+  const note = preserve ? data.finding.split('\n').slice(1).join('\n').trim() : ''
+  const finding = note ? line + '\n' + note : line
+  return finding.length <= 1200 ? { proof: '', facts: [], finding } : null
 }

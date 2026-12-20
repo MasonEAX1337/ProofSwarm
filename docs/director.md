@@ -165,3 +165,35 @@ For the final prime to exponent one, $q=(B-1)/D$. For a repeated final prime, th
 If $k$ distinct primes remain and the smallest is $p$, their combined divisor-sum ratio is below $(p/(p-1))^k$. Reaching the target requires $(1-1/p)^k < B/(3A)$. Bernoulli's inequality gives $pD<3Ak$. When $k\ge3$, $p^3\le n$. When $k=2$, $p<6A$ and $Ap^2\le n$, so $p^3<6n$. A sieve through two million therefore covers all nonterminal primes in this range. The control also enumerates repeated last primes directly, for which $p<3A$ and $Ap^2\le n$.
 
 **Next decision.** Hold further formalization calls on this case. Pursue a structural construction or a new restriction on possible factors beyond the checked range. Require an independently checked divisor sum and family exclusion before asking a writer to formalize a numerical witness.
+
+## Structural investigation
+
+**Decision.** Can ProofSwarm derive a restriction on a putative two-hyperperfect exception, or produce a concrete candidate that survives independent arithmetic checks? This is an exposed development problem. Keep numerical evidence separate from formal verification and comparison scores.
+
+### Offline protocol
+
+Run `npm run experiment -- structural` to generate the factor patterns and repeat both searches without a model. The compact JSON digest covers deterministic outputs. The default ceiling is 200 million work steps across three procedures. Work counters have different meanings across procedures and do not estimate model tokens.
+
+1. Partition $n$ as $3^a$ times strictly increasing prime bases above three with positive exponents. Generate ordered exponent lists up to a total of seven prime factors including repetitions and copies of three. A pure power of three gives $2\sigma(n)=3n-1$ and cannot qualify. For each pattern, propagate pairs of possible residues for $n$ and $\sigma(n)$ modulo small integers. Discard a pattern only if no state satisfies the equation. Traverse all remaining intervals using the prefix bounds above. No size limit applies to this stage. Test a hit by trial division of the bases and an independent enumeration of the proper divisors.
+2. Independently traverse increasing prime powers without generating exponent patterns first. With $k$ remaining factors counted with multiplicity and least base $p$, their gain in the divisor-sum ratio is at most $(1+1/p)^k$. This follows by bounding the geometric sum for each exponent by the binomial expansion. Close the last single factor by exact division. Require complete status and identical hit lists before using the result in a prompt.
+3. Generate a broader survey of ordered exponents with separate branches for numbers divisible by three and those coprime to three. Test congruences first, then use bounded prime intervals. Reallocate unused work across the remaining patterns. Generate the orbit of the divisor-sum recurrence modulo three until a state repeats. Preserve the full transition cycle and distinguish truncated intervals from completed searches.
+
+A single request can be reproduced with the following command.
+
+```sh
+npm run experiment -- '{"kind":"shape","three":[1,8],"powers":[1,2],"width":128,"steps":1000000}'
+```
+
+The two endpoints of `three` specify the inclusive exponent range. The other powers appear in order of increasing prime base. Width counts integers starting at the first permitted nonfinal base at each level. An optional offset skips integers at the first nonfinal level. A skipped or truncated interval returns `window` unless a candidate or work stop intervenes. A modular exclusion applies only to the specified pattern and exponent range. No finite survey excludes every exception.
+
+### Lean controls
+
+With the pinned local history, `npm run director -- structural certificates` generates finite congruence checks for the small patterns eliminated modulo three. It combines them into a single helper under the exact two-hyperperfect hypothesis, checks the source, independently replays the same bytes and tests deletion in a third isolated worker. Receipts stay local. The helper compares the divisor sum with geometric sums on nonzero residues. Applying those identities to prime factorizations still requires a multiplicativity argument. It does not certify the two enumeration algorithms or prove the original.
+
+### Live protocol
+
+`npm run director -- structural status` reads the separate one-time ledger. `npm run director -- structural rehearse` requires private history. It authenticates the prior journals and replay, recomputes the offline study, checks the exact target and runs isolated controls. The sealed plan excludes prior sessions and supplies only the pinned statement and summarized evidence.
+
+Only a separately approved `npm run director -- structural start <seal>` may use inference. The proposed ceiling is six calls including direction, 390,000 reported tokens and two hours. Use ChatGPT-authenticated Codex only, up to three concurrent writers and one verifier. Reserve each wave and allow post-call metering. Preserve the existing integrity and accounting stops. Stop on a checked numerical candidate, a director stop, invalid direction, operator stop or insufficient reserve. No retries or substitutions.
+
+The director assigns challenges to develop and test structural arguments. Each writer may return one data-only experiment and a short explanation. The director can share selected results in another round. The live arithmetic pool permits eight requests and 200 million steps. A proof assignment is outside this investigation. Audit recomputes the offline evidence and all subsequent experiments. Use the same command prefix for `stop`, `audit` and `replay`. A candidate requires independent review and a separate formalization decision. No automated publication.

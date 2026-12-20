@@ -6,6 +6,7 @@ import { experiment, maxWork } from '../../server/campaign/experiments.ts'
 import { TrialBudget, propose } from '../../server/campaign/trials.ts'
 import { hash } from '../../server/campaign/manifest.ts'
 import type { Plan } from '../../server/campaign/director.ts'
+import { study } from './structure-study.ts'
 import { crossCheck } from './experiment-control.ts'
 
 function archive() {
@@ -50,8 +51,9 @@ function benchmark() {
   }
 }
 const [input, ...extra] = process.argv.slice(2)
-assert(input && !extra.length, 'Specify benchmark, archive or one JSON experiment')
+assert(input && !extra.length, 'Specify structural, benchmark, archive or one JSON experiment')
 function run() {
+  if (input === 'structural') return study()
   if (input === 'benchmark') return benchmark()
   if (input === 'archive') return archive()
   assert(!input.includes('\n'))

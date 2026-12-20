@@ -28,6 +28,7 @@ type Recovery = NonNullable<ReturnType<typeof recoveredProof>>
 type DirectorReport = ReturnType<typeof directorReport>
 type Data = {
   director?: DirectorReport
+  structural?: DirectorReport
   continuation?: DirectorReport
   recovered?: Recovery | null
   run: View | null
@@ -40,10 +41,12 @@ const words = (s: string) => s.replaceAll('_', ' ')
 function DirectorPanel({
   r,
   active,
+  structural = false,
   continuation = false,
 }: {
   r: DirectorReport
   active: boolean
+  structural?: boolean
   continuation?: boolean
 }) {
   const label = r.fault
@@ -64,7 +67,10 @@ function DirectorPanel({
         </div>
         <div className="cPill">{label}</div>
       </div>
-      <h2>Research director{continuation ? ' · Continuation' : ''}</h2>
+      <h2>
+        Research director
+        {structural ? ' · Structural investigation' : continuation ? ' · Continuation' : ''}
+      </h2>
       {continuation && r.rejections.length > 0 && (
         <p>Rejected before Lean · {r.rejections.map(words).join(', ')}</p>
       )}
@@ -573,6 +579,13 @@ export function CampaignPage({ state, settings }: { state: State; settings: () =
       {(data?.director?.ledger || data?.transfer || data?.recovered) && !fault && (
         <>
           <h1>Research campaigns</h1>
+          {data.structural?.ledger && (
+            <DirectorPanel
+              r={data.structural}
+              active={data.owner === data.structural.key}
+              structural
+            />
+          )}
           {data.continuation?.ledger && (
             <DirectorPanel
               r={data.continuation}

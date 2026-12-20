@@ -59,3 +59,36 @@ export async function verifyParent(
   )
   return [...new Set([...(original.excludedThreads ?? []), ...ids])]
 }
+
+export const structuralKey = 'director-structural-01'
+export const previous = {
+  manifest: '6e23e1110005847064181eb3314241d96d10e6f9e4541bc56755c0497568b121',
+  ledger: '7ee91eca7268d87812cfde52513db908e37e793e50fb475a9c7297e6dc65d89d',
+  replay: 'ab72574ffe4e9724a218fff29f14342a43cfde34175354d63e6607968934ee4f',
+  target: '7565719bbd37a1817b610327d3ff82e8a72851391b17fa78c9468399091f331f',
+}
+export async function structuralHistory(
+  db: BudgetLedger,
+  prior: Plan,
+  replay: { ledger: string; receipts: unknown[] },
+  names: readonly string[],
+) {
+  assert.equal(hash(prior), previous.manifest)
+  assert.equal(hash(prior.cases[1].target), previous.target)
+  assert.equal(prior.key, continuationKey)
+  const rows = db.events(continuationKey)
+  assert.equal(rows.at(-1)?.digest, previous.ledger)
+  assert.equal(hash(replay), previous.replay)
+  assert.equal(replay.ledger, previous.ledger)
+  assert.equal(
+    replay.receipts.length,
+    rows.filter((r) => r.kind === 'decision' && r.detail.check).length,
+  )
+  await audit(db, prior, undefined, names)
+  const ids = rows.flatMap((r) =>
+    r.kind === 'settle'
+      ? r.charges.map((c) => sha((c.evidence!.turn as { thread: string }).thread))
+      : [],
+  )
+  return [...new Set([...(prior.excludedThreads ?? []), ...ids])]
+}
