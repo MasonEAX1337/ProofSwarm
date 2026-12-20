@@ -1,4 +1,6 @@
-# Final evaluation results
+# Initial evaluation before the writer timeout
+
+The [completed 15-problem comparison](final-panel-results.md) includes these four blocks and both subsequent runs. The original report below preserves the evidence at the first stop.
 
 **The comparison stopped after four complete families out of 15.** All three strategies solved Erdős 602 (countable index), OEIS A217703 (conjecture 2) and Erdős 494 (products). All three stopped unsolved on the algebra problem concerning Equations 677 and 255. No specialist was dispatched. These observations leave the effect of cooperation unresolved.
 

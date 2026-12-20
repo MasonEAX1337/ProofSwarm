@@ -9,7 +9,7 @@ ProofSwarm is a research system for finding proofs in Lean 4. The aim is to give
 
 [Research roadmap](docs/autonomous-research-roadmap.md) · [Scaling experiment](docs/scaling.md) · [Stable v1.5.0](https://github.com/MasonEAX1337/ProofSwarm/releases/tag/v1.5.0) · [Contributor guide](AGENTS.md)
 
-**[Final comparison results](docs/final-evaluation-results.md)** · All three strategies solved the same three of four completed problems. A missing token count stopped the study on the fifth of 15 families. All 71 recorded Lean checks replayed independently. ProofSwarm used fewer tokens on the four completed problems, but never dispatched a specialist. The value of cooperation remains unresolved.
+**[Final comparison results](docs/final-panel-results.md)** · Independent writers solved 6 of 15 problems, a persistent solo writer solved 5 and ProofSwarm solved 3. All 268 completed Lean checks replayed independently. Thirteen specialist calls produced one verified helper and no completed proof that used another writer’s mathematics. The small panel and two interruptions limit generalization. Solo remains the reference strategy.
 
 ## What should the next unit of compute buy?
 
