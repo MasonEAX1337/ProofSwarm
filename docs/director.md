@@ -77,3 +77,24 @@ npm run director -- replay-interrupted
 ```
 
 **Decision.** Hold the benchmark. Test the turn adapter with synthetic message sequences and retain bounded rejection categories before considering new inference. This recovery demonstrates draft reuse. It cannot establish a speed or solve-rate advantage over the controls.
+
+## Recovery continuation protocol
+
+The original interruption remains in its own ledger. Its final receipt covers 14 charged calls and 310,247 reported tokens. MathOverflow used all five of its calls, so another attempt is a separately funded replacement. The hyperperfect assignment was never dispatched. The two earlier mathematical outcomes are fixed.
+
+Before live use, authenticate the original manifest, journal, terminal fault and independent replay. Preserve the exact cooperative prefixes, pinned environment, writer isolation, director choices, per-case limits, one verifier, controls and stopping rules. Exclude earlier known threads. The continuation has a single ledger for either permitted scope. One scope covers the untouched case alone and the other includes the replacement first. Selecting one consumes the only opening. Never transfer calls from an earlier solve or repair the prior ledger. Report both attempts and their costs separately.
+
+The new protocol changes two failure paths.
+
+- The adapter counts and discards explicit commentary and partial answers that precede a single final answer. Unknown phases, messages after a final, multiple finals, missing finals, changed identities, memory citations, external tools and mismatched accounting still fail closed. Only aggregate progress counts survive on a valid turn. The earlier fault did not identify the offending phase, so synthetic tests cannot prove its exact cause.
+- The submission parser accepts one redundant outer Lean tactic introducer when indentation is unambiguous and drops an overlong optional note. It checks the entire resulting tactic body against the existing restrictions. Rejected submissions retain a bounded category for director feedback and replay. Their raw content is discarded. The original two format failures cannot be reclassified retrospectively.
+
+The offline regression also feeds all ten independent positive controls through the revised parser with and without an outer tactic block. Both forms must reproduce the exact accepted bytes. Validate the changed revision with the isolated theorem controls and archived Lean queries before dispatch.
+
+```sh
+npm run director -- continuation status
+npm run director -- continuation rehearse both
+# For the single untouched assignment use "untouched" in place of "both".
+```
+
+Only an explicit matching grant permits `npm run director -- continuation start <rehearsal-digest>`. The ceiling is five calls, 325,000 tokens and two hours per selected case, including all planning and writing. The same prefix supports `stop`, `audit` and `replay`. The campaign dashboard keeps both ledgers separate. Review how many responses reached Lean, whether any progress events actually occurred, which mathematical obstacles remained and whether any solution required another writer's checked lemma. No new comparison is implied.

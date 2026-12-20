@@ -61,7 +61,7 @@ export function parseDirection(text: string, width: number, t: Target, cards: Ca
     return null
   }
 }
-export function researcherPrompt(t: Target, cards: Card[], j: Job) {
+export function researcherPrompt(t: Target, cards: Card[], j: Job, revised = false) {
   const selected = new Set(j.sources)
   const task = j.mode === 'lemma' ? obligation(cards, j.obligation, t) : null
   if (task) selected.add(task.parent.id)
@@ -69,6 +69,9 @@ export function researcherPrompt(t: Target, cards: Card[], j: Job) {
     if (selected.has(c.id) && c.obligation) selected.add(c.obligation.split('.')[0])
   return (
     statement(t) +
+    (revised
+      ? 'Send one final JSON response. The proof field is inserted directly inside a theorem. Start with a tactic such as classical or intro. Use local have, let, and letI. Never write instance, def, theorem, open or namespace commands, even inside a local block. Avoid identifiers containing reserved words like local or partial. Do not wrap in markdown or include a proof explanation in that field. Keep the finding concise.\n'
+      : '') +
     'Assignment: ' +
     j.mode +
     ' — ' +

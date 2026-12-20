@@ -30,7 +30,15 @@ event('item/completed',{turnId,item:{type:'userMessage',content:params.input}})
 const usage=()=>event('thread/tokenUsage/updated',{turnId:mode==='wrong'?'other':turnId,tokenUsage:{last:counts(1),total:counts(mode==='bad'?99:i)}})
 if(mode==='hang')return
 if(mode==='interrupt'){usage();return}
-event('item/completed',{turnId,item:{type:'agentMessage',phase:'final_answer',text:'test'}})
+const message=(phase,text)=>event('item/completed',{turnId,item:{type:'agentMessage',phase,text}})
+if(mode.startsWith('progress')){
+  message('commentary','discard commentary')
+  message('partial_answer','discard partial answer')
+}
+if(mode!=='progressOnly')message('final_answer','test')
+if(mode==='progressDuplicate')message('final_answer','discard second final')
+if(mode==='progressUnknown')message(null,'discard unknown')
+if(mode==='progressTool')event('item/completed',{turnId,item:{type:'commandExecution'}})
 if(mode!=='late')usage()
 event('turn/completed',{turn:{id:turnId,status:'completed'}})
 if(mode==='late')setTimeout(usage,35)
@@ -62,6 +70,45 @@ test('writer joins delayed terminal usage, rejects foreign or inconsistent count
           if (['interrupt', 'hang'].includes(mode)) assert.equal(err.message, 'deadline')
           return true
         })
+    } finally {
+      writer.close()
+    }
+  }
+})
+
+test('director and researcher accept metered final responses after progress only in the continuation', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'phase-fixture-'))
+  const path = process.env.PATH
+  t.after(() => {
+    process.env.PATH = path
+    rmSync(dir, { recursive: true, force: true })
+  })
+  writeFileSync(join(dir, 'codex'), fixture, { mode: 0o700 })
+  process.env.PATH = dir + ':' + path
+  for (const [mode, enabled, issue] of [
+    ['progress', true, null],
+    ['progress', false, 'unexpected_phase'],
+    ['progressOnly', true, 'missing_answer'],
+    ['progressDuplicate', true, 'multiple_answers'],
+    ['progressUnknown', true, 'multiple_answers'],
+    ['progressTool', true, 'unexpected_item'],
+  ] as const) {
+    const writer = writerProcess('xhigh', enabled ? 'researcher' : 'director', enabled)
+    try {
+      await writer.open()
+      const response = writer.ask(mode, 2000)
+      if (issue)
+        await assert.rejects(
+          response,
+          (e: SessionFault) => e.issue === issue && e.usage?.totalTokens === 10,
+        )
+      else {
+        const r = await response
+        assert.deepEqual(r.progress, { commentary: 1, partial: 1 })
+        assert.equal(r.response, 'test')
+        assert.equal(r.usage.totalTokens, 10)
+        assert(!JSON.stringify(r).includes('discard'))
+      }
     } finally {
       writer.close()
     }

@@ -14,6 +14,76 @@ import { feedback, hints, obligation, type Card } from './director-evidence.ts'
 import { repairCandidate } from './solo-first.ts'
 import { research, type Job } from './director-schema.ts'
 
+import { z } from 'zod'
+import { researchSubmission, submissionIssue } from '../proofs.ts'
+
+export const rejection = z.enum([
+  ...submissionIssue.options,
+  'command_scope',
+  'command_declaration',
+  'command_option',
+  'command_native',
+  'command_suggestion',
+  'command_restricted',
+  'target_reference',
+  'unbound_fact',
+  'unexpected_facts',
+  'invalid_split',
+  'invalid_challenge',
+])
+type Rejection = z.infer<typeof rejection>
+type Screening =
+  { data: z.infer<typeof research>; issue?: never } | { issue: Rejection; data?: never }
+
+// Remove a single outer tactic introducer only when its indentation is
+// unambiguous. Recheck the entire body, including the original target rules.
+function unwrap(s: string) {
+  const text = s.trim().replaceAll('\r\n', '\n')
+  if (/^by +[^ \n]/.test(text) && !text.includes('\n')) return text.slice(2).trimStart()
+  const lines = text.split('\n')
+  if (!/^by *$/.test(lines[0]) || lines.length < 2) return text
+  const indent = lines[1].match(/^ +/)?.[0]
+  if (!indent || !lines.slice(1).every((l) => !l.trim() || l.startsWith(indent))) return text
+  return lines
+    .slice(1)
+    .map((l) => l.slice(indent.length))
+    .join('\n')
+}
+export function screen(t: Target, job: Job, response: string): Screening {
+  let raw: unknown
+  try {
+    raw = JSON.parse(response)
+  } catch {
+    return { issue: 'json' }
+  }
+  const parsed = research.safeParse(raw)
+  if (!parsed.success) return { issue: 'schema' }
+  const data = parsed.data
+  if (job.mode === 'challenge') {
+    return data.finding.trim() && data.finding.length <= 1200 && !data.proof && !data.facts.length
+      ? { data }
+      : { issue: 'invalid_challenge' }
+  }
+  if (data.finding.length > 1200) data.finding = ''
+  const check = researchSubmission(JSON.stringify({ proof: unwrap(data.proof), note: '' }))
+  if (!check.ok) {
+    if ('restriction' in check) return { issue: rejection.parse('command_' + check.restriction) }
+    return { issue: check.reason }
+  }
+  try {
+    data.proof = safe(t, check.tactic)
+  } catch {
+    return { issue: 'target_reference' }
+  }
+  if (job.mode === 'decompose') {
+    if (!splitPlan(t, data.proof, data.facts)) return { issue: 'invalid_split' }
+  } else {
+    if (data.facts.length) return { issue: 'unexpected_facts' }
+    if (/\bpsFact\d+\b/.test(data.proof)) return { issue: 'unbound_fact' }
+  }
+  return { data }
+}
+
 export function candidate(t: Target, job: Job, response: string) {
   try {
     const data = research.parse(JSON.parse(response))
@@ -41,13 +111,18 @@ export async function evaluate(
   cost: number,
   names: readonly string[],
   check: Check,
+  issue?: Rejection,
 ) {
   const c: Card = { id, mode: job.mode, sources: job.sources, cost, status: 'invalid' }
   if (job.obligation) c.obligation = job.obligation
   cards.push(c)
   const data = candidate(t, job, response)
   if (!data) {
-    c.feedback = 'Invalid proof format or disallowed tactic body. No Lean verdict.'
+    c.feedback = issue
+      ? 'Submission rejected before Lean: ' +
+        issue +
+        '. Correct the submission format or restriction before retrying.'
+      : 'Invalid proof format or disallowed tactic body. No Lean verdict.'
     return
   }
   const { proof, facts, finding } = data

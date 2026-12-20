@@ -31,6 +31,7 @@ export const meter = totals.refine(
 )
 export type Meter = z.infer<typeof totals>
 export type Turn = {
+  progress?: { commentary: number; partial: number }
   schema?: string
   response: string
   thread: string
@@ -79,6 +80,43 @@ export function itemIssue(
     if (item.content?.length !== 1 || item.content[0]?.text !== input) return 'changed_input'
   } else if (item.type !== 'reasoning') return 'unexpected_item'
 }
+// The continuation accepts only explicitly tagged, pre-final progress.
+// Count those items without retaining their text or using them as answers.
+export function turnItems(input: string, phaseAware = false) {
+  let issue: IntegrityIssue | undefined,
+    answer: string | undefined,
+    users = 0
+  const progress = { commentary: 0, partial: 0 }
+  function add(item: Record<string, any>) {
+    if (issue) return
+    if (
+      phaseAware &&
+      item.type === 'agentMessage' &&
+      (item.phase === 'commentary' || item.phase === 'partial_answer')
+    ) {
+      if (answer !== undefined) issue = 'multiple_answers'
+      else if (item.memoryCitation != null) issue = 'memory_citation'
+      else if (typeof item.text !== 'string') issue = 'unexpected_item'
+      else if (item.phase === 'commentary') progress.commentary++
+      else progress.partial++
+      return
+    }
+    issue = itemIssue(item, input, answer !== undefined)
+    if (issue) return
+    if (item.type === 'userMessage') users++
+    if (item.type === 'agentMessage') {
+      if (typeof item.text !== 'string') issue = 'missing_answer'
+      else answer = item.text
+    }
+  }
+  function finish() {
+    if (users !== 1) issue ??= 'user_count'
+    if (answer === undefined) issue ??= 'missing_answer'
+    return { issue, answer: issue ? undefined : answer, progress }
+  }
+  return { add, finish }
+}
+
 export class SessionFault extends Error {
   usage: Meter | null
   issue?: IntegrityIssue
@@ -133,7 +171,8 @@ export function formatSchema(format: WriterFormat) {
     }
   return format === 'attempt' ? attemptSchema : proofSchema
 }
-export function writerProcess(effort: Effort, format?: WriterFormat) {
+export function writerProcess(effort: Effort, format?: WriterFormat, phaseAware = false) {
+  if (phaseAware) assert(format === 'director' || format === 'researcher')
   const outputSchema = formatSchema(format ?? 'original')
   const cwd = mkdtempSync(join(tmpdir(), 'proofswarm-ephemeral-'))
   const env = { ...process.env }
@@ -234,9 +273,8 @@ export function writerProcess(effort: Effort, format?: WriterFormat) {
     assert(threadId && !active && !closed)
     let usage: Meter | undefined,
       cumulative: Meter | undefined,
-      answer: string | undefined,
-      turnId = '',
-      users = 0
+      turnId = ''
+    const items = turnItems(text, phaseAware)
     let fault: IntegrityIssue | undefined
     let finish!: (value: string) => void
     const done = new Promise<string>((resolve) => {
@@ -265,7 +303,7 @@ export function writerProcess(effort: Effort, format?: WriterFormat) {
     onEvent = ({ method, params: p }) => {
       if (p?.threadId !== threadId) return
       if (p.turnId) {
-        if (turnId && p.turnId !== turnId) fault ??= 'changed_turn'
+        if (turnId && p.turnId !== turnId) fault = 'changed_turn'
         turnId = p.turnId
       }
       if (method === 'thread/tokenUsage/updated') {
@@ -277,10 +315,8 @@ export function writerProcess(effort: Effort, format?: WriterFormat) {
         joinTurn()
       }
       if (method === 'item/completed') {
-        const a = p.item
-        fault ??= itemIssue(a, text, answer !== undefined)
-        if (a.type === 'agentMessage') answer = a.text
-        if (a.type === 'userMessage') users++
+        if (phaseAware && !p.turnId) fault = 'changed_turn'
+        items.add(p.item)
       }
       if (method === 'model/rerouted') fault ??= 'reroute'
       if (method === 'error') fault ??= 'provider_event'
@@ -322,7 +358,8 @@ export function writerProcess(effort: Effort, format?: WriterFormat) {
       }
       if (expired) throw new SessionFault('deadline', usage)
       if (terminal.status !== 'completed' || terminal.error) fault ??= 'completion'
-      if (users !== 1) fault ??= 'user_count'
+      const { answer, issue, progress } = items.finish()
+      fault ??= issue
       if (fault || typeof answer !== 'string')
         throw new SessionFault('turn-integrity', usage, fault ?? 'missing_answer')
       previous = cumulative
@@ -334,6 +371,7 @@ export function writerProcess(effort: Effort, format?: WriterFormat) {
         usage,
         cumulative,
         ...(format ? { schema: sha(JSON.stringify(outputSchema)) } : {}),
+        ...(phaseAware ? { progress } : {}),
         response: answer,
       }
     } catch (e) {

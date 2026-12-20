@@ -1,3 +1,4 @@
+import { continuationKey } from './campaign/director-continuation.ts'
 import { report as directorReport, recoveryKey } from './campaign/director.ts'
 import { recoveredProof } from './campaign/recover.ts'
 import { summary as transferSummary } from './campaign/transfer-evidence.ts'
@@ -168,6 +169,7 @@ app.get('/api/campaigns', (_req, res) => {
     res.json({
       run: campaign.read(),
       director: directorReport(ledger, recoveryKey),
+      continuation: directorReport(ledger, continuationKey),
       transfer: transferSummary(ledger),
       recovered: recoveredProof(),
       owner: campaign.lock.owner() ?? null,

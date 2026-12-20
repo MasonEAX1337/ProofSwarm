@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { sha } from '../../verifier/official/pins.ts'
 import { researcherPrompt, directorPrompt } from '../../server/campaign/director-prompts.ts'
 import { repairCandidate } from '../../server/campaign/solo-first.ts'
-import { candidate } from '../../server/campaign/director-verify.ts'
+import { candidate, screen } from '../../server/campaign/director-verify.ts'
 import { balance, completion, study, panel } from '../../server/campaign/final-evaluation.ts'
 import { hash } from '../../server/campaign/manifest.ts'
 import { read, root } from '../../server/campaign/store.ts'
@@ -193,6 +193,12 @@ export function regression(db: BudgetLedger, names: readonly string[]) {
     )
     const blind = researcherPrompt(target, cards, { ...job, mode: 'explore', sources: [] })
     assert.equal(blind, researcherPrompt(target, [], { ...job, mode: 'explore', sources: [] }))
+    assert(researcherPrompt(target, cards, job, true).endsWith(encoded))
+    const fresh = { ...job, mode: 'explore' as const, sources: [] }
+    assert.equal(
+      researcherPrompt(target, cards, fresh, true),
+      researcherPrompt(target, [], fresh, true),
+    )
     const result = team.find((r) => r.kind === 'decision' && r.detail.result)
     assert(result?.kind === 'decision')
     const independent = events('independent')
@@ -225,6 +231,13 @@ export function regression(db: BudgetLedger, names: readonly string[]) {
       assert(body, id)
       const parsed = candidate(target, job, JSON.stringify({ proof: body, facts: [], finding: '' }))
       assert(parsed && direct(target, parsed.proof) === q.code)
+      for (const proof of [body, 'by\n  ' + body.replaceAll('\n', '\n  ')]) {
+        const { data } = screen(target, job, JSON.stringify({ proof, facts: [], finding: '' }))
+        assert(
+          data && direct(target, data.proof) === q.code,
+          'Revised parser changed the accepted bytes',
+        )
+      }
       wins.add(v.source)
     }
     outcomes.push({

@@ -13,10 +13,16 @@ import {
   audit,
   conduct,
   report,
-  recoveryKey as key,
+  recoveryKey,
   type Plan,
   type IO,
 } from '../../server/campaign/director.ts'
+import {
+  continuation,
+  continuationKey,
+  verifyParent,
+  parent,
+} from '../../server/campaign/director-continuation.ts'
 import { runCheck, preflight } from '../../server/campaign/ladder-lean.ts'
 import { replayLog } from '../../server/campaign/ladder-recovery.ts'
 import { writerProcess } from '../minif2f/threads.ts'
@@ -25,6 +31,10 @@ import { archive, regression } from './director-history.ts'
 import { independent } from './independent.ts'
 
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
+const args = process.argv.slice(2)
+const follow = args[0] === 'continuation'
+if (follow) args.shift()
+const key = follow ? continuationKey : recoveryKey
 const dir = join(root, key),
   folder = join(root, 'checks', 'director-v2')
 const drain = join(dir, 'stop.json')
@@ -34,9 +44,10 @@ function stop() {
   retain(drain, { stop: true })
   return { draining: true }
 }
-const [command = 'status', seal, ...extra] = process.argv.slice(2)
-const limits = { calls: 5, tokens: 325000, seconds: 7200 }
-const total = { calls: 20, tokens: 1300000, seconds: 28800 }
+const [command = 'status', argument, ...extra] = args
+const seal = command === 'start' ? argument : undefined
+const originalLimits = { calls: 5, tokens: 325000, seconds: 7200 }
+const originalTotal = { calls: 20, tokens: 1300000, seconds: 28800 }
 const version = () =>
   policy([
     'benchmarks/campaign/director.ts',
@@ -48,6 +59,7 @@ const version = () =>
     'benchmarks/campaign/ladder-worker.ts',
     ...[
       'director',
+      'director-continuation',
       'director-verify',
       'director-prompts',
       'director-evidence',
@@ -61,7 +73,7 @@ const version = () =>
 const verify: IO['check'] = async (q, fresh) =>
   fresh ? independent(q, 'adaptive', true) : runCheck(q, 'adaptive', true)
 const ask: IO['ask'] = async (format, text, deadline) => {
-  const writer = writerProcess('xhigh', format)
+  const writer = writerProcess('xhigh', format, follow)
   try {
     await writer.open()
     const ms = deadline - Date.now()
@@ -80,12 +92,45 @@ function clean() {
 }
 async function run() {
   const names = inventoryNames()
-  const { cases, controls, sealed, excludedThreads } = archive(db, names)
+  const archived = archive(db, names)
+  const { sealed } = archived
   assertPinned()
+  let excludedThreads = archived.excludedThreads
+  let scope: string | undefined
+  if (follow) {
+    const base = join(root, recoveryKey)
+    const original: Plan = read(join(base, 'manifest.json'))
+    assert.deepEqual(original.cases, archived.cases)
+    assert.deepEqual(original.excludedThreads, archived.excludedThreads)
+    assert.deepEqual(read(join(base, 'events.json')), db.events(recoveryKey))
+    excludedThreads = await verifyParent(
+      db,
+      original,
+      read(join(base, 'interrupted-replay-' + parent.replay + '.json')),
+      names,
+    )
+    if (command === 'rehearse') scope = argument
+    else if (command === 'start') {
+      assert(seal && /^[0-9a-f]{64}$/.test(seal))
+      scope = read(join(folder, seal + '.json')).plan.pins.scope
+    } else scope = read(join(dir, 'manifest.json')).pins.scope
+    assert(scope === 'both' || scope === 'untouched')
+  }
+  const { cases, limits, total } = scope
+    ? continuation(archived.cases, scope)
+    : { cases: archived.cases, limits: originalLimits, total: originalTotal }
+  const controls = archived.controls.filter((r) => cases.some((c) => c.target.id === r.check.id))
+  const protocol = follow ? { protocol: 'phase-aware-v1' as const } : {}
+  const origin = follow ? { scope, parent } : {}
   const interrupted = command === 'audit-interrupted' || command === 'replay-interrupted'
   const replay = command === 'replay' || command === 'replay-interrupted'
   if (command === 'audit' || replay || interrupted) {
     const plan: Plan = read(join(dir, 'manifest.json'))
+    if (follow) {
+      assert.equal(plan.protocol, protocol.protocol)
+      assert.deepEqual(plan.pins.parent, parent)
+      assert.equal(plan.pins.scope, scope)
+    }
     assert.deepEqual(plan.cases, cases)
     assert.deepEqual(plan.excludedThreads, excludedThreads)
     assert.equal(plan.pins.names, hash(names))
@@ -117,12 +162,13 @@ async function run() {
   }
   const runtime = version()
   const plan: Plan = {
+    ...protocol,
     key,
     cases,
     excludedThreads,
     limits,
     total,
-    pins: { runtime, sealed, controls: hash(controls), names: hash(names) },
+    pins: { ...origin, runtime, sealed, controls: hash(controls), names: hash(names) },
   }
   const path = join(folder, hash(plan) + '.json')
   assert(!db.events(key).length && !existsSync(dir), 'Already opened')
@@ -173,6 +219,7 @@ async function run() {
     clean()
     assertPinned()
     assert.deepEqual(version(), runtime)
+    if (follow) assert.equal(db.events(recoveryKey).at(-1)?.digest, parent.ledger)
     assert(!process.env.CI && (await signedIn()), 'ChatGPT authentication required')
   }
   await admit()
@@ -193,7 +240,10 @@ async function run() {
   }
 }
 try {
-  assert(!extra.length && (command === 'start' ? !!seal : !seal))
+  assert(
+    !extra.length &&
+      (command === 'start' || (follow && command === 'rehearse') ? !!argument : !argument),
+  )
   console.log(
     JSON.stringify(
       command === 'status'

@@ -17,10 +17,11 @@ import { replayLog } from './ladder-recovery.ts'
 import type { Card } from './director-evidence.ts'
 import { directorPrompt, researcherPrompt, parseDirection } from './director-prompts.ts'
 import type { Format, Job } from './director-schema.ts'
-import { candidate, evaluate, type Check } from './director-verify.ts'
+import { candidate, evaluate, rejection, screen, type Check } from './director-verify.ts'
 export type { Card }
 export const recoveryKey = 'director-recovery-01'
 export type Plan = {
+  protocol?: 'phase-aware-v1'
   key: string
   cases: { target: Target; cards: Card[] }[]
   limits: Limits
@@ -34,6 +35,7 @@ export type IO = {
   stopping?: () => boolean
   admit?: () => Promise<void>
   names?: readonly string[]
+  archivedIssues?: ReadonlyMap<string, unknown>
 }
 type Result = {
   id: string
@@ -66,6 +68,8 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
   const { key, limits, total } = p
   assert.equal(db.events(key).length, 0, 'Allowance already opened')
   const scope = hash(p)
+  const revised = p.protocol === 'phase-aware-v1'
+  const issues = new Map<string, ReturnType<typeof rejection.parse>>()
   const sessions = new Set<string>(),
     workers = new Set<string>()
   db.record(key, 'study', { plan: p, scope })
@@ -136,14 +140,27 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
               throw new SessionFault('identity', usage)
             sessions.add(thread)
             sessions.add(id)
+            const review =
+              revised && format === 'researcher' ? screen(t, jobs[i], turn.response) : undefined
             const accepted =
               format === 'director'
                 ? parseDirection(turn.response, width, t, cards)
-                : candidate(t, jobs[i], turn.response)
-            // Store only validated fields. Invalid bodies are never reintroduced as instructions.
+                : review
+                  ? review.data
+                  : candidate(t, jobs[i], turn.response)
+            // Rejected content never enters the ledger. On replay the fixed
+            // category is the only surviving observation about rejected bytes.
+            let issue = review?.issue
+            if (issue && turn.response === '' && io.archivedIssues?.has(id)) {
+              issue = rejection.parse(io.archivedIssues.get(id))
+            }
+            if (issue) issues.set(id, issue)
             return {
               tokens: usage.totalTokens,
-              evidence: { turn: { ...turn, response: accepted ? JSON.stringify(accepted) : '' } },
+              evidence: {
+                turn: { ...turn, response: accepted ? JSON.stringify(accepted) : '' },
+                ...(issue ? { issue } : {}),
+              },
             }
           } catch (e) {
             const u = e instanceof SessionFault ? meter.safeParse(e.usage).data : null
@@ -161,7 +178,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
       if (settled.reason) throw Error(settled.reason)
       assert(timestamp(db, key) <= deadline + 30000, 'Session deadline')
       return answers.map((a) => {
-        assert(a.evidence.turn, 'Session integrity failure')
+        assert('turn' in a.evidence && a.evidence.turn, 'Session integrity failure')
         return a.evidence.turn
       })
     }
@@ -222,7 +239,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
           return stop('reserve')
         const replies = await wave(
           'researcher',
-          jobs.map((j) => researcherPrompt(t, cards, j)),
+          jobs.map((j) => researcherPrompt(t, cards, j, revised)),
           jobs,
           protect,
           width,
@@ -238,6 +255,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
             a.usage.totalTokens,
             io.names ?? [],
             check,
+            issues.get(a.turn),
           )
           record({ cards: cards.slice(n) })
           if (i === repairIndex) {
@@ -280,6 +298,8 @@ export function report(db: BudgetLedger, key: string) {
     directors = 0,
     verifierMs = 0
   const results: Result[] = []
+  const rejections: string[] = []
+  const progress = { commentary: 0, partial: 0 }
   const charges = new Map<
     string,
     {
@@ -319,6 +339,11 @@ export function report(db: BudgetLedger, key: string) {
         if (c.tokens === null) unknown++
         else knownTokens += c.tokens
         const evidence = c.evidence as { turn?: Turn; usage?: Turn['usage'] }
+        if (c.evidence?.issue) rejections.push(rejection.parse(c.evidence.issue))
+        if (evidence?.turn?.progress) {
+          progress.commentary += evidence.turn.progress.commentary
+          progress.partial += evidence.turn.progress.partial
+        }
         const u = evidence?.turn?.usage ?? evidence?.usage
         cached += u?.cachedInputTokens ?? 0
         reasoning += u?.reasoningOutputTokens ?? 0
@@ -344,6 +369,8 @@ export function report(db: BudgetLedger, key: string) {
     key,
     fault,
     assignments: Array.from(charges.values()),
+    progress,
+    rejections,
     ledger: last?.digest,
     closed: last?.kind === 'decision' && !!last.detail.closed,
     calls,
@@ -399,6 +426,11 @@ export async function audit(
   try {
     const run = conduct(shadow, p, {
       names,
+      archivedIssues: new Map(
+        turns.flatMap((c) =>
+          c.evidence?.issue ? [[(c.evidence.turn as Turn).turn, c.evidence.issue] as const] : [],
+        ),
+      ),
       stopping: () => {
         const next = rows[shadow.events(p.key).length]
         return (

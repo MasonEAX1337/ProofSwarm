@@ -28,6 +28,7 @@ type Recovery = NonNullable<ReturnType<typeof recoveredProof>>
 type DirectorReport = ReturnType<typeof directorReport>
 type Data = {
   director?: DirectorReport
+  continuation?: DirectorReport
   recovered?: Recovery | null
   run: View | null
   owner: string | null
@@ -36,7 +37,15 @@ type Data = {
 const count = (n: number | null) => (n === null ? 'Unknown' : n.toLocaleString('en-US'))
 const duration = (s: number) => Math.floor(Math.round(s) / 60) + 'm ' + (Math.round(s) % 60) + 's'
 const words = (s: string) => s.replaceAll('_', ' ')
-function DirectorPanel({ r, active }: { r: DirectorReport; active: boolean }) {
+function DirectorPanel({
+  r,
+  active,
+  continuation = false,
+}: {
+  r: DirectorReport
+  active: boolean
+  continuation?: boolean
+}) {
   const label = r.fault
     ? words(r.fault)
     : r.closed
@@ -55,7 +64,10 @@ function DirectorPanel({ r, active }: { r: DirectorReport; active: boolean }) {
         </div>
         <div className="cPill">{label}</div>
       </div>
-      <h2>Research director</h2>
+      <h2>Research director{continuation ? ' · Continuation' : ''}</h2>
+      {continuation && r.rejections.length > 0 && (
+        <p>Rejected before Lean · {r.rejections.map(words).join(', ')}</p>
+      )}
       <p>
         Recovery from archived failures. Each assignment includes the cost of direction and every
         writer. Historical scores stay separate.
@@ -552,6 +564,13 @@ export function CampaignPage({ state, settings }: { state: State; settings: () =
       {(data?.director?.ledger || data?.transfer || data?.recovered) && !fault && (
         <>
           <h1>Research campaigns</h1>
+          {data.continuation?.ledger && (
+            <DirectorPanel
+              r={data.continuation}
+              active={data.owner === data.continuation.key}
+              continuation
+            />
+          )}
           {data.director?.ledger && (
             <DirectorPanel r={data.director} active={data.owner === data.director.key} />
           )}
