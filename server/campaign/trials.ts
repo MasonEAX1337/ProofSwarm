@@ -12,9 +12,12 @@ const counterexample = z.strictObject({
   premises: z.array(z.unknown()).max(40),
   goal: z.unknown(),
 })
+export const branchPattern = (powers: number[]) =>
+  ['1,3,1,1', '3,1,1,1', '4,1,1'].includes(powers.join(','))
 const query = z.union([request, counterexample, shape])
 export const trialLimits = z.strictObject({
   policy: z.literal('adaptive-v1').optional(),
+  scope: z.literal('branches').optional(),
   requests: z.int().min(1).max(8),
   work: z.int().min(1).max(maxWork),
   opening: z.strictObject({ target: z.string().regex(/^[0-9a-f]{64}$/), request }).optional(),
@@ -120,6 +123,18 @@ export class TrialBudget {
     if (this.count >= this.limits.requests || remaining <= 0)
       return { status: 'unavailable', steps: 0 }
     this.count++
+    if (
+      this.limits.scope === 'branches' &&
+      q.kind !== 'counterexample' &&
+      (q.kind !== 'shape' || q.three[0] < 2 || q.three[1] > 21 || !branchPattern(q.powers))
+    ) {
+      return {
+        status: 'unsupported',
+        steps: 0,
+        diagnostic:
+          'Request outside the branch scope. Use powers [1,3,1,1], [3,1,1,1] or [4,1,1] with three inside [2,21], or a bounded counterexample.',
+      }
+    }
     if (q.kind === 'counterexample') {
       const allowance = Math.min(q.steps, remaining)
       const r = findWitness(q.branch, allowance)

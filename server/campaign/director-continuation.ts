@@ -115,3 +115,36 @@ export async function symbolicHistory(
   )
   return [...new Set([...excluded, ...ids])]
 }
+
+export const branchKey = 'director-branches-01'
+export const symbolicParent = {
+  manifest: '6c5997813bfa69ddcea9ac5ed2205aacfe4d2a8bf0b02d7706238f6e9253dc63',
+  ledger: '6638adacc44c9d895a091584a44ad1f3091791383fb998de642f471e75e4a53a',
+  replay: 'b7e17746ddbb0e6cbb3ed91ccccc74e886312206f964fa9f1ece57e6d2412679',
+}
+export async function branchHistory(
+  db: BudgetLedger,
+  prior: Plan,
+  replay: { ledger: string; receipts: unknown[] },
+  excluded: string[],
+  names: readonly string[],
+) {
+  const rows = db.events(symbolicKey)
+  assert.equal(hash(prior), symbolicParent.manifest)
+  assert.equal(rows.at(-1)?.digest, symbolicParent.ledger)
+  assert.deepEqual(prior.excludedThreads, excluded)
+  assert.equal(hash(replay), symbolicParent.replay)
+  assert.equal(replay.ledger, symbolicParent.ledger)
+  assert.equal(
+    replay.receipts.length,
+    rows.filter((r) => r.kind === 'decision' && r.detail.check).length,
+  )
+  await audit(db, prior, undefined, names)
+  const ids = rows.flatMap((r) =>
+    r.kind === 'settle'
+      ? r.charges.map((c) => sha((c.evidence!.turn as { thread: string }).thread))
+      : [],
+  )
+  assert.equal(ids.length, 4)
+  return [...new Set([...excluded, ...ids])]
+}

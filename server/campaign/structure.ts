@@ -204,9 +204,11 @@ function explore(
   try {
     let viable = 0
     for (let a = q.three[0]; a <= q.three[1] && !r.candidate; a++) {
+      const prior = r.truncated
       const m = obstruction(a, q.powers, tick)
       if (m) {
         r.excluded[m] = (r.excluded[m] ?? 0) + 1
+        strategy?.covered.push(a)
         continue
       }
       viable++
@@ -214,6 +216,9 @@ function explore(
       if (a) path.push([3n, a])
       extend(A, 3n * A - 1n, 3n, 0)
       if (a) path.pop()
+      // An exhausted tick throws before this point. A later truncated
+      // exponent must never erase or extend earlier completed cases.
+      if (!r.candidate && prior === r.truncated && !q.offset) strategy?.covered.push(a)
     }
     r.status = r.candidate
       ? 'candidate'

@@ -85,7 +85,12 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
   let symbolicLeft = p.symbolic ?? 0
   if (p.symbolic !== undefined)
     assert(p.structural && Number.isInteger(symbolicLeft) && symbolicLeft >= 1 && symbolicLeft <= 3)
-  const guidance = () => (p.symbolic ? symbolicGuide(symbolicLeft) : '')
+  const branches = lab?.limits.scope === 'branches'
+  if (branches)
+    assert(
+      p.structural && p.symbolic && lab?.limits.policy === 'adaptive-v1' && !lab.limits.opening,
+    )
+  const guidance = () => (p.symbolic ? symbolicGuide(symbolicLeft, branches) : '')
   const opening = lab?.limits.opening
   if (opening) {
     const matches = p.cases.filter((c) => hash(c.target) === opening.target)
@@ -328,6 +333,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
               history,
               undefined,
               !!p.symbolic,
+              branches,
             )
           const [director] = await wave(
             'director',
@@ -371,7 +377,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
               guidance() +
               (lab ? trialGuide(lab, 'finding') : '') +
               (p.structural
-                ? structuralPrompt(t, cards, now, width, history, j, !!p.symbolic)
+                ? structuralPrompt(t, cards, now, width, history, j, !!p.symbolic, branches)
                 : researcherPrompt(t, cards, j, revised)),
           ),
           jobs,

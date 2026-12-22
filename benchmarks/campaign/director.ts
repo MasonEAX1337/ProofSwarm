@@ -20,6 +20,9 @@ import {
 import {
   continuation,
   continuationKey,
+  branchHistory,
+  branchKey,
+  symbolicParent,
   structuralKey,
   structuralHistory,
   symbolicHistory,
@@ -37,21 +40,25 @@ import { archive, regression } from './director-history.ts'
 import { study, summaryCard, certificateQueries } from './structure-study.ts'
 import { evaluateArchive } from './terminal-evaluation.ts'
 import { fromShapes, verifyOffline } from './symbolic.ts'
+import { checkBaseline, reviewBranches } from './branch-review.ts'
 import { independent } from './independent.ts'
 
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const args = process.argv.slice(2)
-const symbolic = args[0] === 'symbolic'
+const branches = args[0] === 'branches'
+const symbolic = branches || args[0] === 'symbolic'
 const structural = symbolic || args[0] === 'structural'
 const follow = structural || args[0] === 'continuation'
 if (follow) args.shift()
-const key = symbolic
-  ? symbolicKey
-  : structural
-    ? structuralKey
-    : follow
-      ? continuationKey
-      : recoveryKey
+const key = branches
+  ? branchKey
+  : symbolic
+    ? symbolicKey
+    : structural
+      ? structuralKey
+      : follow
+        ? continuationKey
+        : recoveryKey
 const dir = join(root, key),
   folder = join(root, 'checks', 'director-v2')
 const drain = join(dir, 'stop.json')
@@ -71,6 +78,7 @@ const version = () =>
     'benchmarks/campaign/structure-study.ts',
     'benchmarks/campaign/symbolic.ts',
     'benchmarks/campaign/terminal-evaluation.ts',
+    'benchmarks/campaign/branch-review.ts',
     'benchmarks/campaign/structure-control.ts',
     'benchmarks/campaign/director-history.ts',
     'benchmarks/campaign/solo-first.ts',
@@ -159,24 +167,39 @@ async function run() {
           names,
         )
       }
-      scope = symbolic ? 'symbolic' : 'structural'
+      if (branches) {
+        const last = join(root, symbolicKey)
+        assert.deepEqual(read(join(last, 'events.json')), db.events(symbolicKey))
+        excludedThreads = await branchHistory(
+          db,
+          read(join(last, 'manifest.json')),
+          read(join(last, 'replay-' + symbolicParent.replay + '.json')),
+          excludedThreads,
+          names,
+        )
+      }
+      scope = branches ? 'branches' : symbolic ? 'symbolic' : 'structural'
     } else if (command === 'rehearse') scope = argument
     else if (command === 'start') {
       assert(seal && /^[0-9a-f]{64}$/.test(seal))
       scope = read(join(folder, seal + '.json')).plan.pins.scope
     } else scope = read(join(dir, 'manifest.json')).pins.scope
     assert(
-      symbolic
-        ? scope === 'symbolic'
-        : structural
-          ? scope === 'structural'
-          : scope === 'both' || scope === 'untouched',
+      branches
+        ? scope === 'branches'
+        : symbolic
+          ? scope === 'symbolic'
+          : structural
+            ? scope === 'structural'
+            : scope === 'both' || scope === 'untouched',
     )
   }
   const offline = structural ? study() : undefined
-  const ceiling = symbolic
-    ? { calls: 4, tokens: 260000, seconds: 7200 }
-    : { calls: 6, tokens: 390000, seconds: 7200 }
+  if (branches && offline) checkBaseline(offline.survey)
+  const ceiling =
+    symbolic && !branches
+      ? { calls: 4, tokens: 260000, seconds: 7200 }
+      : { calls: 6, tokens: 390000, seconds: 7200 }
   const { cases, limits, total } = offline
     ? {
         cases: [{ target: archived.cases[3].target, cards: [summaryCard(offline)] }],
@@ -192,11 +215,22 @@ async function run() {
     ? {
         structural: true as const,
         ...(symbolic ? { symbolic: 2 } : {}),
-        experiments: { requests: 8, work: 200000000 },
+        experiments: {
+          requests: 8,
+          work: 200000000,
+          ...(branches ? { policy: 'adaptive-v1' as const, scope: 'branches' as const } : {}),
+        },
       }
     : null
   const origin = offline
-    ? { scope, parent, previous, survey: hash(offline), ...(symbolic ? { structuralLedger } : {}) }
+    ? {
+        scope,
+        parent,
+        previous,
+        survey: hash(offline),
+        ...(symbolic ? { structuralLedger } : {}),
+        ...(branches ? { symbolicParent } : {}),
+      }
     : follow
       ? { scope, parent }
       : {}
@@ -219,6 +253,7 @@ async function run() {
       assert.equal(plan.structural, true)
       assert.equal(plan.symbolic, symbolic ? 2 : undefined)
       if (symbolic) assert.equal(plan.pins.structuralLedger, structuralLedger)
+      if (branches) assert.deepEqual(plan.pins.symbolicParent, symbolicParent)
       assert.deepEqual(plan.experiments, {
         ...structuralPolicy!.experiments,
         ...(plan.experiments?.policy ? { policy: 'adaptive-v1' } : {}),
@@ -243,7 +278,7 @@ async function run() {
       interrupted ? 'interrupted' : 'closed',
     )
     if (command === 'evaluate') {
-      assert(symbolic && offline)
+      assert(!branches && symbolic && offline)
       const record = evaluateArchive(db.events(key), offline.survey)
       const digest = hash(record)
       retain(join(folder, 'evaluation-' + digest + '.json'), record)
@@ -261,7 +296,19 @@ async function run() {
         join(dir, (interrupted ? 'interrupted-replay-' : 'replay-') + hash(data) + '.json'),
         data,
       )
+    const review =
+      branches && replay
+        ? reviewBranches(
+            db
+              .events(key)
+              .flatMap((r) =>
+                r.kind === 'decision' && r.detail.experiment ? [r.detail.experiment] : [],
+              ),
+          )
+        : undefined
+    if (review) retain(join(dir, 'review-' + hash(data) + '.json'), { ledger: data.ledger, review })
     return {
+      review,
       interruption: data.interruption,
       ledger: data.ledger,
       checks: data.receipts.length,
@@ -377,6 +424,7 @@ async function run() {
     clean()
     assertPinned()
     assert.deepEqual(version(), runtime)
+    if (branches) assert.equal(db.events(symbolicKey).at(-1)?.digest, symbolicParent.ledger)
     if (symbolic) assert.equal(db.events(structuralKey).at(-1)?.digest, structuralLedger)
     if (structural) assert.equal(db.events(continuationKey).at(-1)?.digest, previous.ledger)
     if (follow) assert.equal(db.events(recoveryKey).at(-1)?.digest, parent.ledger)

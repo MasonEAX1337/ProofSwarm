@@ -28,6 +28,7 @@ type Recovery = NonNullable<ReturnType<typeof recoveredProof>>
 type DirectorReport = ReturnType<typeof directorReport>
 type Data = {
   director?: DirectorReport
+  branches?: DirectorReport
   symbolic?: DirectorReport
   structural?: DirectorReport
   continuation?: DirectorReport
@@ -42,12 +43,14 @@ const words = (s: string) => s.replaceAll('_', ' ')
 function DirectorPanel({
   r,
   active,
+  branches = false,
   symbolic = false,
   structural = false,
   continuation = false,
 }: {
   r: DirectorReport
   active: boolean
+  branches?: boolean
   symbolic?: boolean
   structural?: boolean
   continuation?: boolean
@@ -72,13 +75,15 @@ function DirectorPanel({
       </div>
       <h2>
         Research director
-        {symbolic
-          ? ' · Symbolic investigation'
-          : structural
-            ? ' · Structural investigation'
-            : continuation
-              ? ' · Continuation'
-              : ''}
+        {branches
+          ? ' · Unresolved branches'
+          : symbolic
+            ? ' · Symbolic investigation'
+            : structural
+              ? ' · Structural investigation'
+              : continuation
+                ? ' · Continuation'
+                : ''}
       </h2>
       {continuation && r.rejections.length > 0 && (
         <p>Rejected before Lean · {r.rejections.map(words).join(', ')}</p>
@@ -603,6 +608,14 @@ export function CampaignPage({ state, settings }: { state: State; settings: () =
       {(data?.director?.ledger || data?.transfer || data?.recovered) && !fault && (
         <>
           <h1>Research campaigns</h1>
+          {data.branches?.ledger && (
+            <DirectorPanel
+              r={data.branches}
+              active={data.owner === data.branches.key}
+              branches
+              symbolic
+            />
+          )}
           {data.symbolic?.ledger && (
             <DirectorPanel r={data.symbolic} active={data.owner === data.symbolic.key} symbolic />
           )}

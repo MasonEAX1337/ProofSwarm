@@ -163,9 +163,12 @@ export async function certify(t: Target, r: Derivation, check: Check) {
   return { status: 'verified' as const, source: sha(positive.code), fact: r.fact }
 }
 
-export function symbolicGuide(left: number) {
+export function symbolicGuide(left: number, branches = false) {
   return (
-    'In this pilot prefer one writer per round. Ask for an algebraic restriction on an unresolved branch, then use or challenge it in another round. The controller can derive and Lean-check a conditional integer restriction. ' +
+    (branches
+      ? 'Choose the most useful experiment independently. Prefer one writer per round so later decisions can use the observations. Seek a candidate, a rigorous structural exclusion, or a full numerical resolution of previously unfinished cases. A larger partial window alone does not count. Use symbolic derivation only if its hypotheses apply and it can change the next decision. '
+      : 'In this pilot prefer one writer per round. Ask for an algebraic restriction on an unresolved branch, then use or challenge it in another round. ') +
+    'The controller can derive and Lean-check a conditional integer restriction. ' +
     left +
     ' requests remain. A challenge writer may use the first line of finding: derive {"numerator":"y^2+x","denominator":"2*y+x"}. Use your own equation for the branch, never the example. This requests elimination of y from numerator=denominator*q (integer x,y,q, denominator linear in y). Use explicit * and + - ^ with small natural exponents and parentheses, only x,y as variables. For a positive denominator 1+x*L and positive remainder you can also request a bound via "residues":[m,a,b] meaning x=m*k+a and y=m*l+b with nonnegative integer k,l, 1<=a,b<m<=24. Unsupported forms are declined. Supply no Lean or proposed conclusion. On the next line state how the assumptions arise. Match every hypothesis before using a result. Only the exact proposition of a symbolic_checked card is established, never its relevance to the original.\n'
   )

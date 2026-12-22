@@ -591,3 +591,32 @@ test('an adaptive shape result reaches the next decision with its cost and incom
   await audit(db, p)
   db.close()
 })
+
+test('a branch campaign supplies the unresolved scope and refuses unrelated shapes on both request paths', async () => {
+  const allowed =
+    'experiment {"kind":"shape","three":[2,2],"powers":[4,1,1],"width":128,"steps":100000}'
+  const unrelated =
+    'experiment {"kind":"shape","three":[5,5],"powers":[1,1,1],"width":128,"steps":100000}'
+  const { db, io, prompts } = fixture([
+    direct({ ...job('challenge'), brief: unrelated }),
+    { ...response(''), finding: allowed },
+    direct({ ...job('challenge'), brief: allowed }),
+    { ...response(''), finding: unrelated },
+  ])
+  const p: Plan = {
+    ...make(),
+    protocol: 'phase-aware-v1',
+    structural: true,
+    symbolic: 2,
+    experiments: { policy: 'adaptive-v1', scope: 'branches', requests: 8, work: 200000000 },
+  }
+  const r = await conduct(db, p, io)
+  assert.match(prompts[0], /1311, 3111, 411/)
+  assert.match(prompts[1], /outside the branch scope/)
+  assert.match(prompts[2], /covered/)
+  assert.equal(r.experiments.unsupported, 2)
+  assert.equal(r.experiments.incomplete, 4)
+  assert.equal(r.results[0].cooperation, false)
+  await audit(db, p)
+  db.close()
+})

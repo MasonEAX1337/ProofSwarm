@@ -154,3 +154,46 @@ test('promotion requires coverage or repeatable savings against every matched si
   assert.equal(recommend('same_scope', { ...tied, pairs: list(5), residue: list(5.1) }), 'residue')
   assert.equal(recommend('same_scope', { ...tied, pairs: list(3), residue: list(5) }), 'pairs')
 })
+
+test('branch scope protects the held-out choice and distinguishes completed exponents from wider windows', () => {
+  const pool = new TrialBudget({
+    policy: 'adaptive-v1',
+    scope: 'branches',
+    requests: 8,
+    work: 200000000,
+  })
+  const request = { ...base, powers: [4, 1, 1], three: [2, 2], width: 128 }
+  const result = pool.run(request)
+  assert('strategy' in result && result.strategy)
+  assert.deepEqual(result.strategy.covered, [])
+  assert.equal(result.status, 'window')
+  for (const x of [
+    { three: [1, 2] },
+    { three: [2, 22] },
+    { powers: [13, 1, 1] },
+    { powers: [1, 1, 1] },
+  ]) {
+    const r = pool.submit(pool.read('experiment ' + JSON.stringify({ ...request, ...x }))!)
+    assert.equal(r.status, 'unsupported')
+  }
+  const control = lab().run(base)
+  assert('strategy' in control && control.strategy)
+  assert.deepEqual(control.strategy.covered, [4])
+  const interrupted = lab().run({ ...base, steps: control.steps - 1 })
+  assert('strategy' in interrupted && interrupted.strategy)
+  assert.deepEqual(interrupted.strategy.covered, [])
+})
+
+test('branch review counts only completed cases and an independent search can abstain', async () => {
+  const { independentCase, completedCases } =
+    await import('../benchmarks/campaign/branch-review.ts')
+  assert.deepEqual(independentCase(1, [1], 1000).hits, ['21'])
+  assert.equal(independentCase(1, [1, 3, 1, 1], 1).status, 'budget')
+  const record = {
+    request: { ...base, powers: [4, 1, 1], three: [2, 3] },
+    result: { status: 'window', strategy: { covered: [2] } },
+  }
+  assert.deepEqual(completedCases([record, record]), [{ a: 2, powers: [4, 1, 1] }])
+  assert.throws(() => completedCases([{ ...record, request: { ...record.request, offset: 1 } }]))
+  assert.throws(() => completedCases([{ ...record, result: { strategy: { covered: [4] } } }]))
+})

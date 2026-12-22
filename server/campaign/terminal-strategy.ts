@@ -47,6 +47,7 @@ export function strategyRecord() {
     pairSteps: 0,
     compared: 0,
     windows: 0,
+    covered: [] as number[],
   }
 }
 export type Strategy = ReturnType<typeof strategyRecord>

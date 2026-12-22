@@ -98,12 +98,16 @@ export function structuralPrompt(
   history: string[],
   job?: Job,
   symbolic = false,
+  branches = false,
 ) {
   const guide =
     statement(t) +
     'This is a structural investigation. Seek an exception to the stated family. Do not submit Lean proofs. Develop algebraic constructions or eliminations, testing predictions before committing more work. The controller can test shapes beyond the previous numerical range. Only a checked out-of-family candidate warrants subsequent formalization. Do not repeat the old size search.\n' +
-    'Shape request example: experiment {"kind":"shape","three":[0,4],"powers":[2,1],"width":250,"steps":1000000}\n' +
-    'This tests 3^a p^2 q for a=0..4 and increasing distinct primes above 3. Choose both endpoints 0..32 inclusive, 1..7 powers of 1..12, width 1..1000000 and steps 1..30000000. The controller tests modular obstructions, then the first width integers from the allowed lower bound at each nonfinal base. Optional offset 0..100000000 skips integers at the first nonfinal base. With prefix A, B=2 sigma(A), D=3A-B, the next nonfinal prime exceeds B/D and the previous prime. The final prime is solved algebraically, including repeated powers. Excluded means modular obstruction, window means incomplete coverage, closures counts tested terminal prefixes, budget means unfinished. ' +
+    (branches
+      ? 'Only investigate patterns 1311, 3111, 411 for 3^a times strictly increasing distinct primes above 3, with 2 <= a <= 21. Each digit is the exponent of one prime. All 60 cases were truncated at width 128. Use experiment with kind "shape", three [first a,last a] inclusive, powers as an integer array, width and steps. Only shape and counterexample experiments are enabled. The covered list records fully traversed exponents. A window or budget status never completes the remaining range. Use '
+      : 'Shape request example: experiment {"kind":"shape","three":[0,4],"powers":[2,1],"width":250,"steps":1000000}\n' +
+        'This tests 3^a p^2 q for a=0..4 and increasing distinct primes above 3. Choose both endpoints 0..32 inclusive, 1..7 powers of 1..12, ') +
+    'width 1..1000000 and steps 1..30000000. The controller tests modular obstructions, then the first width integers from the allowed lower bound at each nonfinal base. Optional offset 0..100000000 skips integers at the first nonfinal base. With prefix A, B=2 sigma(A), D=3A-B, the next nonfinal prime exceeds B/D and the previous prime. The final prime is solved algebraically, including repeated powers. Excluded means modular obstruction, window means incomplete coverage, closures counts tested terminal prefixes, budget means unfinished. ' +
     (symbolic ? 'Numerical observations are advisory.' : 'No evidence here constitutes a proof.') +
     '\n'
   if (job)
