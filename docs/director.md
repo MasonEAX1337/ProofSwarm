@@ -220,6 +220,42 @@ A challenge writer can put `derive` and a JSON object on the first line of its f
 - Optional `residues` specify $[m,a,b]$ for $x=mk+a$ and $y=ml+b$, with $k,l$ nonnegative and $1\le a,b<m\le24$. The bound method requires positive polynomials $D=1+xL$ and $F=D+xH$, with $D$ congruent to one modulo $m$. From $F=Du$ one obtains $H=Dt$ for $t=H-L(u-1)$. Positivity implies $t\ge0$. If $H$ has positive residue $r$ then $t\ge r$, hence $H\ge rD$. The engine declines unsupported normal forms and trivial bounds. It does not infer that the hypotheses are satisfiable.
 - The proof generator prints from canonical polynomial coefficients. It never interpolates writer-supplied syntax into Lean. Each successful helper needs an isolated check, an independent check of identical bytes and an unsolved goal after proof deletion. All three must use distinct workers. The controller reserves time for all three before starting. The next director receives the exact implications and source digest on a `symbolic_checked` card. Peer access requires a selected source. Failed or denied requests carry no proof authority. Audit recomputes the derivation, source bytes, results and prompt chain. Replay also reruns the Lean checks.
 
-### Proposed live test
+### Closed symbolic pilot
 
-The separate one-time symbolic plan uses the same pinned, exposed theorem. It excludes prior threads. Check `npm run director -- symbolic status` and rehearse with `npm run director -- symbolic rehearse`. A separate explicit grant is required before starting with the sealed digest. The maximum is four ChatGPT-only calls including the director, 260,000 reported tokens and two hours, with two symbolic slots. Post-call metering can overshoot on the last wave. Prefer one writer per round so a second decision can use the result. Keep the structural stopping rules, integrity stops, no paid fallback and no automatic retry. A verified restriction is useful only if a later decision can apply its hypotheses. Record an unused or inapplicable result explicitly. Keep correspondence to the original and prior exposure separate from formal helper validity.
+The one-time symbolic plan used the same exposed target with fresh threads. The ceiling was four ChatGPT-only calls including the director, 260,000 reported tokens, two hours and two symbolic slots. The second director and writer received a verified conditional restriction. The original remains unsolved. Inspect with `npm run director -- symbolic status` or use `audit` and `replay` with private history.
+
+## Automatic strategy evaluation
+
+The symbolic pilot closed after four calls. A director and a writer requested the same counterexample test. The original parser treated both requests as prose because two constants exceeded its literal limit. The director also proposed a search over divisor pairs. Generating every pair took longer locally than the existing search on this branch. The replacement below visits only admissible values in the requested interval. No original proof or formal cooperation credit follows from these numerical checks.
+
+### Request handling
+
+New director manifests with numerical tools and the standalone experiment CLI use `adaptive-v1`. Historical manifests omit the policy and retain their original parsing, prompts, step counts and audit digests. A closed ledger stays closed.
+
+A correctly placed `experiment ` line receives a result, an explicit denial or a diagnostic. An invalid request takes one available request slot and no search steps. The controller does not automatically retry it. A director's diagnostic goes to its assigned writer. A writer's diagnostic appears in the next decision. The dashboard counts unsupported requests as incomplete.
+
+Counterexamples accept ordinary nonnegative JSON integer literals through 9,007,199,254,740,991. Safe literals above 100,000 are rewritten as exact sums and products in base 10,000. The expanded expression must fit the original 320-node and depth limits. Fractions, exponential notation, unsafe integers and malformed requests are rejected. The bounds on variables, search nodes, primality and campaign work still apply.
+
+### How selection works
+
+For a prefix with $B=2\sigma(A)$ and $D=3A-B>0$, consider two remaining primes $3<y<q$ with exponents one. Then $y=1$ modulo six because the divisor sum cannot vanish modulo three. The two filters test the same necessary conditions before the original checks run.
+
+- **Residue filter.** Step through allowable values of $y$ and test whether $(B(y+1)-1)/(Dy-B)$ is an integer greater than $y$.
+- **Divisor-pair filter.** Scan possible smaller divisors $d=Dy-B$ of $P=B^2+D(B-1)$ in increasing order. Stop at $d^2\ge P$. Require both $d$ dividing $P$ and $D$ dividing $P/d+B$. The second test protects against a spurious converse when $D$ and $B$ share a factor.
+
+The controller keeps the direct search for other exponent patterns and intervals shorter than 96 integers. At the first eligible interval it compares the direct equation and both filters on the same 24 integers. It stops on any disagreement about the ordered candidates. Every sample step and the subsequent search count toward the same request and campaign limits. The cheapest filter must save enough projected iterations over four sample lengths to pay for all three probes. Ties favor the residue test. The decision applies only to eligible intervals within this request. The original ordering, window, offset, primality checks, independent proper-divisor sum and incomplete statuses remain in force. Steps measure bounded work. Elapsed time is measured separately.
+
+### Reproduce offline
+
+```sh
+npm run experiment -- '{"kind":"counterexample","vars":["d"],"premises":[["eq","d",3]],"goal":["eq",["mod",400000000003,"d"],0],"steps":50}'
+npm run experiment -- '{"kind":"shape","three":[4,4],"powers":[1,1,1],"width":12000,"steps":100000}'
+npm run experiment -- 'compare {"kind":"shape","three":[4,4],"powers":[1,1,1],"width":12000,"steps":100000}'
+node --test tests/terminal-strategy.test.ts tests/director.test.ts
+```
+
+The comparison runs the original scan, each filter separately and the automatic policy under identical per-run caps. Each method gets a warm-up and eight measured repetitions in rotating order. It checks deterministic outcomes, hashes the ordered integer factor tuples before primality validation and compares the traces, hits and truncations of all methods that finish their requested work. A completed window still says nothing about the untested range. A budget stop cannot be used as a negative result.
+
+The local recommendation favors coverage when automatic search finishes and the original exhausts its budget. It abstains if automatic search runs out. At matched coverage, a challenger must beat the current choice by more than 15% in at least six of eight rounds. This engineering threshold is not a significance test. Timings never change sealed decisions.
+
+With the original private history, run `npm run director -- symbolic evaluate`. It authenticates and audits the closed campaign, exercises both missed requests separately, and compares the original window, an expanded window, a 100,000-step control and all compatible incomplete windows from the sealed survey. Raw timings and traces stay under `.data/campaigns/checks/director-v2`. No model session or new allowance is involved.

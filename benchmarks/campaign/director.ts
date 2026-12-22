@@ -35,6 +35,7 @@ import { writerProcess } from '../minif2f/threads.ts'
 import { inventoryNames } from './solo-first.ts'
 import { archive, regression } from './director-history.ts'
 import { study, summaryCard, certificateQueries } from './structure-study.ts'
+import { evaluateArchive } from './terminal-evaluation.ts'
 import { fromShapes, verifyOffline } from './symbolic.ts'
 import { independent } from './independent.ts'
 
@@ -69,6 +70,7 @@ const version = () =>
     'benchmarks/campaign/director.ts',
     'benchmarks/campaign/structure-study.ts',
     'benchmarks/campaign/symbolic.ts',
+    'benchmarks/campaign/terminal-evaluation.ts',
     'benchmarks/campaign/structure-control.ts',
     'benchmarks/campaign/director-history.ts',
     'benchmarks/campaign/solo-first.ts',
@@ -81,6 +83,7 @@ const version = () =>
       'director-continuation',
       'experiments',
       'structure',
+      'terminal-strategy',
       'symbolic',
       'polynomial',
       'trials',
@@ -199,7 +202,13 @@ async function run() {
       : {}
   const interrupted = command === 'audit-interrupted' || command === 'replay-interrupted'
   const replay = command === 'replay' || command === 'replay-interrupted'
-  if (command === 'audit' || replay || interrupted || command === 'derive') {
+  if (
+    command === 'audit' ||
+    replay ||
+    interrupted ||
+    command === 'derive' ||
+    command === 'evaluate'
+  ) {
     const plan: Plan = read(join(dir, 'manifest.json'))
     if (follow) {
       assert.equal(plan.protocol, protocol.protocol)
@@ -210,7 +219,10 @@ async function run() {
       assert.equal(plan.structural, true)
       assert.equal(plan.symbolic, symbolic ? 2 : undefined)
       if (symbolic) assert.equal(plan.pins.structuralLedger, structuralLedger)
-      assert.deepEqual(plan.experiments, structuralPolicy!.experiments)
+      assert.deepEqual(plan.experiments, {
+        ...structuralPolicy!.experiments,
+        ...(plan.experiments?.policy ? { policy: 'adaptive-v1' } : {}),
+      })
       assert.equal(plan.pins.survey, hash(offline))
       assert.deepEqual(plan.pins.previous, previous)
     }
@@ -230,6 +242,13 @@ async function run() {
       names,
       interrupted ? 'interrupted' : 'closed',
     )
+    if (command === 'evaluate') {
+      assert(symbolic && offline)
+      const record = evaluateArchive(db.events(key), offline.survey)
+      const digest = hash(record)
+      retain(join(folder, 'evaluation-' + digest + '.json'), record)
+      return { digest, ...record }
+    }
     if (command === 'derive') {
       assert(key === structuralKey && data.ledger === structuralLedger)
       const records = db
@@ -308,6 +327,7 @@ async function run() {
     total,
     pins: { ...origin, runtime, sealed, controls: hash(controls), names: hash(names) },
   }
+  if (plan.experiments) plan.experiments.policy = 'adaptive-v1'
   const path = join(folder, hash(plan) + '.json')
   assert(!db.events(key).length && !existsSync(dir), 'Already opened')
   if (command === 'rehearse') {

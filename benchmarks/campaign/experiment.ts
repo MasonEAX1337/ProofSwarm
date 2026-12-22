@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { experiment, maxWork } from '../../server/campaign/experiments.ts'
-import { TrialBudget, propose } from '../../server/campaign/trials.ts'
+import { compare } from './terminal-evaluation.ts'
+import { TrialBudget } from '../../server/campaign/trials.ts'
 import { hash } from '../../server/campaign/manifest.ts'
 import type { Plan } from '../../server/campaign/director.ts'
 import { derive, requestFrom } from '../../server/campaign/symbolic.ts'
@@ -52,16 +53,24 @@ function benchmark() {
   }
 }
 const [input, ...extra] = process.argv.slice(2)
-assert(input && !extra.length, 'Specify structural, benchmark, archive or one JSON experiment')
+assert(
+  input && !extra.length,
+  'Specify structural, benchmark, archive, compare with one JSON shape, or one JSON experiment',
+)
 function run() {
   if (input === 'structural') return study()
   if (input === 'benchmark') return benchmark()
   if (input === 'archive') return archive()
   assert(!input.includes('\n'))
   if (input.startsWith('derive ')) return derive(requestFrom(input))
-  const q = propose('experiment ' + input)
-  assert(q, 'Invalid or out-of-bounds experiment')
-  return new TrialBudget({ requests: 1, work: maxWork }).run(q)
+  const lab = new TrialBudget({ requests: 1, work: maxWork, policy: 'adaptive-v1' })
+  const comparing = input.startsWith('compare ')
+  const submission = lab.read('experiment ' + (comparing ? input.slice(8) : input))!
+  if (comparing) {
+    assert(submission.request?.kind === 'shape', 'Compare requires a valid shape')
+    return compare(submission.request)
+  }
+  return lab.submit(submission)
 }
 const data = run()
 console.log(JSON.stringify({ calls: 0, leanVerified: false, data, digest: hash(data) }, null, 2))

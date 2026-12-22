@@ -2,6 +2,7 @@
 // All pruning is necessary for 2 sigma(n) = 3n+1. A result is advisory.
 import assert from 'node:assert/strict'
 import { z } from 'zod'
+import { scan, select, strategyRecord, type Strategy, type Filter } from './terminal-strategy.ts'
 const exponent = z.int().min(0).max(32)
 export const shape = z
   .strictObject({
@@ -23,6 +24,7 @@ type Finding = {
   closures: number
   family: string[]
   candidate?: Hit
+  strategy?: Strategy
 }
 
 // Project the exact equation onto pairs (n, sigma(n)) mod m. Allow all
@@ -84,13 +86,30 @@ function validate(path: [bigint, number][], n: bigint, tick: () => void): Hit | 
   assert(n > 1n && 2n * proper - 1n === n)
   return { n: String(n), properSum: String(proper), factors: path.map(([p, e]) => [String(p), e]) }
 }
-export function probe(raw: unknown, available = 30000000): Finding {
-  return explore(shape.parse(raw), available, false)
+type Observe = (factors: [bigint, number][]) => void
+export function probe(raw: unknown, available = 30000000, observe?: Observe): Finding {
+  return explore(shape.parse(raw), available, false, undefined, undefined, observe)
 }
-function explore(q: Shape, available: number, complete: boolean) {
+export function adaptiveProbe(
+  raw: unknown,
+  available = 30000000,
+  control?: Filter,
+  observe?: Observe,
+) {
+  return explore(shape.parse(raw), available, false, strategyRecord(), control, observe)
+}
+function explore(
+  q: Shape,
+  available: number,
+  complete: boolean,
+  strategy?: Strategy,
+  control?: Filter,
+  observe?: Observe,
+) {
   assert(Number.isSafeInteger(available) && available > 0)
   const cap = Math.min(q.steps, available)
   const r: Finding = {
+    ...(strategy ? { strategy } : {}),
     status: 'no_witness',
     steps: 0,
     excluded: {},
@@ -119,7 +138,9 @@ function explore(q: Shape, available: number, complete: boolean) {
       for (let j = 0; j < e; j++) d = d * p - B
       if (d !== -1n) return
       const n = A * p ** BigInt(e)
-      const hit = validate([...path, [p, e]], n, tick)
+      const factors: [bigint, number][] = [...path, [p, e]]
+      observe?.(factors)
+      const hit = validate(factors, n, tick)
       if (!hit) return
       if (path.length === 1 && prev === 3n && e === 1 && p === 3n * A - 2n) r.family.push(hit.n)
       else r.candidate = hit
@@ -133,10 +154,9 @@ function explore(q: Shape, available: number, complete: boolean) {
     const from = lo + (i === 0 ? BigInt(q.offset ?? 0) : 0n)
     const end = complete ? hi : from + BigInt(q.width) - 1n
     if (from > lo || end < hi) r.truncated++
-    for (let p = from; p <= hi && p <= end && !r.candidate; p++) {
-      tick()
-      if (p % 2n === 0n || p % 3n === 0n || B % p === 0n) continue
-      if (p % 3n === 2n && e % 2 === 1) continue
+    function visit(p: bigint) {
+      if (p % 2n === 0n || p % 3n === 0n || B % p === 0n) return
+      if (p % 3n === 2n && e % 2 === 1) return
       // When a branch could spawn another wide interval, remove composite
       // bases early. Larger bases can safely be over-enumerated.
       if (left > 2 && p < 100000000n) {
@@ -148,7 +168,7 @@ function explore(q: Shape, available: number, complete: boolean) {
             break
           }
         }
-        if (composite) continue
+        if (composite) return
       }
       let a = A,
         b = B
@@ -156,10 +176,29 @@ function explore(q: Shape, available: number, complete: boolean) {
         a *= p
         b = b * p + B
       }
-      if (3n * a <= b || b % 3n === 0n || path.some(([prime]) => b % prime === 0n)) continue
+      if (3n * a <= b || b % 3n === 0n || path.some(([prime]) => b % prime === 0n)) return
       path.push([p, e])
       extend(a, b, p, i + 1)
       path.pop()
+    }
+    const last = hi < end ? hi : end
+    if (strategy && left === 2 && e === 1 && q.powers[i + 1] === 1 && last >= from) {
+      const method = control ?? select(strategy, D, B, from, last, r.steps, tick)
+      if (method !== 'direct') {
+        if (control) {
+          strategy.selected = control
+          strategy.windows++
+        }
+        scan(method, D, B, from, last, tick, (p) => {
+          visit(p)
+          return !r.candidate
+        })
+        return
+      }
+    }
+    for (let p = from; p <= last && !r.candidate; p++) {
+      tick()
+      visit(p)
     }
   }
   try {

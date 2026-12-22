@@ -23,7 +23,7 @@ import {
 } from './director-prompts.ts'
 import type { Format, Job } from './director-schema.ts'
 import { candidate, evaluate, rejection, screen, type Check } from './director-verify.ts'
-import { TrialBudget, propose, trialGuide, writerRequest, type TrialLimits } from './trials.ts'
+import { TrialBudget, trialGuide, writerRequest, type TrialLimits } from './trials.ts'
 import { certify, derive, requestFrom, symbolicGuide } from './symbolic.ts'
 export type { Card }
 export const recoveryKey = 'director-recovery-01'
@@ -120,11 +120,12 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
       cost?: number,
     ) {
       if (!lab) return false
-      const request = propose(text)
-      if (!request) return false
+      const submitted = lab.read(text)
+      if (!submitted) return false
+      const request = submitted.request ?? null
       record({ experimentStart: { id, owner, request } })
       const result =
-        available().seconds < 60 ? { status: 'unavailable', steps: 0 } : lab.run(request)
+        available().seconds < 60 ? { status: 'unavailable', steps: 0 } : lab.submit(submitted)
       record({ experiment: { id, owner, request, result } })
       if (p.structural && result.status === 'candidate') found = true
       assert(available().seconds >= 0, 'Time overrun')
@@ -232,7 +233,9 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
             sessions.add(thread)
             sessions.add(id)
             const trial =
-              lab && format === 'researcher' ? writerRequest(turn.response, p.structural) : null
+              lab && format === 'researcher'
+                ? writerRequest(turn.response, p.structural, !!lab.limits.policy)
+                : null
             const review =
               !trial && revised && format === 'researcher'
                 ? screen(t, jobs[i], turn.response)
@@ -378,7 +381,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
         for (const [i, a] of replies.entries()) {
           const n = cards.length
           const id = 'w' + ++writers
-          const trial = lab ? writerRequest(a.response, p.structural) : null
+          const trial = lab ? writerRequest(a.response, p.structural, !!lab.limits.policy) : null
           const win =
             trial && compute(trial.finding, id, 'writer', jobs[i], a.usage.totalTokens)
               ? undefined
@@ -436,7 +439,17 @@ export function report(db: BudgetLedger, key: string) {
     directors = 0,
     verifierMs = 0
   const results: Result[] = []
-  const experiments = { completed: 0, incomplete: 0, denied: 0, steps: 0, elapsedMs: 0 }
+  const experiments = {
+    completed: 0,
+    incomplete: 0,
+    denied: 0,
+    steps: 0,
+    elapsedMs: 0,
+    unsupported: 0,
+    comparisons: 0,
+    residue: 0,
+    pairs: 0,
+  }
   const symbolic = { verified: 0, rejected: 0, unsupported: 0, denied: 0 }
   const rejections: string[] = []
   const progress = { commentary: 0, partial: 0 }
@@ -495,7 +508,19 @@ export function report(db: BudgetLedger, key: string) {
         symbolic[status]++
       }
       if (r.detail.experiment) {
-        const { result } = r.detail.experiment as { result: { status: string; steps: number } }
+        const { result } = r.detail.experiment as {
+          result: {
+            status: string
+            steps: number
+            strategy?: { compared: number; selected: 'direct' | 'residue' | 'pairs' }
+          }
+        }
+        if (result.status === 'unsupported') experiments.unsupported++
+        if (result.strategy?.compared) {
+          experiments.comparisons++
+          if (result.strategy.selected === 'residue') experiments.residue++
+          if (result.strategy.selected === 'pairs') experiments.pairs++
+        }
         if (result.status === 'unavailable') experiments.denied++
         else if (
           result.status === 'window' ||

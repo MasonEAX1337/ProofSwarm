@@ -17,6 +17,8 @@ The director and writers can now request [bounded numerical experiments](docs/di
 
 The [symbolic investigation](docs/director.md#symbolic-investigation) derives necessary conditions from bounded polynomial equations. It generates Lean proofs and checks them in isolated workers before the director can share a verified condition.
 
+ProofSwarm can now [compare search methods offline](docs/director.md#automatic-strategy-evaluation) and choose a filter for compatible prime-factor searches within the work budget. Unsupported numerical requests return diagnostics.
+
 ## What should the next unit of compute buy?
 
 Suppose three attempts at a theorem fail. One found a promising reduction, another proved a prerequisite, and the third hit a misspelled Mathlib name. A useful system would check whether the prerequisite closes the reduction, try the cheap name repair locally, and spend the next long reasoning session on the remaining mathematical gap.

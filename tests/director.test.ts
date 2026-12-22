@@ -532,3 +532,62 @@ test('a checked symbolic condition can be selected by one writer without leaking
   await audit(db, p)
   db.close()
 })
+
+test('directors and writers see repaired requests or explicit diagnostics and the replay agrees', async () => {
+  const large =
+    'experiment {"kind":"counterexample","vars":["d"],"premises":[["eq","d",3]],"goal":["eq",["mod",400000000003,"d"],0],"steps":50}'
+  const invalid =
+    'experiment {"kind":"counterexample","vars":["d"],"premises":[],"goal":["prime",9007199254740992],"steps":10}'
+  for (const [brief, finding] of [
+    [large, invalid],
+    [invalid, large],
+  ]) {
+    const { db, io, prompts } = fixture([
+      direct({ ...job('challenge'), brief: brief + '\nTest this' }),
+      { ...response(''), finding: finding + '\nRetain the explanation' },
+      direct(),
+    ])
+    const p: Plan = {
+      ...make(),
+      protocol: 'phase-aware-v1',
+      structural: true,
+      experiments: { requests: 2, work: 100, policy: 'adaptive-v1' },
+    }
+    const result = await conduct(db, p, io)
+    assert.match(prompts[1], brief === large ? /found/ : /safe integer/)
+    assert.match(prompts[2], /safe integer/)
+    assert.match(prompts[2], /found/)
+    assert.match(prompts[2], /Retain the explanation/)
+    assert.equal(result.experiments.completed, 1)
+    assert.equal(result.experiments.incomplete, 1)
+    assert.equal(result.results[0].cooperation, false)
+    await audit(db, p)
+    db.close()
+  }
+})
+
+test('an adaptive shape result reaches the next decision with its cost and incomplete coverage', async () => {
+  const { db, io, prompts } = fixture([
+    direct(job('challenge')),
+    {
+      ...response(''),
+      finding:
+        'experiment {"kind":"shape","three":[5,5],"powers":[1,1,1],"width":128,"steps":50000}',
+    },
+    direct(),
+  ])
+  const p: Plan = {
+    ...make(),
+    protocol: 'phase-aware-v1',
+    structural: true,
+    experiments: { requests: 1, work: 50000, policy: 'adaptive-v1' },
+  }
+  const result = await conduct(db, p, io)
+  assert.match(prompts[2], /residueSteps/)
+  assert.equal(result.experiments.incomplete, 1)
+  assert.equal(result.experiments.comparisons, 1)
+  assert.equal(result.experiments.residue, 1)
+  assert.equal(result.results[0].cooperation, false)
+  await audit(db, p)
+  db.close()
+})

@@ -107,6 +107,15 @@ function DirectorPanel({
           {count(r.experiments.elapsedMs)} ms
         </p>
       )}
+      {r.experiments.unsupported > 0 && (
+        <p>Unsupported requests · {count(r.experiments.unsupported)} included in incomplete</p>
+      )}
+      {r.experiments.comparisons > 0 && (
+        <p>
+          Search comparisons · {count(r.experiments.comparisons)} · {count(r.experiments.residue)}{' '}
+          residue filters · {count(r.experiments.pairs)} divisor-pair filters
+        </p>
+      )}
       {symbolic && (
         <p>
           Conditional lemmas · {r.symbolic.verified} verified · {r.symbolic.rejected} rejected ·{' '}
