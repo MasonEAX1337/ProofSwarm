@@ -205,9 +205,15 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - run: npm run mathlib:lint
-        env:
-          PROOFSWARM_CHECKER_GIT: "1"
+      - name: Lint pinned Mathlib proofs
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/checker-download.log"
+          if ! PROOFSWARM_CHECKER_GIT=1 npm run mathlib:lint 2>&1 | tee "$log"; then
+            grep -Eq "^fatal: unable to access .*open-math-agents.*returned error: 429$" "$log" || exit 1
+            echo "Git checkout rate limited. Fetching the same checksummed files individually."
+            npm run mathlib:lint
+          fi
       - name: Install elan
         run: |
           sudo apt-get update
