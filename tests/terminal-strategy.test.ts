@@ -197,3 +197,32 @@ test('branch review counts only completed cases and an independent search can ab
   assert.throws(() => completedCases([{ ...record, request: { ...record.request, offset: 1 } }]))
   assert.throws(() => completedCases([{ ...record, result: { strategy: { covered: [4] } } }]))
 })
+
+test('interval review preserves witnesses, old accounting and capped stops', async () => {
+  const { independentCase, intervalCase, finishReview } =
+    await import('../benchmarks/campaign/branch-review.ts')
+  for (const a of [1, 2, 3, 4]) {
+    for (const powers of [[1], [1, 1], [2, 1], [4, 1, 1]]) {
+      const old = independentCase(a, powers, 1000000)
+      const next = intervalCase(a, powers, 1000000)
+      assert.equal(old.status, 'complete')
+      assert.equal(next.status, 'complete')
+      assert.deepEqual(next.hits, old.hits)
+    }
+  }
+  assert.deepEqual(intervalCase(1, [1], 100).hits, ['21'])
+  assert.deepEqual(intervalCase(3, [1, 3, 1, 1], 1), { steps: 1, status: 'budget', hits: [] })
+  const old = independentCase(2, [4, 1, 1], 1)
+  const capped = { a: 2, powers: [4, 1, 1], ...old }
+  const done = { a: 3, powers: [4, 1, 1], ...independentCase(3, [4, 1, 1], 100000) }
+  const rows = [capped, done]
+  const original = structuredClone(rows)
+  const result = finishReview(rows)
+  assert.deepEqual(
+    result.map((r) => [r.a, r.status]),
+    [[2, 'complete']],
+  )
+  assert.deepEqual(rows, original)
+  assert.throws(() => finishReview([capped, capped]))
+  assert.throws(() => finishReview([{ ...capped, hits: ['21'] }]))
+})

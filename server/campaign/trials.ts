@@ -190,7 +190,12 @@ export function trialGuide(b: TrialBudget, field: 'brief' | 'finding') {
   )
 }
 
-export function writerRequest(text: string, preserve = false, adaptive = false) {
+export function writerRequest(
+  text: string,
+  preserve = false,
+  adaptive = false,
+  findingLimit = 1200,
+) {
   let data
   try {
     data = JSON.parse(text)
@@ -207,7 +212,7 @@ export function writerRequest(text: string, preserve = false, adaptive = false) 
   )
     return null
   if (adaptive) {
-    if (!data.finding.startsWith('experiment ') || data.finding.length > 1200) return null
+    if (!data.finding.startsWith('experiment ') || data.finding.length > findingLimit) return null
     return { proof: '', facts: [], finding: data.finding as string }
   }
   const q = propose(data.finding)

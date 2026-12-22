@@ -28,6 +28,7 @@ type Recovery = NonNullable<ReturnType<typeof recoveredProof>>
 type DirectorReport = ReturnType<typeof directorReport>
 type Data = {
   director?: DirectorReport
+  families?: DirectorReport
   branches?: DirectorReport
   symbolic?: DirectorReport
   structural?: DirectorReport
@@ -43,6 +44,7 @@ const words = (s: string) => s.replaceAll('_', ' ')
 function DirectorPanel({
   r,
   active,
+  families = false,
   branches = false,
   symbolic = false,
   structural = false,
@@ -50,6 +52,7 @@ function DirectorPanel({
 }: {
   r: DirectorReport
   active: boolean
+  families?: boolean
   branches?: boolean
   symbolic?: boolean
   structural?: boolean
@@ -75,15 +78,17 @@ function DirectorPanel({
       </div>
       <h2>
         Research director
-        {branches
-          ? ' · Unresolved branches'
-          : symbolic
-            ? ' · Symbolic investigation'
-            : structural
-              ? ' · Structural investigation'
-              : continuation
-                ? ' · Continuation'
-                : ''}
+        {families
+          ? ' · General exclusion arguments'
+          : branches
+            ? ' · Unresolved branches'
+            : symbolic
+              ? ' · Symbolic investigation'
+              : structural
+                ? ' · Structural investigation'
+                : continuation
+                  ? ' · Continuation'
+                  : ''}
       </h2>
       {continuation && r.rejections.length > 0 && (
         <p>Rejected before Lean · {r.rejections.map(words).join(', ')}</p>
@@ -608,6 +613,14 @@ export function CampaignPage({ state, settings }: { state: State; settings: () =
       {(data?.director?.ledger || data?.transfer || data?.recovered) && !fault && (
         <>
           <h1>Research campaigns</h1>
+          {data.families?.ledger && (
+            <DirectorPanel
+              r={data.families}
+              active={data.owner === data.families.key}
+              families
+              symbolic
+            />
+          )}
           {data.branches?.ledger && (
             <DirectorPanel
               r={data.branches}

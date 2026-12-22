@@ -99,7 +99,32 @@ export function structuralPrompt(
   job?: Job,
   symbolic = false,
   branches = false,
+  families = false,
 ) {
+  if (families) {
+    const task =
+      statement(t) +
+      'Investigate the two-hyperperfect identity for 3^a times increasing distinct primes above 3 with exponent patterns 411, 1311, 3111. Each digit specifies one exponent. Here a is an arbitrary integer >=2. Your research objective is a rigorous general exclusion of at least one whole pattern for every a. A partial result must eliminate a precisely quantified, nonvacuous infinite subfamily beyond the previous survey, with a proof valid for unbounded a. Explain the remaining cases. Finite coverage, restating necessary conditions and already known restrictions earn no credit. State all assumptions, justify each implication from the identity, and check exceptional cases and nonvacuity. No Lean submissions. Findings are informal until independently verified. Only counterexample and shape tests are allowed as numerical diagnostics. Shape fields are kind="shape", powers as an exponent array, three as an inclusive pair within [2,21], width 1..1000000, steps 1..30000000. Numerical tests are optional.\n'
+    if (job)
+      return (
+        task +
+        'You are a mathematical researcher. Give a self-contained derivation or a precise flaw, including all computations needed to check it. Return JSON with proof="", facts=[] and finding up to 8000 characters. Optional first line request limits are 1200 characters for experiment and 700 for derive. Assignment: ' +
+        job.brief +
+        '\nSelected evidence: ' +
+        JSON.stringify(cards.filter((c) => job.sources.includes(c.id)))
+      )
+    return (
+      task +
+      'You are the research director. Develop your own strategy. Use complementary assignments where useful and reserve a later round for a skeptical check of the strongest claim, including a complete corrected argument. If the initial idea fails, pivot on mathematical evidence. Use mode challenge, obligation empty, lastCall none. Each job has a brief up to 1800 characters and 0-6 distinct existing card IDs as sources. Writers are fresh and see only their brief and selected cards. Use at most ' +
+      width +
+      ' jobs now. A later round requires another director call and at least one writer. Stop with empty jobs when done or no useful move remains. Give a precise reason up to 1200 characters. Remaining after direction before its token charge: ' +
+      JSON.stringify(remaining) +
+      '\nPrior decisions: ' +
+      JSON.stringify(history) +
+      '\nEvidence: ' +
+      JSON.stringify(cards)
+    )
+  }
   const guide =
     statement(t) +
     'This is a structural investigation. Seek an exception to the stated family. Do not submit Lean proofs. Develop algebraic constructions or eliminations, testing predictions before committing more work. The controller can test shapes beyond the previous numerical range. Only a checked out-of-family candidate warrants subsequent formalization. Do not repeat the old size search.\n' +

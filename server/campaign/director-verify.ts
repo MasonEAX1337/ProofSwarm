@@ -49,7 +49,7 @@ function unwrap(s: string) {
     .map((l) => l.slice(indent.length))
     .join('\n')
 }
-export function screen(t: Target, job: Job, response: string): Screening {
+export function screen(t: Target, job: Job, response: string, challengeLimit = 1200): Screening {
   let raw: unknown
   try {
     raw = JSON.parse(response)
@@ -60,7 +60,10 @@ export function screen(t: Target, job: Job, response: string): Screening {
   if (!parsed.success) return { issue: 'schema' }
   const data = parsed.data
   if (job.mode === 'challenge') {
-    return data.finding.trim() && data.finding.length <= 1200 && !data.proof && !data.facts.length
+    return data.finding.trim() &&
+      data.finding.length <= challengeLimit &&
+      !data.proof &&
+      !data.facts.length
       ? { data }
       : { issue: 'invalid_challenge' }
   }
@@ -84,10 +87,10 @@ export function screen(t: Target, job: Job, response: string): Screening {
   return { data }
 }
 
-export function candidate(t: Target, job: Job, response: string) {
+export function candidate(t: Target, job: Job, response: string, challengeLimit = 1200) {
   try {
     const data = research.parse(JSON.parse(response))
-    assert(data.finding.length <= 1200)
+    assert(data.finding.length <= (job.mode === 'challenge' ? challengeLimit : 1200))
     if (job.mode === 'challenge') {
       assert(data.finding.trim() && !data.proof && !data.facts.length)
     } else {
@@ -112,11 +115,12 @@ export async function evaluate(
   names: readonly string[],
   check: Check,
   issue?: Rejection,
+  challengeLimit = 1200,
 ) {
   const c: Card = { id, mode: job.mode, sources: job.sources, cost, status: 'invalid' }
   if (job.obligation) c.obligation = job.obligation
   cards.push(c)
-  const data = candidate(t, job, response)
+  const data = candidate(t, job, response, challengeLimit)
   if (!data) {
     c.feedback = issue
       ? 'Submission rejected before Lean: ' +

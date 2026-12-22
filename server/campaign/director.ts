@@ -30,6 +30,7 @@ export const recoveryKey = 'director-recovery-01'
 export type Plan = {
   protocol?: 'phase-aware-v1'
   experiments?: TrialLimits
+  families?: true
   structural?: true
   symbolic?: number
   key: string
@@ -90,7 +91,9 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
     assert(
       p.structural && p.symbolic && lab?.limits.policy === 'adaptive-v1' && !lab.limits.opening,
     )
-  const guidance = () => (p.symbolic ? symbolicGuide(symbolicLeft, branches) : '')
+  if (p.families) assert(branches)
+  const challengeLimit = p.families ? 8000 : 1200
+  const guidance = () => (p.symbolic ? symbolicGuide(symbolicLeft, branches, p.families) : '')
   const opening = lab?.limits.opening
   if (opening) {
     const matches = p.cases.filter((c) => hash(c.target) === opening.target)
@@ -239,11 +242,11 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
             sessions.add(id)
             const trial =
               lab && format === 'researcher'
-                ? writerRequest(turn.response, p.structural, !!lab.limits.policy)
+                ? writerRequest(turn.response, p.structural, !!lab.limits.policy, challengeLimit)
                 : null
             const review =
               !trial && revised && format === 'researcher'
-                ? screen(t, jobs[i], turn.response)
+                ? screen(t, jobs[i], turn.response, challengeLimit)
                 : undefined
             const accepted =
               trial ??
@@ -334,6 +337,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
               undefined,
               !!p.symbolic,
               branches,
+              p.families,
             )
           const [director] = await wave(
             'director',
@@ -377,7 +381,17 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
               guidance() +
               (lab ? trialGuide(lab, 'finding') : '') +
               (p.structural
-                ? structuralPrompt(t, cards, now, width, history, j, !!p.symbolic, branches)
+                ? structuralPrompt(
+                    t,
+                    cards,
+                    now,
+                    width,
+                    history,
+                    j,
+                    !!p.symbolic,
+                    branches,
+                    p.families,
+                  )
                 : researcherPrompt(t, cards, j, revised)),
           ),
           jobs,
@@ -387,7 +401,9 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
         for (const [i, a] of replies.entries()) {
           const n = cards.length
           const id = 'w' + ++writers
-          const trial = lab ? writerRequest(a.response, p.structural, !!lab.limits.policy) : null
+          const trial = lab
+            ? writerRequest(a.response, p.structural, !!lab.limits.policy, challengeLimit)
+            : null
           const win =
             trial && compute(trial.finding, id, 'writer', jobs[i], a.usage.totalTokens)
               ? undefined
@@ -401,6 +417,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
                   io.names ?? [],
                   check,
                   issues.get(a.turn),
+                  challengeLimit,
                 )
           if (p.symbolic) await symbolic(cards[n])
           record({ cards: cards.slice(n) })

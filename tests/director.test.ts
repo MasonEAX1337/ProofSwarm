@@ -620,3 +620,59 @@ test('a branch campaign supplies the unresolved scope and refuses unrelated shap
   await audit(db, p)
   db.close()
 })
+
+test('family investigation preserves a full unbounded argument for adversarial review without awarding proof credit', async () => {
+  const finding = 'Quantified argument. '.repeat(190) + 'Check the exceptional primes.'
+  const { db, io, prompts } = fixture([
+    direct(job('challenge')),
+    { ...response(''), finding },
+    direct({ ...job('challenge'), sources: ['w1'] }),
+    { ...response(''), finding: 'Gap in the last inference.' },
+  ])
+  const p: Plan = {
+    ...make(),
+    protocol: 'phase-aware-v1',
+    structural: true,
+    symbolic: 2,
+    families: true,
+    experiments: { policy: 'adaptive-v1', scope: 'branches', requests: 8, work: 200000000 },
+  }
+  const result = await conduct(db, p, io)
+  for (const prompt of prompts) {
+    assert.match(prompt, /unbounded/)
+    assert.doesNotMatch(prompt, /Seek an exception|full numerical resolution|All 60 cases/)
+  }
+  assert(prompts[3].includes(finding))
+  assert.equal(result.results[0].cooperation, false)
+  assert.equal(result.symbolic.verified, 0)
+  assert.equal(result.verifierMs, 0)
+  await audit(db, p)
+  db.close()
+})
+
+test('extended arguments remain scoped to families and cannot carry unchecked Lean', async () => {
+  for (const [families, proof, size] of [
+    [false, '', 1201],
+    [true, '', 8001],
+    [true, 'exact True.intro', 10],
+  ] as const) {
+    const { db, io } = fixture([
+      direct(job('challenge')),
+      { proof, facts: [], finding: 'x'.repeat(size) },
+      direct(),
+    ])
+    const p: Plan = {
+      ...make(),
+      protocol: 'phase-aware-v1',
+      structural: true,
+      symbolic: 2,
+      ...(families ? { families: true as const } : {}),
+      experiments: { policy: 'adaptive-v1', scope: 'branches', requests: 8, work: 200000000 },
+    }
+    const r = await conduct(db, p, io)
+    assert.deepEqual(r.rejections, ['invalid_challenge'])
+    assert.equal(r.symbolic.verified, 0)
+    await audit(db, p)
+    db.close()
+  }
+})

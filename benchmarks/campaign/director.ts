@@ -21,6 +21,8 @@ import {
   continuation,
   continuationKey,
   branchHistory,
+  branchParent,
+  familyKey,
   branchKey,
   symbolicParent,
   structuralKey,
@@ -40,25 +42,28 @@ import { archive, regression } from './director-history.ts'
 import { study, summaryCard, certificateQueries } from './structure-study.ts'
 import { evaluateArchive } from './terminal-evaluation.ts'
 import { fromShapes, verifyOffline } from './symbolic.ts'
-import { checkBaseline, reviewBranches } from './branch-review.ts'
+import { checkBaseline, reviewBranches, finishReview } from './branch-review.ts'
 import { independent } from './independent.ts'
 
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const args = process.argv.slice(2)
-const branches = args[0] === 'branches'
+const families = args[0] === 'families'
+const branches = families || args[0] === 'branches'
 const symbolic = branches || args[0] === 'symbolic'
 const structural = symbolic || args[0] === 'structural'
 const follow = structural || args[0] === 'continuation'
 if (follow) args.shift()
-const key = branches
-  ? branchKey
-  : symbolic
-    ? symbolicKey
-    : structural
-      ? structuralKey
-      : follow
-        ? continuationKey
-        : recoveryKey
+const key = families
+  ? familyKey
+  : branches
+    ? branchKey
+    : symbolic
+      ? symbolicKey
+      : structural
+        ? structuralKey
+        : follow
+          ? continuationKey
+          : recoveryKey
 const dir = join(root, key),
   folder = join(root, 'checks', 'director-v2')
 const drain = join(dir, 'stop.json')
@@ -126,6 +131,23 @@ function clean() {
     'Uncommitted files',
   )
 }
+function reviewedBranches() {
+  const base = join(root, branchKey)
+  const original = read(join(base, 'review-' + branchParent.replay + '.json'))
+  assert.equal(hash(original), branchParent.review)
+  assert.equal(original.ledger, branchParent.ledger)
+  const review: ReturnType<typeof reviewBranches> = original.review
+  const extra = finishReview(review)
+  const evidence = { parent: branchParent, extra }
+  const digest = hash(evidence)
+  retain(join(folder, 'interval-' + digest + '.json'), evidence)
+  return {
+    digest,
+    extra,
+    calls: 0,
+    completed: [...review.filter((x) => x.status === 'complete'), ...extra],
+  }
+}
 async function run() {
   const names = inventoryNames()
   const archived = archive(db, names)
@@ -133,6 +155,7 @@ async function run() {
   assertPinned()
   let excludedThreads = archived.excludedThreads
   let scope: string | undefined
+  let followup: ReturnType<typeof reviewedBranches> | undefined
   if (follow) {
     const base = join(root, recoveryKey)
     const original: Plan = read(join(base, 'manifest.json'))
@@ -178,26 +201,46 @@ async function run() {
           names,
         )
       }
-      scope = branches ? 'branches' : symbolic ? 'symbolic' : 'structural'
+      if (families) {
+        const base = join(root, branchKey)
+        assert.deepEqual(read(join(base, 'events.json')), db.events(branchKey))
+        excludedThreads = await branchHistory(
+          db,
+          read(join(base, 'manifest.json')),
+          read(join(base, 'replay-' + branchParent.replay + '.json')),
+          excludedThreads,
+          names,
+          branchKey,
+        )
+        followup = reviewedBranches()
+        assert(
+          followup.extra.length === 3 && followup.extra.every((x) => x.status === 'complete'),
+          'Offline review incomplete',
+        )
+      }
+      scope = families ? 'families' : branches ? 'branches' : symbolic ? 'symbolic' : 'structural'
     } else if (command === 'rehearse') scope = argument
     else if (command === 'start') {
       assert(seal && /^[0-9a-f]{64}$/.test(seal))
       scope = read(join(folder, seal + '.json')).plan.pins.scope
     } else scope = read(join(dir, 'manifest.json')).pins.scope
     assert(
-      branches
-        ? scope === 'branches'
-        : symbolic
-          ? scope === 'symbolic'
-          : structural
-            ? scope === 'structural'
-            : scope === 'both' || scope === 'untouched',
+      families
+        ? scope === 'families'
+        : branches
+          ? scope === 'branches'
+          : symbolic
+            ? scope === 'symbolic'
+            : structural
+              ? scope === 'structural'
+              : scope === 'both' || scope === 'untouched',
     )
   }
   const offline = structural ? study() : undefined
   if (branches && offline) checkBaseline(offline.survey)
-  const ceiling =
-    symbolic && !branches
+  const ceiling = families
+    ? { calls: 8, tokens: 520000, seconds: 7200 }
+    : symbolic && !branches
       ? { calls: 4, tokens: 260000, seconds: 7200 }
       : { calls: 6, tokens: 390000, seconds: 7200 }
   const { cases, limits, total } = offline
@@ -209,11 +252,25 @@ async function run() {
     : scope
       ? continuation(archived.cases, scope)
       : { cases: archived.cases, limits: originalLimits, total: originalTotal }
+  if (followup) {
+    const { completed } = followup
+    assert.equal(completed.length, 9)
+    cases[0].cards.push({
+      id: 's2',
+      mode: 'challenge',
+      status: 'experiment',
+      sources: [],
+      feedback:
+        'Independent numerical checks finished these previously truncated cases with no hits. This finite evidence does not prove an unbounded result. ' +
+        JSON.stringify(completed.map(({ a, powers }) => ({ a, powers }))),
+    })
+  }
   const controls = archived.controls.filter((r) => cases.some((c) => c.target.id === r.check.id))
   const protocol = follow ? { protocol: 'phase-aware-v1' as const } : {}
   const structuralPolicy = offline
     ? {
         structural: true as const,
+        ...(families ? { families: true as const } : {}),
         ...(symbolic ? { symbolic: 2 } : {}),
         experiments: {
           requests: 8,
@@ -230,6 +287,7 @@ async function run() {
         survey: hash(offline),
         ...(symbolic ? { structuralLedger } : {}),
         ...(branches ? { symbolicParent } : {}),
+        ...(followup ? { branchParent, interval: followup.digest } : {}),
       }
     : follow
       ? { scope, parent }
@@ -237,6 +295,7 @@ async function run() {
   const interrupted = command === 'audit-interrupted' || command === 'replay-interrupted'
   const replay = command === 'replay' || command === 'replay-interrupted'
   if (
+    command === 'finish-review' ||
     command === 'audit' ||
     replay ||
     interrupted ||
@@ -251,6 +310,11 @@ async function run() {
     }
     if (offline) {
       assert.equal(plan.structural, true)
+      assert.equal(plan.families, families || undefined)
+      if (followup) {
+        assert.deepEqual(plan.pins.branchParent, branchParent)
+        assert.equal(plan.pins.interval, followup.digest)
+      }
       assert.equal(plan.symbolic, symbolic ? 2 : undefined)
       if (symbolic) assert.equal(plan.pins.structuralLedger, structuralLedger)
       if (branches) assert.deepEqual(plan.pins.symbolicParent, symbolicParent)
@@ -277,6 +341,14 @@ async function run() {
       names,
       interrupted ? 'interrupted' : 'closed',
     )
+    if (command === 'finish-review') {
+      assert.equal(key, branchKey)
+      assert.equal(hash(plan), branchParent.manifest)
+      assert.equal(data.ledger, branchParent.ledger)
+      assert.equal(hash(data), branchParent.replay)
+      const { digest, extra, calls } = reviewedBranches()
+      return { digest, extra, calls }
+    }
     if (command === 'evaluate') {
       assert(!branches && symbolic && offline)
       const record = evaluateArchive(db.events(key), offline.survey)
@@ -297,7 +369,7 @@ async function run() {
         data,
       )
     const review =
-      branches && replay
+      !families && branches && replay
         ? reviewBranches(
             db
               .events(key)
@@ -424,6 +496,7 @@ async function run() {
     clean()
     assertPinned()
     assert.deepEqual(version(), runtime)
+    if (families) assert.equal(db.events(branchKey).at(-1)?.digest, branchParent.ledger)
     if (branches) assert.equal(db.events(symbolicKey).at(-1)?.digest, symbolicParent.ledger)
     if (symbolic) assert.equal(db.events(structuralKey).at(-1)?.digest, structuralLedger)
     if (structural) assert.equal(db.events(continuationKey).at(-1)?.digest, previous.ledger)

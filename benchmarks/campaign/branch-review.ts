@@ -52,6 +52,16 @@ export function completedCases(records: unknown[]) {
 // pruning, modular sieve, width cutoff or terminal pair filter. Each of the
 // k remaining prime factors contributes at most 1+1/p to sigma(n)/n.
 export function independentCase(a: number, powers: number[], limit: number) {
+  return traverse(a, powers, limit, false)
+}
+
+// Preserve the first review's traversal and accounting on replay. A separate
+// follow-up can skip impossible lower prefixes and defer primality checks.
+export function intervalCase(a: number, powers: number[], limit: number) {
+  return traverse(a, powers, limit, true)
+}
+
+function traverse(a: number, powers: number[], limit: number, intervals: boolean) {
   assert(powers.at(-1) === 1)
   let steps = 0
   const hits: string[] = []
@@ -79,9 +89,29 @@ export function independentCase(a: number, powers: number[], limit: number) {
     }
     const k = BigInt(powers.slice(i).reduce((x, y) => x + y, 0))
     const e = BigInt(powers[i])
-    for (let p = last + 2n; ; p += 2n) {
+    // A nonfinal factor must leave positive residual even after multiplying
+    // the ratio by 1+1/p. Hence p > 2s/residual, strictly even at equality.
+    let first = last + 2n
+    if (intervals) {
+      const floor = (2n * s) / residual
+      if (first <= floor) first = floor + 1n + (floor % 2n)
+    }
+    for (let p = first; ; p += 2n) {
       tick()
       if (2n * s * (p + 1n) ** k <= 3n * n * p ** k) break
+      // With one final prime q after p, test integrality before either
+      // primality check. Compute sigma(p^e) as a formal geometric sum
+      // here, and only accept the identity for two distinct primes.
+      if (intervals && i === powers.length - 2) {
+        const power = p ** e
+        const B = 2n * s * ((power * p - 1n) / (p - 1n))
+        const D = 3n * n * power - B
+        if (D <= 0n || (B - 1n) % D) continue
+        const q = (B - 1n) / D
+        if (q > p && B * (q + 1n) === 3n * n * power * q + 1n && prime(p) && prime(q))
+          hits.push(String(n * power * q))
+        continue
+      }
       if (2n * s * (p + 1n) >= 3n * n * p || !prime(p)) continue
       const power = p ** e
       walk(n * power, s * ((power * p - 1n) / (p - 1n)), p, i + 1)
@@ -96,6 +126,24 @@ export function independentCase(a: number, powers: number[], limit: number) {
   }
   return { status: 'complete', steps, hits }
 }
+export function finishReview(rows: ReturnType<typeof reviewBranches>) {
+  const seen = new Set<string>()
+  let remaining = 200000000
+  return rows
+    .filter((row) => {
+      const id = [row.a, ...row.powers].join(',')
+      assert(!seen.has(id) && !row.hits.length && branchPattern(row.powers))
+      seen.add(id)
+      return row.status === 'budget'
+    })
+    .map(({ a, powers }) => {
+      const result = intervalCase(a, powers, Math.min(remaining, 30000000))
+      assert.equal(result.hits.length, 0, 'Independent branch disagreement')
+      remaining -= result.steps
+      return { a, powers, ...result }
+    })
+}
+
 export function reviewBranches(records: unknown[]) {
   let remaining = 200000000
   return completedCases(records).map((c) => {
