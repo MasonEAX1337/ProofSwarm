@@ -22,6 +22,9 @@ import {
   continuationKey,
   structuralKey,
   structuralHistory,
+  symbolicHistory,
+  symbolicKey,
+  structuralLedger,
   previous,
   verifyParent,
   parent,
@@ -32,14 +35,22 @@ import { writerProcess } from '../minif2f/threads.ts'
 import { inventoryNames } from './solo-first.ts'
 import { archive, regression } from './director-history.ts'
 import { study, summaryCard, certificateQueries } from './structure-study.ts'
+import { fromShapes, verifyOffline } from './symbolic.ts'
 import { independent } from './independent.ts'
 
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const args = process.argv.slice(2)
-const structural = args[0] === 'structural'
+const symbolic = args[0] === 'symbolic'
+const structural = symbolic || args[0] === 'structural'
 const follow = structural || args[0] === 'continuation'
 if (follow) args.shift()
-const key = structural ? structuralKey : follow ? continuationKey : recoveryKey
+const key = symbolic
+  ? symbolicKey
+  : structural
+    ? structuralKey
+    : follow
+      ? continuationKey
+      : recoveryKey
 const dir = join(root, key),
   folder = join(root, 'checks', 'director-v2')
 const drain = join(dir, 'stop.json')
@@ -57,6 +68,7 @@ const version = () =>
   policy([
     'benchmarks/campaign/director.ts',
     'benchmarks/campaign/structure-study.ts',
+    'benchmarks/campaign/symbolic.ts',
     'benchmarks/campaign/structure-control.ts',
     'benchmarks/campaign/director-history.ts',
     'benchmarks/campaign/solo-first.ts',
@@ -69,6 +81,8 @@ const version = () =>
       'director-continuation',
       'experiments',
       'structure',
+      'symbolic',
+      'polynomial',
       'trials',
       'counterexample-search',
       'director-verify',
@@ -132,16 +146,34 @@ async function run() {
         read(join(history, 'replay-' + previous.replay + '.json')),
         names,
       )
-      scope = 'structural'
+      if (symbolic) {
+        const last = join(root, structuralKey)
+        assert.deepEqual(read(join(last, 'events.json')), db.events(structuralKey))
+        excludedThreads = await symbolicHistory(
+          db,
+          read(join(last, 'manifest.json')),
+          excludedThreads,
+          names,
+        )
+      }
+      scope = symbolic ? 'symbolic' : 'structural'
     } else if (command === 'rehearse') scope = argument
     else if (command === 'start') {
       assert(seal && /^[0-9a-f]{64}$/.test(seal))
       scope = read(join(folder, seal + '.json')).plan.pins.scope
     } else scope = read(join(dir, 'manifest.json')).pins.scope
-    assert(structural ? scope === 'structural' : scope === 'both' || scope === 'untouched')
+    assert(
+      symbolic
+        ? scope === 'symbolic'
+        : structural
+          ? scope === 'structural'
+          : scope === 'both' || scope === 'untouched',
+    )
   }
   const offline = structural ? study() : undefined
-  const ceiling = { calls: 6, tokens: 390000, seconds: 7200 }
+  const ceiling = symbolic
+    ? { calls: 4, tokens: 260000, seconds: 7200 }
+    : { calls: 6, tokens: 390000, seconds: 7200 }
   const { cases, limits, total } = offline
     ? {
         cases: [{ target: archived.cases[3].target, cards: [summaryCard(offline)] }],
@@ -154,16 +186,20 @@ async function run() {
   const controls = archived.controls.filter((r) => cases.some((c) => c.target.id === r.check.id))
   const protocol = follow ? { protocol: 'phase-aware-v1' as const } : {}
   const structuralPolicy = offline
-    ? { structural: true as const, experiments: { requests: 8, work: 200000000 } }
+    ? {
+        structural: true as const,
+        ...(symbolic ? { symbolic: 2 } : {}),
+        experiments: { requests: 8, work: 200000000 },
+      }
     : null
   const origin = offline
-    ? { scope, parent, previous, survey: hash(offline) }
+    ? { scope, parent, previous, survey: hash(offline), ...(symbolic ? { structuralLedger } : {}) }
     : follow
       ? { scope, parent }
       : {}
   const interrupted = command === 'audit-interrupted' || command === 'replay-interrupted'
   const replay = command === 'replay' || command === 'replay-interrupted'
-  if (command === 'audit' || replay || interrupted) {
+  if (command === 'audit' || replay || interrupted || command === 'derive') {
     const plan: Plan = read(join(dir, 'manifest.json'))
     if (follow) {
       assert.equal(plan.protocol, protocol.protocol)
@@ -172,6 +208,8 @@ async function run() {
     }
     if (offline) {
       assert.equal(plan.structural, true)
+      assert.equal(plan.symbolic, symbolic ? 2 : undefined)
+      if (symbolic) assert.equal(plan.pins.structuralLedger, structuralLedger)
       assert.deepEqual(plan.experiments, structuralPolicy!.experiments)
       assert.equal(plan.pins.survey, hash(offline))
       assert.deepEqual(plan.pins.previous, previous)
@@ -192,6 +230,13 @@ async function run() {
       names,
       interrupted ? 'interrupted' : 'closed',
     )
+    if (command === 'derive') {
+      assert(key === structuralKey && data.ledger === structuralLedger)
+      const records = db
+        .events(key)
+        .flatMap((r) => (r.kind === 'decision' && r.detail.experiment ? [r.detail.experiment] : []))
+      return verifyOffline(plan.cases[0].target, fromShapes(records), verify, folder, data.ledger)
+    }
     if (replay)
       retain(
         join(dir, (interrupted ? 'interrupted-replay-' : 'replay-') + hash(data) + '.json'),
@@ -312,6 +357,7 @@ async function run() {
     clean()
     assertPinned()
     assert.deepEqual(version(), runtime)
+    if (symbolic) assert.equal(db.events(structuralKey).at(-1)?.digest, structuralLedger)
     if (structural) assert.equal(db.events(continuationKey).at(-1)?.digest, previous.ledger)
     if (follow) assert.equal(db.events(recoveryKey).at(-1)?.digest, parent.ledger)
     assert(!process.env.CI && (await signedIn()), 'ChatGPT authentication required')

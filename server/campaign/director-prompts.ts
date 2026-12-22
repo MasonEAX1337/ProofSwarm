@@ -97,16 +97,21 @@ export function structuralPrompt(
   width: number,
   history: string[],
   job?: Job,
+  symbolic = false,
 ) {
   const guide =
     statement(t) +
     'This is a structural investigation. Seek an exception to the stated family. Do not submit Lean proofs. Develop algebraic constructions or eliminations, testing predictions before committing more work. The controller can test shapes beyond the previous numerical range. Only a checked out-of-family candidate warrants subsequent formalization. Do not repeat the old size search.\n' +
     'Shape request example: experiment {"kind":"shape","three":[0,4],"powers":[2,1],"width":250,"steps":1000000}\n' +
-    'This tests 3^a p^2 q for a=0..4 and increasing distinct primes above 3. Choose both endpoints 0..32 inclusive, 1..7 powers of 1..12, width 1..1000000 and steps 1..30000000. The controller tests modular obstructions, then the first width integers from the allowed lower bound at each nonfinal base. Optional offset 0..100000000 skips integers at the first nonfinal base. With prefix A, B=2 sigma(A), D=3A-B, the next nonfinal prime exceeds B/D and the previous prime. The final prime is solved algebraically, including repeated powers. Excluded means modular obstruction, window means incomplete coverage, closures counts tested terminal prefixes, budget means unfinished. No evidence here constitutes a proof.\n'
+    'This tests 3^a p^2 q for a=0..4 and increasing distinct primes above 3. Choose both endpoints 0..32 inclusive, 1..7 powers of 1..12, width 1..1000000 and steps 1..30000000. The controller tests modular obstructions, then the first width integers from the allowed lower bound at each nonfinal base. Optional offset 0..100000000 skips integers at the first nonfinal base. With prefix A, B=2 sigma(A), D=3A-B, the next nonfinal prime exceeds B/D and the previous prime. The final prime is solved algebraically, including repeated powers. Excluded means modular obstruction, window means incomplete coverage, closures counts tested terminal prefixes, budget means unfinished. ' +
+    (symbolic ? 'Numerical observations are advisory.' : 'No evidence here constitutes a proof.') +
+    '\n'
   if (job)
     return (
       guide +
-      'You are an independent mathematical researcher. Return JSON with proof="", facts=[] and finding (up to 1200 characters). Put one experiment request on the first line, followed on the next line by your structural argument and what the test decides. If a deduction makes an experiment unnecessary, give a precise checkable derivation instead. Assignment: ' +
+      'You are an independent mathematical researcher. Return JSON with proof="", facts=[] and finding (up to 1200 characters). Put one ' +
+      (symbolic ? 'derive or experiment' : 'experiment') +
+      ' request on the first line, followed on the next line by your structural argument and what the test decides. If a deduction makes an experiment unnecessary, give a precise checkable derivation instead. Assignment: ' +
       job.brief +
       '\nSelected evidence: ' +
       JSON.stringify(cards.filter((c) => job.sources.includes(c.id)))

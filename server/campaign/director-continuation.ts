@@ -92,3 +92,26 @@ export async function structuralHistory(
   )
   return [...new Set([...(prior.excludedThreads ?? []), ...ids])]
 }
+
+export const symbolicKey = 'director-symbolic-01'
+export const structuralLedger = 'fefab8a831c7663eaf61966c78bd4ae43eff2a6c0028564f6a7271ac7c5ca05e'
+export async function symbolicHistory(
+  db: BudgetLedger,
+  prior: Plan,
+  excluded: string[],
+  names: readonly string[],
+) {
+  const rows = db.events(structuralKey)
+  assert.equal(rows.at(-1)?.digest, structuralLedger)
+  assert.equal(prior.key, structuralKey)
+  assert.equal(prior.cases.length, 1)
+  assert.equal(hash(prior.cases[0].target), previous.target)
+  assert.deepEqual(prior.excludedThreads, excluded)
+  await audit(db, prior, undefined, names)
+  const ids = rows.flatMap((r) =>
+    r.kind === 'settle'
+      ? r.charges.map((c) => sha((c.evidence!.turn as { thread: string }).thread))
+      : [],
+  )
+  return [...new Set([...excluded, ...ids])]
+}

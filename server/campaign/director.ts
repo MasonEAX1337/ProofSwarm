@@ -24,12 +24,14 @@ import {
 import type { Format, Job } from './director-schema.ts'
 import { candidate, evaluate, rejection, screen, type Check } from './director-verify.ts'
 import { TrialBudget, propose, trialGuide, writerRequest, type TrialLimits } from './trials.ts'
+import { certify, derive, requestFrom, symbolicGuide } from './symbolic.ts'
 export type { Card }
 export const recoveryKey = 'director-recovery-01'
 export type Plan = {
   protocol?: 'phase-aware-v1'
   experiments?: TrialLimits
   structural?: true
+  symbolic?: number
   key: string
   cases: { target: Target; cards: Card[] }[]
   limits: Limits
@@ -80,6 +82,10 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
   const lab = p.experiments ? new TrialBudget(p.experiments) : null
   if (lab) assert(revised)
   if (p.structural) assert(lab && p.cases.every((c) => c.cards.length > 0))
+  let symbolicLeft = p.symbolic ?? 0
+  if (p.symbolic !== undefined)
+    assert(p.structural && Number.isInteger(symbolicLeft) && symbolicLeft >= 1 && symbolicLeft <= 3)
+  const guidance = () => (p.symbolic ? symbolicGuide(symbolicLeft) : '')
   const opening = lab?.limits.opening
   if (opening) {
     const matches = p.cases.filter((c) => hash(c.target) === opening.target)
@@ -150,6 +156,41 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
         workers.add(w)
       }
       return data
+    }
+    async function symbolic(card: Card) {
+      if (!p.symbolic || card.status !== 'challenge' || !card.finding?.startsWith('derive ')) return
+      const request = requestFrom(card.finding)
+      record({ symbolicRequest: { id: card.id, request } })
+      const complete = (
+        status: 'unsupported' | 'denied' | 'rejected' | 'verified',
+        feedback: string,
+      ) => {
+        record({ symbolic: { id: card.id, status } })
+        card.status = status === 'verified' ? 'symbolic_checked' : 'symbolic_failed'
+        card.feedback = feedback
+      }
+      if (!symbolicLeft || available().seconds < 3 * secondsPerCheck + 120)
+        return complete(
+          'denied',
+          'No symbolic slot or insufficient time for all three verification checks.',
+        )
+      --symbolicLeft
+      let r
+      try {
+        r = derive(request)
+      } catch {
+        return complete(
+          'unsupported',
+          'Unsupported expression or inconclusive elimination. No theorem checked.',
+        )
+      }
+      const outcome = await certify(t, r, check)
+      if (outcome.status === 'rejected')
+        return complete('rejected', 'Lean rejected the generated helper. ' + outcome.diagnostic)
+      complete(
+        'verified',
+        'Lean-checked conditional statement only. ' + outcome.fact + ' Source ' + outcome.source,
+      )
     }
     async function wave(
       format: Format,
@@ -274,6 +315,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
           }))
         } else {
           const prompt =
+            guidance() +
             (lab ? trialGuide(lab, 'brief') : '') +
             (p.structural ? structuralPrompt : directorPrompt)(
               t,
@@ -281,6 +323,8 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
               { ...left, calls: left.calls - 1 },
               width,
               history,
+              undefined,
+              !!p.symbolic,
             )
           const [director] = await wave(
             'director',
@@ -321,9 +365,10 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
           'researcher',
           jobs.map(
             (j) =>
+              guidance() +
               (lab ? trialGuide(lab, 'finding') : '') +
               (p.structural
-                ? structuralPrompt(t, cards, now, width, history, j)
+                ? structuralPrompt(t, cards, now, width, history, j, !!p.symbolic)
                 : researcherPrompt(t, cards, j, revised)),
           ),
           jobs,
@@ -348,6 +393,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
                   check,
                   issues.get(a.turn),
                 )
+          if (p.symbolic) await symbolic(cards[n])
           record({ cards: cards.slice(n) })
           if (i === repairIndex) {
             const j = jobs[i],
@@ -391,6 +437,7 @@ export function report(db: BudgetLedger, key: string) {
     verifierMs = 0
   const results: Result[] = []
   const experiments = { completed: 0, incomplete: 0, denied: 0, steps: 0, elapsedMs: 0 }
+  const symbolic = { verified: 0, rejected: 0, unsupported: 0, denied: 0 }
   const rejections: string[] = []
   const progress = { commentary: 0, partial: 0 }
   const charges = new Map<
@@ -442,6 +489,11 @@ export function report(db: BudgetLedger, key: string) {
         reasoning += u?.reasoningOutputTokens ?? 0
       }
     } else {
+      if (r.detail.symbolic) {
+        const { status } = r.detail.symbolic as { status: keyof typeof symbolic }
+        assert(Object.hasOwn(symbolic, status))
+        symbolic[status]++
+      }
       if (r.detail.experiment) {
         const { result } = r.detail.experiment as { result: { status: string; steps: number } }
         if (result.status === 'unavailable') experiments.denied++
@@ -476,6 +528,7 @@ export function report(db: BudgetLedger, key: string) {
     fault,
     assignments: Array.from(charges.values()),
     experiments,
+    symbolic,
     progress,
     rejections,
     ledger: last?.digest,

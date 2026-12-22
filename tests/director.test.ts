@@ -434,3 +434,101 @@ test('an incomplete shape window cannot count as a completed experiment', async 
   await audit(db, p)
   db.close()
 })
+
+test('derive and verify a symbolic writer restriction before the next decision, replay without proof credit', async () => {
+  const finding = 'derive {"numerator":"y^2+x^2+1","denominator":"x*y+1","residues":[6,2,3]}'
+  const { db, io, prompts } = fixture([
+    direct(job('challenge')),
+    { ...response(''), finding },
+    direct(),
+  ])
+  const p: Plan = {
+    ...make(),
+    protocol: 'phase-aware-v1',
+    structural: true,
+    symbolic: 1,
+    experiments: { requests: 1, work: 10 },
+  }
+  let calls = 0
+  io.check = async (q, fresh) => {
+    calls++
+    assert.equal(fresh, calls > 1)
+    return {
+      worker: 'isolated' + calls,
+      source: sha(q.code),
+      ok: calls < 3,
+      log: calls === 3 ? 'unsolved goals' : 'checked',
+    }
+  }
+  const result = await conduct(db, p, io)
+  assert.equal(calls, 3)
+  assert.equal(result.symbolic.verified, 1)
+  assert.equal(result.results[0].reason, 'director_stop')
+  assert.match(prompts[2], /"status":"symbolic_checked"/)
+  assert.match(prompts[2], /x\*y \+ y \+ 1 ≤ x\^3 \+ x/)
+  assert.equal(result.results[0].cooperation, false)
+  await audit(db, p)
+  db.close()
+})
+test('symbolic attempts are capped and neither invalid algebra nor failed Lean becomes checked', async () => {
+  const ask = (s: string) => ({ ...response(''), finding: 'derive ' + s })
+  const ok = ask('{"numerator":"y^2+x","denominator":"2*y+x"}')
+  const { db, io, prompts } = fixture(
+    [
+      direct(job('challenge'), job('challenge'), job('challenge')),
+      ask('{"proof":"sorry"}'),
+      ok,
+      ok,
+      direct(),
+    ],
+    () => false,
+  )
+  const caps = { ...limits, calls: 6 }
+  const p: Plan = {
+    ...make(),
+    limits: caps,
+    total: caps,
+    protocol: 'phase-aware-v1',
+    structural: true,
+    symbolic: 2,
+    experiments: { requests: 1, work: 10 },
+  }
+  const r = await conduct(db, p, io)
+  assert.deepEqual(r.symbolic, { verified: 0, rejected: 1, unsupported: 1, denied: 1 })
+  assert.doesNotMatch(prompts.at(-1)!, /"status":"symbolic_checked"/)
+  await audit(db, p)
+  db.close()
+})
+
+test('a checked symbolic condition can be selected by one writer without leaking to its sibling', async () => {
+  const finding = 'derive {"numerator":"y^2+x","denominator":"2*y+x"}'
+  const challenge = job('challenge')
+  const { db, io, prompts } = fixture([
+    direct(challenge),
+    { ...response(''), finding },
+    direct(job('challenge', ['w1']), challenge),
+    { ...response(''), finding: 'test' },
+    { ...response(''), finding: 'independent' },
+  ])
+  let workers = 0
+  io.check = async (q) => ({
+    source: sha(q.code),
+    worker: 'w' + ++workers,
+    ok: q.code.includes('linear_combination'),
+    log: q.code.includes('linear_combination') ? 'ok' : 'unsolved goals',
+  })
+  const p: Plan = {
+    ...make(),
+    protocol: 'phase-aware-v1',
+    structural: true,
+    symbolic: 1,
+    experiments: { requests: 1, work: 10 },
+  }
+  const r = await conduct(db, p, io)
+  assert.equal(r.symbolic.verified, 1)
+  assert.match(prompts[0], /one writer per round/)
+  assert.match(prompts[3], /x\^2 \+ 4\*x/)
+  assert.doesNotMatch(prompts[4], /x\^2 \+ 4\*x/)
+  await audit(db, p)
+  db.close()
+})

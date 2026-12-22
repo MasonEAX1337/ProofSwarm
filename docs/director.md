@@ -197,3 +197,29 @@ With the pinned local history, `npm run director -- structural certificates` gen
 Only a separately approved `npm run director -- structural start <seal>` may use inference. The proposed ceiling is six calls including direction, 390,000 reported tokens and two hours. Use ChatGPT-authenticated Codex only, up to three concurrent writers and one verifier. Reserve each wave and allow post-call metering. Preserve the existing integrity and accounting stops. Stop on a checked numerical candidate, a director stop, invalid direction, operator stop or insufficient reserve. No retries or substitutions.
 
 The director assigns challenges to develop and test structural arguments. Each writer may return one data-only experiment and a short explanation. The director can share selected results in another round. The live arithmetic pool permits eight requests and 200 million steps. A proof assignment is outside this investigation. Audit recomputes the offline evidence and all subsequent experiments. Use the same command prefix for `stop`, `audit` and `replay`. A candidate requires independent review and a separate formalization decision. No automated publication.
+
+## Symbolic investigation
+
+The research decision is whether an agent can turn a proposed equation into a checked restriction that informs the next assignment. The solver takes an equation and optional residue assumptions. It derives the conclusion and generates the Lean tactics. A writer still has to explain why the equation applies to its branch. A checked conditional lemma alone earns no credit for the original theorem or for cooperation.
+
+### Try it offline
+
+```sh
+npm run experiment -- 'derive {"numerator":"y^2+x","denominator":"2*y+x"}'
+npm run experiment -- 'derive {"numerator":"y^2+x^2+1","denominator":"x*y+1","residues":[6,2,3]}'
+node --test tests/symbolic.test.ts tests/director.test.ts
+```
+
+The preview returns an **unverified** statement and proof. The second example has an actual solution at $x=2,y=3,q=2$. With the original private history and isolated verifier installed, `npm run director -- structural derive` authenticates the closed structural run and reconstructs a two-base equation from its completed shape metadata. It uses a developer-supplied change of variables and derives the residue class from the geometric sums. The algebra input excludes archived prose, the reported conclusion and the earlier hand-written proof. The archive is an exposed regression case. No inference or new ledger allowance is involved.
+
+### What the engine supports
+
+A challenge writer can put `derive` and a JSON object on the first line of its finding. It supplies no Lean code. An optional second line explains the mapping to the problem. Use integer polynomials in $x,y$, explicit multiplication, parentheses, addition, subtraction and small positive powers. Expressions are bounded to 180 characters, 96 tokens, exponents through six, intermediate total degree through twelve and coefficient magnitude through $10^{15}$. Unsupported requests consume a symbolic slot and receive a failed card.
+
+- The equation is $M(x,y)=D(x,y)q$ over integers. The denominator must be linear in $y$. Exact polynomial elimination maintains $SM=QD+F$ until $F$ contains only $x$. Consequently $D$ divides $F$. This is a necessary condition. The algorithm does not assume an inverse for the leading coefficient.
+- Optional `residues` specify $[m,a,b]$ for $x=mk+a$ and $y=ml+b$, with $k,l$ nonnegative and $1\le a,b<m\le24$. The bound method requires positive polynomials $D=1+xL$ and $F=D+xH$, with $D$ congruent to one modulo $m$. From $F=Du$ one obtains $H=Dt$ for $t=H-L(u-1)$. Positivity implies $t\ge0$. If $H$ has positive residue $r$ then $t\ge r$, hence $H\ge rD$. The engine declines unsupported normal forms and trivial bounds. It does not infer that the hypotheses are satisfiable.
+- The proof generator prints from canonical polynomial coefficients. It never interpolates writer-supplied syntax into Lean. Each successful helper needs an isolated check, an independent check of identical bytes and an unsolved goal after proof deletion. All three must use distinct workers. The controller reserves time for all three before starting. The next director receives the exact implications and source digest on a `symbolic_checked` card. Peer access requires a selected source. Failed or denied requests carry no proof authority. Audit recomputes the derivation, source bytes, results and prompt chain. Replay also reruns the Lean checks.
+
+### Proposed live test
+
+The separate one-time symbolic plan uses the same pinned, exposed theorem. It excludes prior threads. Check `npm run director -- symbolic status` and rehearse with `npm run director -- symbolic rehearse`. A separate explicit grant is required before starting with the sealed digest. The maximum is four ChatGPT-only calls including the director, 260,000 reported tokens and two hours, with two symbolic slots. Post-call metering can overshoot on the last wave. Prefer one writer per round so a second decision can use the result. Keep the structural stopping rules, integrity stops, no paid fallback and no automatic retry. A verified restriction is useful only if a later decision can apply its hypotheses. Record an unused or inapplicable result explicitly. Keep correspondence to the original and prior exposure separate from formal helper validity.

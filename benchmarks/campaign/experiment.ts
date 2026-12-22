@@ -6,6 +6,7 @@ import { experiment, maxWork } from '../../server/campaign/experiments.ts'
 import { TrialBudget, propose } from '../../server/campaign/trials.ts'
 import { hash } from '../../server/campaign/manifest.ts'
 import type { Plan } from '../../server/campaign/director.ts'
+import { derive, requestFrom } from '../../server/campaign/symbolic.ts'
 import { study } from './structure-study.ts'
 import { crossCheck } from './experiment-control.ts'
 
@@ -57,6 +58,7 @@ function run() {
   if (input === 'benchmark') return benchmark()
   if (input === 'archive') return archive()
   assert(!input.includes('\n'))
+  if (input.startsWith('derive ')) return derive(requestFrom(input))
   const q = propose('experiment ' + input)
   assert(q, 'Invalid or out-of-bounds experiment')
   return new TrialBudget({ requests: 1, work: maxWork }).run(q)

@@ -28,6 +28,7 @@ type Recovery = NonNullable<ReturnType<typeof recoveredProof>>
 type DirectorReport = ReturnType<typeof directorReport>
 type Data = {
   director?: DirectorReport
+  symbolic?: DirectorReport
   structural?: DirectorReport
   continuation?: DirectorReport
   recovered?: Recovery | null
@@ -41,11 +42,13 @@ const words = (s: string) => s.replaceAll('_', ' ')
 function DirectorPanel({
   r,
   active,
+  symbolic = false,
   structural = false,
   continuation = false,
 }: {
   r: DirectorReport
   active: boolean
+  symbolic?: boolean
   structural?: boolean
   continuation?: boolean
 }) {
@@ -69,7 +72,13 @@ function DirectorPanel({
       </div>
       <h2>
         Research director
-        {structural ? ' · Structural investigation' : continuation ? ' · Continuation' : ''}
+        {symbolic
+          ? ' · Symbolic investigation'
+          : structural
+            ? ' · Structural investigation'
+            : continuation
+              ? ' · Continuation'
+              : ''}
       </h2>
       {continuation && r.rejections.length > 0 && (
         <p>Rejected before Lean · {r.rejections.map(words).join(', ')}</p>
@@ -96,6 +105,12 @@ function DirectorPanel({
           Numerical experiments · {r.experiments.completed} completed · {r.experiments.incomplete}{' '}
           incomplete · {r.experiments.denied} denied · {count(r.experiments.steps)} steps ·{' '}
           {count(r.experiments.elapsedMs)} ms
+        </p>
+      )}
+      {symbolic && (
+        <p>
+          Conditional lemmas · {r.symbolic.verified} verified · {r.symbolic.rejected} rejected ·{' '}
+          {r.symbolic.unsupported} unsupported · {r.symbolic.denied} denied
         </p>
       )}
       {r.assignments.map((a) => {
@@ -579,6 +594,9 @@ export function CampaignPage({ state, settings }: { state: State; settings: () =
       {(data?.director?.ledger || data?.transfer || data?.recovered) && !fault && (
         <>
           <h1>Research campaigns</h1>
+          {data.symbolic?.ledger && (
+            <DirectorPanel r={data.symbolic} active={data.owner === data.symbolic.key} symbolic />
+          )}
           {data.structural?.ledger && (
             <DirectorPanel
               r={data.structural}

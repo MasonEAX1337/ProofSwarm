@@ -15,6 +15,8 @@ ProofSwarm is a research system for finding proofs in Lean 4. The aim is to give
 
 The director and writers can now request [bounded numerical experiments](docs/director.md#bounded-numerical-experiments). Two offline searches found no exception to the hyperperfect family through $10^{18}$. Run both locally with `npm run experiment -- benchmark`. The [structural investigation](docs/director.md#structural-investigation) generates and tests prime factor patterns with `npm run experiment -- structural`.
 
+The [symbolic investigation](docs/director.md#symbolic-investigation) derives necessary conditions from bounded polynomial equations. It generates Lean proofs and checks them in isolated workers before the director can share a verified condition.
+
 ## What should the next unit of compute buy?
 
 Suppose three attempts at a theorem fail. One found a promising reduction, another proved a prerequisite, and the third hit a misspelled Mathlib name. A useful system would check whether the prerequisite closes the reduction, try the cheap name repair locally, and spend the next long reasoning session on the remaining mathematical gap.
