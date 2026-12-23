@@ -16,10 +16,19 @@ export const research = z.strictObject({
   facts: z.array(z.string()),
   finding: z.string(),
 })
+export const investigation = research.extend({
+  action: z.enum(['program', 'proof', 'decompose', 'lemma', 'delegate', 'stop']),
+  program: z.string(),
+  jobs: z.array(job),
+  obligation: z.string(),
+})
+export type Investigation = z.infer<typeof investigation>
 export type Job = z.infer<typeof job>
-export type Format = 'director' | 'researcher'
+export type Format = 'director' | 'researcher' | 'investigator'
 export function schema(format: Format) {
-  const out = z.toJSONSchema(format === 'director' ? direction : research)
+  const out = z.toJSONSchema(
+    format === 'investigator' ? investigation : format === 'director' ? direction : research,
+  )
   delete out.$schema
   return out as {
     type: string

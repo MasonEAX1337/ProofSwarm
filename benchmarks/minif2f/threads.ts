@@ -149,7 +149,8 @@ const config = [
 export type Format = 'original' | 'attempt' | 'rated'
 type WriterFormat = ResearchFormat | Format | 'tactics' | 'partial'
 export function formatSchema(format: WriterFormat) {
-  if (format === 'director' || format === 'researcher') return schema(format)
+  if (format === 'director' || format === 'researcher' || format === 'investigator')
+    return schema(format)
   // The transfer checker supplies := by. Constrain just the first token,
   // allowing by_cases, by_contra and nested blocks. Keep the independent
   // server-side filter unchanged even if the provider ignores the pattern.
@@ -172,7 +173,8 @@ export function formatSchema(format: WriterFormat) {
   return format === 'attempt' ? attemptSchema : proofSchema
 }
 export function writerProcess(effort: Effort, format?: WriterFormat, phaseAware = false) {
-  if (phaseAware) assert(format === 'director' || format === 'researcher')
+  if (phaseAware)
+    assert(format === 'director' || format === 'researcher' || format === 'investigator')
   const outputSchema = formatSchema(format ?? 'original')
   const cwd = mkdtempSync(join(tmpdir(), 'proofswarm-ephemeral-'))
   const env = { ...process.env }

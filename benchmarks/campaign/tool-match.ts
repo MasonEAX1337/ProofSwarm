@@ -1,0 +1,258 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { sha } from '../../verifier/official/pins.ts'
+import { BudgetLedger } from '../../server/forecast/ledger.ts'
+import { signedIn } from '../../server/adapters.ts'
+import { runner } from '../../server/campaign/service.ts'
+import { hash } from '../../server/campaign/manifest.ts'
+import { retain, read, root } from '../../server/campaign/store.ts'
+import { identityQuery, query, runCheck } from '../../server/campaign/ladder-lean.ts'
+import { direct } from '../../server/campaign/assembly.ts'
+import { conduct, audit, report, type IO, type Plan } from '../../server/campaign/director.ts'
+import { runProgram, receipt } from '../../server/campaign/program.ts'
+import { writerProcess, model, type Turn } from '../minif2f/threads.ts'
+import { independent } from './independent.ts'
+import { inventoryNames } from './solo-first.ts'
+import { order, pins, panel, assignments, comparison, limits } from './tool-panel.ts'
+
+const folder = join(root, 'tool-match-01')
+const live = join(folder, 'live'),
+  stop = join(live, 'stop')
+const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
+const status = () => order.map(({ key }) => report(db, key))
+function history() {
+  const threads = new Set<string>()
+  for (const row of db.db.prepare('SELECT DISTINCT campaign FROM events').all())
+    for (const entry of db.events(String(row.campaign)))
+      if (entry.kind === 'settle')
+        for (const c of entry.charges) {
+          const t = c.evidence?.turn as Turn | undefined
+          if (t?.thread) threads.add(sha(t.thread))
+        }
+  return [...threads].sort()
+}
+async function prepare(count: number, offline: boolean) {
+  assert(count === 1 || count === 3)
+  assert(!existsSync(live) && status().every((r) => !r.ledger), 'Study already opened')
+  const runtime = pins(),
+    pool = panel()
+  const directory = join(folder, hash({ runtime, pool }))
+  mkdirSync(directory, { recursive: true, mode: 0o700 })
+  const controls: string[] = [],
+    workers = new Set<string>()
+  for (const [i, t] of pool.targets.entries()) {
+    const checks = [
+      identityQuery(t),
+      query(t, direct(t, 'skip')),
+      query(t, direct(t, 'first | rfl | simp | omega')),
+    ]
+    for (const [j, q] of checks.entries()) {
+      const path = join(directory, 'control-' + i + '-' + j + '.json')
+      if (offline && !existsSync(path)) {
+        const v = await runCheck(q, 'adaptive', true)
+        retain(path, { q, v })
+      }
+      const row = read(path),
+        { v } = row
+      assert.deepEqual(row.q, q)
+      assert(v.source === sha(q.code) && !v.memory && v.ok === (j === 0))
+      if (j === 1) assert.match(v.log, /unsolved goals/)
+      for (const id of [v.worker, ...(v.probe ? [v.probe.worker] : [])]) {
+        assert(id && !workers.has(id))
+        workers.add(id)
+      }
+      controls.push(hash(row))
+      if (offline) console.log(t.id, j, 'passed')
+    }
+  }
+  const sample = 'print([n for n in range(20) if n*n==49])'
+  const trial = runProgram(sample)
+  assert(trial.status === 'data' && trial.source === sha(sample))
+  assert.deepEqual(trial.data, [7])
+  const excluded = history()
+  const scope = {
+    runtime,
+    history: pool.history,
+    aliases: pool.aliases,
+    inventory: pool.pool,
+    controls,
+    index: hash(inventoryNames()),
+    prior: hash(excluded),
+    count,
+    trial: trial.source,
+  }
+  const plans = assignments(pool.targets, scope, excluded, count)
+  assert.deepEqual(pins(), runtime)
+  return { scope, plans }
+}
+function replayPrograms(p: Plan) {
+  const rows = db.events(p.key)
+  const actions = rows.flatMap((r) =>
+    r.kind === 'settle' ? r.charges.map((c) => (c.evidence?.turn as Turn).response) : [],
+  )
+  const workers = new Set(
+    rows.flatMap((r) =>
+      r.kind === 'decision' && r.detail.tool ? [receipt.parse(r.detail.tool).worker] : [],
+    ),
+  )
+  const copies = []
+  for (const row of rows)
+    if (row.kind === 'decision' && row.detail.tool) {
+      const original = receipt.parse(row.detail.tool)
+      if (original.status !== 'data' && original.status !== 'empty') continue
+      const action = JSON.parse(actions[Number(String(row.detail.id).slice(1)) - 1])
+      assert(action.action === 'program' && sha(action.program) === original.source)
+      const copy = runProgram(action.program)
+      assert(!workers.has(copy.worker) && copy.source === original.source)
+      workers.add(copy.worker)
+      assert.equal(copy.status, original.status)
+      if (original.status === 'data' && copy.status === 'data')
+        assert.deepEqual(copy.data, original.data)
+      copies.push(copy)
+    }
+  return copies
+}
+async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
+  const { scope, plans } = manifest
+  const names = inventoryNames()
+  const seen = new Set(plans[0].excludedThreads)
+  const admit = async () => {
+    assert(!process.env.CI && (await signedIn()), 'ChatGPT authentication required')
+    assert.deepEqual(pins(), scope.runtime)
+  }
+  await admit()
+  mkdirSync(live, { mode: 0o700 })
+  retain(join(live, 'manifest.json'), manifest)
+  const results = []
+  let programs = 0
+  for (const [i, p] of plans.entries()) {
+    if (existsSync(stop)) break
+    const home = join(live, p.key)
+    mkdirSync(home, { mode: 0o700 })
+    const sessions = new Map<string, ReturnType<typeof writerProcess>>()
+    const ask: IO['ask'] = async (format, prompt, deadline, lane) => {
+      assert(lane && format === 'investigator')
+      let session = sessions.get(lane)
+      if (!session) {
+        session = writerProcess('xhigh', format, true)
+        sessions.set(lane, session)
+        const identity = await session.open()
+        assert(
+          identity.model === model &&
+            identity.effort === 'xhigh' &&
+            !seen.has(sha(identity.thread)),
+        )
+        seen.add(sha(identity.thread))
+      }
+      const remaining = deadline - Date.now()
+      assert(remaining > 0)
+      try {
+        return await session.ask(prompt, remaining)
+      } finally {
+        if (lane.startsWith('specialist-')) {
+          session.close()
+          sessions.delete(lane)
+        }
+      }
+    }
+    const check: IO['check'] = async (q, fresh) => {
+      const path = join(home, sha(q.code) + '.lean')
+      retain(path, q.code)
+      const archived = { ...q, code: readFileSync(path, 'utf8') }
+      assert.deepEqual(archived, q)
+      return fresh ? independent(archived, 'adaptive', true) : runCheck(archived, 'adaptive', true)
+    }
+    try {
+      const result = await conduct(db, p, {
+        ask,
+        check,
+        program: runProgram,
+        names,
+        admit,
+        stopping: () => existsSync(stop),
+      })
+      assert(
+        result.closed &&
+          !result.fault &&
+          !result.pending &&
+          !result.unknown &&
+          result.tokens !== null &&
+          result.elapsedMs <= 1000 * limits.seconds,
+      )
+      await admit()
+      const replay = await audit(db, p, undefined, names)
+      assert.equal(replay.ledger, result.ledger)
+      const copies = replayPrograms(p)
+      retain(join(home, 'audit.json'), { result, replay, copies })
+      results.push(result)
+      programs += result.tools?.executed ?? 0
+      console.log(p.key, result.results[0].reason, result.calls, result.tokens)
+      if (result.results[0].reason === 'operator_stop' || (i === 2 && programs === 0)) break
+    } finally {
+      for (const session of sessions.values()) session.close()
+      retain(join(home, 'events.json'), db.events(p.key))
+      retain(join(home, 'status.json'), report(db, p.key))
+    }
+  }
+  retain(join(live, 'results.json'), results)
+  if (
+    results.length % 3 === 0 &&
+    results.length &&
+    !results.some((r) => r.results[0].reason === 'operator_stop')
+  ) {
+    const summary = comparison(results)
+    retain(join(live, 'comparison.json'), summary)
+    return summary
+  }
+  return { incomplete: true, results }
+}
+async function main() {
+  const [cmd, n, seal, ...extra] = process.argv.slice(2)
+  assert(!extra.length)
+  if (cmd === 'status' && !n)
+    return status().map(({ decisions, ...r }) => ({ ...r, decisions: decisions.length }))
+  if (cmd === 'stop' && !n) {
+    assert(runner(db).owner() === 'tool-match-01' && existsSync(live))
+    retain(stop, 'stop')
+    return 'stop requested'
+  }
+  return runner(db).run('tool-match-01', async () => {
+    if (cmd === 'audit' && !n) {
+      const manifest = read(join(live, 'manifest.json'))
+      const sealed = read(join(folder, 'seal-' + hash(manifest) + '.json'))
+      assert.equal(hash(manifest), sealed.digest)
+      assert.deepEqual(sealed.manifest, manifest)
+      const results = []
+      for (const p of manifest.plans as Plan[]) {
+        if (!db.events(p.key).length) break
+        results.push(await audit(db, p, undefined, inventoryNames()))
+      }
+      return results
+    }
+    assert(
+      (n === '1' || n === '3') &&
+        ((cmd === 'rehearse' && !seal) || (cmd === 'start' && seal && !process.env.CI)),
+    )
+    const manifest = await prepare(Number(n), cmd === 'rehearse'),
+      digest = hash(manifest)
+    const path = join(folder, 'seal-' + digest + '.json')
+    if (cmd === 'rehearse') {
+      retain(path, { digest, manifest })
+      return {
+        digest,
+        assignments: manifest.plans.map((p) => p.key),
+        limits,
+        controls: manifest.scope.controls.length,
+        calls: 0,
+      }
+    }
+    assert(seal === digest && hash(read(path).manifest) === digest, 'Sealed scope changed')
+    return start(manifest)
+  })
+}
+try {
+  console.log(JSON.stringify(await main(), null, 2))
+} finally {
+  db.close()
+}

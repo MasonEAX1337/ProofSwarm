@@ -1,0 +1,54 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { assignments, names, limits, comparison, order } from '../benchmarks/campaign/tool-panel.ts'
+const targets = names.map(([id, ns, , difficulty]) => ({
+  id,
+  decl: id,
+  module: ns,
+  goal: 'True',
+  context: '',
+  family: ns,
+  difficulty,
+}))
+test('rotate order across problems, pin equal caps and reject substituted panels', () => {
+  const plans = assignments(targets, {}, [], 3)
+  assert.equal(new Set(plans.map((p) => p.key)).size, 9)
+  for (let i = 0; i < 3; i++) {
+    const block = plans.slice(i * 3, i * 3 + 3)
+    assert.equal(new Set(block.map((p) => p.tools)).size, 3)
+    assert.equal(new Set(plans.filter((_, j) => j % 3 === i).map((p) => p.tools)).size, 3)
+    for (const plan of block) {
+      assert.deepEqual(plan.cases, [{ target: targets[i], cards: [] }])
+      assert.deepEqual(plan.limits, limits)
+      assert.deepEqual(plan.total, limits)
+    }
+  }
+  assert.throws(() => assignments([...targets].reverse(), {}, [], 3))
+  assert.throws(() => assignments(targets, {}, [], 2))
+  assert.deepEqual(assignments(targets, {}, [], 1), plans.slice(0, 3))
+})
+test('the comparison includes losses and rejects partial, mismatched and unmetered blocks', () => {
+  const rows = order
+    .slice(0, 3)
+    .map(({ key, id }, i) => ({
+      key,
+      closed: true,
+      results: [{ id, reason: i === 1 ? 'verified' : 'reserve', cooperation: false }],
+      tokens: 100 + i,
+      cached: 1,
+      reasoning: 2,
+      elapsedMs: 100,
+      verifierMs: 3,
+      calls: 2,
+      pending: 0,
+      fault: null,
+    }))
+  const c = comparison(rows)
+  assert.equal(c.totals.director.solved, 0)
+  assert.equal(c.totals.director.tokens, 100)
+  assert.equal(c.totals.solo.solved, 1)
+  assert.equal(c.pairs[0].outcome, 'solo_only')
+  assert.throws(() => comparison(rows.slice(0, 2)))
+  assert.throws(() => comparison([...rows].reverse()))
+  assert.throws(() => comparison([{ ...rows[0], tokens: null }, ...rows.slice(1)]))
+})

@@ -25,10 +25,13 @@ import type { Format, Job } from './director-schema.ts'
 import { candidate, evaluate, rejection, screen, type Check } from './director-verify.ts'
 import { TrialBudget, trialGuide, writerRequest, type TrialLimits } from './trials.ts'
 import { certify, derive, requestFrom, symbolicGuide } from './symbolic.ts'
+import { investigate, accept, prompt, type Seat, type Strategy } from './tool-search.ts'
+import type { Receipt } from './program.ts'
 export type { Card }
 export const recoveryKey = 'director-recovery-01'
 export type Plan = {
   protocol?: 'phase-aware-v1'
+  tools?: Strategy
   experiments?: TrialLimits
   narrow?: string
   exact?: true
@@ -43,7 +46,8 @@ export type Plan = {
   excludedThreads?: string[]
 }
 export type IO = {
-  ask: (format: Format, prompt: string, deadline: number) => Promise<Turn>
+  ask: (format: Format, prompt: string, deadline: number, lane?: string) => Promise<Turn>
+  program?: (source: string) => Receipt
   check: Check
   stopping?: () => boolean
   admit?: () => Promise<void>
@@ -82,6 +86,11 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
   assert.equal(db.events(key).length, 0, 'Allowance already opened')
   const scope = hash(p)
   const revised = p.protocol === 'phase-aware-v1'
+  if (p.tools) {
+    assert(revised && io.program && !p.experiments && !p.structural)
+    assert(p.cases.length === 1 && !p.cases[0].cards.length)
+  }
+  const persistent = new Map<string, Pick<Turn, 'thread' | 'cumulative'>>()
   const lab = p.experiments ? new TrialBudget(p.experiments) : null
   if (lab) assert(revised)
   if (p.narrow !== undefined) {
@@ -215,6 +224,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
       jobs: Job[],
       protect: number,
       width: number,
+      seats?: Seat[],
     ) {
       await io.admit?.()
       const ticket = db.reserve({
@@ -227,27 +237,32 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
         width: prompts.length,
         perCallTokens: tokenSlot,
         minSeconds: protect + 300,
-        context: { format, prompts, jobs },
+        context: { format, prompts, jobs, ...(seats ? { lanes: seats.map((s) => s.lane) } : {}) },
       })
       at += prompts.length
       const deadline = ticket.deadline - protect * 1000
       const answers = await Promise.all(
         prompts.map(async (prompt, i) => {
           try {
-            const turn = await io.ask(format, prompt, deadline)
-            validateTurn(turn.usage, turn.cumulative)
+            const lane = seats?.[i].lane
+            const previous = lane ? persistent.get(lane) : undefined
+            const turn = await io.ask(format, prompt, deadline, lane)
+            validateTurn(turn.usage, turn.cumulative, previous?.cumulative)
             const { thread, turn: id, effort, model: m, schema, usage } = turn
             if (
               m !== model ||
               p.excludedThreads?.includes(sha(thread)) ||
               effort !== 'xhigh' ||
               schema !== hash(formatSchema(format)) ||
-              ![thread, id].every((x) => /^[a-f0-9]{64}$/.test(x) && !sessions.has(x)) ||
+              ![thread, id].every((x) => /^[a-f0-9]{64}$/.test(x)) ||
+              sessions.has(id) ||
+              (previous ? previous.thread !== thread : sessions.has(thread)) ||
               thread === id
             )
               throw new SessionFault('identity', usage)
             sessions.add(thread)
             sessions.add(id)
+            if (lane) persistent.set(lane, { thread, cumulative: turn.cumulative })
             const trial =
               lab && format === 'researcher'
                 ? writerRequest(turn.response, p.structural, !!lab.limits.policy, challengeLimit)
@@ -256,16 +271,18 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
               !trial && revised && format === 'researcher'
                 ? screen(t, jobs[i], turn.response, challengeLimit)
                 : undefined
-            const accepted =
-              trial ??
-              (format === 'director'
-                ? parseDirection(turn.response, width, t, cards)
-                : review
-                  ? review.data
-                  : candidate(t, jobs[i], turn.response))
+            const action = seats ? accept(t, seats[i], turn.response) : undefined
+            const accepted = action
+              ? action.data
+              : (trial ??
+                (format === 'director'
+                  ? parseDirection(turn.response, width, t, cards)
+                  : review
+                    ? review.data
+                    : candidate(t, jobs[i], turn.response)))
             // Rejected content never enters the ledger. On replay the fixed
             // category is the only surviving observation about rejected bytes.
-            let issue = review?.issue
+            let issue = action?.issue ?? review?.issue
             if (issue && turn.response === '' && io.archivedIssues?.has(id)) {
               issue = rejection.parse(io.archivedIssues.get(id))
             }
@@ -298,6 +315,30 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
       })
     }
     async function solve(): Promise<Result> {
+      if (p.tools)
+        return investigate({
+          strategy: p.tools,
+          target: t,
+          check,
+          boundary,
+          record,
+          workers,
+          issues,
+          slot: tokenSlot,
+          secondsPerCheck,
+          names: io.names ?? [],
+          program: io.program!,
+          stopping: () => !!io.stopping?.(),
+          send: (seats, left, protect) =>
+            wave(
+              'investigator',
+              seats.map((s) => prompt(t, s, left)),
+              seats.flatMap((s) => (s.task ? [s.task] : [])),
+              protect,
+              0,
+              seats,
+            ),
+        })
       let fallback: Job | undefined
       const stop = (reason: string) => ({ id: run, reason, cooperation: false })
       if (opening && hash(t) === opening.target) {
@@ -489,6 +530,7 @@ export function report(db: BudgetLedger, key: string) {
     residue: 0,
     pairs: 0,
   }
+  const tools = { executed: 0, data: 0, empty: 0, failed: 0, format: 0, limit: 0, elapsedMs: 0 }
   const symbolic = { verified: 0, rejected: 0, unsupported: 0, denied: 0 }
   const rejections: string[] = []
   const progress = { commentary: 0, partial: 0 }
@@ -522,7 +564,11 @@ export function report(db: BudgetLedger, key: string) {
       a.calls += r.request.width
       pending += r.request.width
       calls += r.request.width
-      if (r.request.context.format === 'director') directors++
+      if (
+        r.request.context.format === 'director' ||
+        (r.request.context.lanes as string[] | undefined)?.includes('director')
+      )
+        directors++
     } else if (r.kind === 'settle') {
       fault ??= r.halt ?? null
       pending -= r.charges.length
@@ -541,6 +587,12 @@ export function report(db: BudgetLedger, key: string) {
         reasoning += u?.reasoningOutputTokens ?? 0
       }
     } else {
+      if (r.detail.tool) {
+        const receipt = r.detail.tool as Receipt
+        tools.executed++
+        tools[receipt.status]++
+        tools.elapsedMs += receipt.ms
+      }
       if (r.detail.symbolic) {
         const { status } = r.detail.symbolic as { status: keyof typeof symbolic }
         assert(Object.hasOwn(symbolic, status))
@@ -591,6 +643,7 @@ export function report(db: BudgetLedger, key: string) {
     key,
     fault,
     assignments: Array.from(charges.values()),
+    ...(tools.executed ? { tools } : {}),
     experiments,
     symbolic,
     progress,
@@ -645,11 +698,15 @@ export async function audit(
   const checks = rows.filter(
     (e): e is Extract<Row, { kind: 'decision' }> => e.kind === 'decision' && !!e.detail.check,
   )
+  const programs = rows.flatMap((r) =>
+    r.kind === 'decision' && r.detail.tool ? [r.detail.tool as Receipt] : [],
+  )
   const turns = rows.flatMap((e) => (e.kind === 'settle' ? e.charges : []))
   let i = 0
   try {
     const run = conduct(shadow, p, {
       names,
+      program: () => programs.shift()!,
       archivedIssues: new Map(
         turns.flatMap((c) =>
           c.evidence?.issue ? [[(c.evidence.turn as Turn).turn, c.evidence.issue] as const] : [],
@@ -682,6 +739,7 @@ export async function audit(
     })
     if (interrupted) await assert.rejects(run, /Session integrity failure/)
     else await run
+    assert.equal(programs.length, 0)
     assert.equal(turns.length, 0)
     assert.equal(i, checks.length)
     assert.equal(

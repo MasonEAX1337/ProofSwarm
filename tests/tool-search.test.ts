@@ -1,0 +1,251 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { BudgetLedger } from '../server/forecast/ledger.ts'
+import { conduct, audit, report, type Plan, type IO } from '../server/campaign/director.ts'
+import { formatSchema, model } from '../benchmarks/minif2f/threads.ts'
+import { sha } from '../verifier/official/pins.ts'
+
+const target = {
+  id: 'toy',
+  module: 'Toy',
+  decl: 'Toy.original',
+  goal: 'True',
+  context: '',
+  family: 'toy',
+  difficulty: 1,
+}
+const action = (kind: string, fields = {}) => ({
+  action: kind,
+  program: '',
+  proof: '',
+  facts: [],
+  finding: 'test',
+  jobs: [],
+  obligation: '',
+  ...fields,
+})
+const search = action('program', { program: 'print([7])' })
+const proof = action('proof', { proof: 'trivial' })
+const stop = action('stop')
+const delegate = action('delegate', {
+  jobs: [{ mode: 'repair', sources: ['w1'], brief: 'Use the evidence', obligation: '' }],
+})
+function fixture(strategy: 'director' | 'solo' | 'parallel', replies: unknown[]) {
+  const db = new BudgetLedger(':memory:', () => 1000)
+  const limits = { calls: replies.length, tokens: 65000 * replies.length, seconds: 7200 }
+  const plan: Plan = {
+    protocol: 'phase-aware-v1',
+    tools: strategy,
+    key: 'fixture',
+    limits,
+    total: limits,
+    cases: [{ target, cards: [] }],
+    pins: {},
+  }
+  const prompts: string[] = [],
+    lanes: string[] = [],
+    events: string[] = []
+  let workers = 0
+  const io: IO = {
+    async ask(format, prompt, _, lane) {
+      assert(lane)
+      lanes.push(lane)
+      events.push(lane)
+      prompts.push(prompt)
+      const n = lanes.filter((l) => l === lane).length
+      const usage = (k: number) => ({
+        inputTokens: k * 80,
+        cachedInputTokens: k * 10,
+        outputTokens: k * 20,
+        reasoningOutputTokens: k * 12,
+        totalTokens: k * 100,
+      })
+      return {
+        model,
+        effort: 'xhigh',
+        thread: sha(lane),
+        turn: sha('turn' + prompts.length),
+        schema: sha(JSON.stringify(formatSchema(format))),
+        response: JSON.stringify(replies.shift()),
+        usage: usage(1),
+        cumulative: usage(n),
+      }
+    },
+    program(code) {
+      events.push('run')
+      return {
+        source: sha(code),
+        worker: 'sandbox' + ++workers,
+        status: 'data',
+        data: [71492],
+        ms: 4,
+      }
+    },
+    async check(q) {
+      events.push('lean')
+      const ok = q.code.includes('trivial')
+      return {
+        source: sha(q.code),
+        ok,
+        worker: 'check' + ++workers,
+        log: ok ? 'checked' : 'unsolved goals',
+      }
+    },
+  }
+  return { db, plan, io, prompts, events, lanes }
+}
+test('director sees the result before spending on a specialist, and the ledger reconstructs it', async () => {
+  const { db, plan, io, prompts, events } = fixture('director', [search, delegate, proof])
+  const r = await conduct(db, plan, io)
+  assert.deepEqual(events.slice(0, 4), ['director', 'run', 'director', 'specialist-3'])
+  assert.match(prompts[1], /71492/)
+  assert.match(prompts[2], /71492/)
+  assert.equal(r.results[0].reason, 'verified')
+  assert.equal(r.results[0].cooperation, false)
+  assert.equal(r.calls, 3)
+  assert.equal(r.tokens, 300)
+  assert.equal(r.tools?.executed, 1)
+  assert.equal((await audit(db, plan)).ledger, r.ledger)
+  await assert.rejects(conduct(db, plan, io), /already opened/)
+  db.close()
+})
+test('solo has the same sandbox, verifier and feedback, and can revise before a proof', async () => {
+  const { db, plan, io, prompts, lanes } = fixture('solo', [
+    search,
+    search,
+    action('proof', { proof: 'exact bad' }),
+    proof,
+  ])
+  const r = await conduct(db, plan, io)
+  assert.deepEqual(lanes, Array(4).fill('solo'))
+  assert.match(prompts[1], /71492/)
+  assert.match(prompts[3], /unsolved goals/)
+  assert.equal(r.results[0].reason, 'verified')
+  assert.equal(r.tools?.executed, 2)
+  assert.equal(r.calls, 4)
+  assert.equal((await audit(db, plan)).ledger, r.ledger)
+  db.close()
+})
+test('parallel sessions see only their own evidence and both simultaneous turns are billed', async () => {
+  const { db, plan, io, prompts, lanes } = fixture('parallel', [
+    search,
+    action('proof', { proof: 'exact bad' }),
+    proof,
+    stop,
+  ])
+  const r = await conduct(db, plan, io)
+  assert.notEqual(lanes[0], lanes[1])
+  assert.deepEqual(lanes.slice(0, 2), lanes.slice(2))
+  assert.match(prompts[2], /71492/)
+  assert.doesNotMatch(prompts[3], /71492/)
+  assert.doesNotMatch(prompts[2], /exact bad/)
+  assert.match(prompts[3], /exact bad/)
+  assert.equal(r.calls, 4)
+  assert.equal(r.tokens, 400)
+  assert.equal((await audit(db, plan)).ledger, r.ledger)
+  db.close()
+})
+test('mixed instructions and unauthorized dispatch are charged but never executed', async () => {
+  const { db, plan, io, events } = fixture('solo', [
+    delegate,
+    { ...search, proof: 'trivial' },
+    stop,
+  ])
+  const r = await conduct(db, plan, io)
+  assert.deepEqual(events, ['solo', 'solo', 'solo'])
+  assert.equal(r.calls, 3)
+  assert.equal((await audit(db, plan)).ledger, r.ledger)
+  db.close()
+})
+test('a forged execution receipt stops before the next request', async () => {
+  const { db, plan, io } = fixture('solo', [search, proof])
+  io.program = () => ({ worker: 'new', source: sha('different'), status: 'data', data: [1], ms: 1 })
+  await assert.rejects(conduct(db, plan, io))
+  assert.equal(report(db, plan.key).calls, 1)
+  db.close()
+})
+test('only another session supplying a necessary checked fact earns cooperation credit', async () => {
+  const split = action('decompose', { proof: 'exact psFact1 rfl', facts: ['1 = (1 : Nat) → True'] })
+  const request = action('delegate', {
+    jobs: [{ mode: 'lemma', brief: 'Close this fact', sources: ['w1'], obligation: 'w1.1' }],
+  })
+  const lemma = action('lemma', { proof: 'intro; trivial', obligation: 'w1.1' })
+  for (const strategy of ['solo', 'director'] as const) {
+    const { db, plan, io } = fixture(
+      strategy,
+      strategy === 'solo' ? [split, lemma] : [split, request, lemma],
+    )
+    let workers = 0
+    io.check = async (q) => {
+      const ok = q.code.includes('psConditional') || q.code.includes('theorem psFact1')
+      return {
+        ok,
+        worker: 'worker' + ++workers,
+        source: sha(q.code),
+        log: ok
+          ? 'checked'
+          : q.code.includes('psFact1')
+            ? 'Unknown identifier `psFact1`'
+            : 'unsolved goals',
+        ...(q.kind === 'term' ? { used: true } : {}),
+      }
+    }
+    const r = await conduct(db, plan, io)
+    assert.equal(r.results[0].reason, 'verified')
+    assert.equal(r.results[0].cooperation, strategy === 'director')
+    assert.equal((await audit(db, plan, io.check)).ledger, r.ledger)
+    db.close()
+  }
+})
+test('a lane cannot change session mid-search or reuse another lane’s session', async () => {
+  for (const strategy of ['solo', 'parallel'] as const) {
+    const { db, plan, io } = fixture(strategy, [search, proof])
+    const ask = io.ask
+    io.ask = async (...args) => {
+      const turn = await ask(...args)
+      return { ...turn, thread: strategy === 'solo' ? sha(turn.turn) : sha('reused') }
+    }
+    await assert.rejects(conduct(db, plan, io), /Session integrity/)
+    const r = report(db, plan.key)
+    assert.equal(r.tokens, 200)
+    assert(!r.closed)
+    db.close()
+  }
+})
+test('a bad cumulative token meter blocks another turn and never counts as zero', async () => {
+  const { db, plan, io } = fixture('solo', [search, search, proof])
+  const ask = io.ask
+  io.ask = async (...args) => {
+    const turn = await ask(...args)
+    return { ...turn, cumulative: turn.usage }
+  }
+  await assert.rejects(conduct(db, plan, io), /unknown_usage/)
+  const r = report(db, plan.key)
+  assert.equal(r.tokens, null)
+  assert.equal(r.calls, 2)
+  assert.equal(r.tools?.executed, 1)
+  db.close()
+})
+test('a miss reaches the next decision and costs no proof attempt', async () => {
+  const { db, plan, io, events, prompts } = fixture('director', [search, stop])
+  io.program = (code) => ({ worker: 'box', source: sha(code), status: 'empty', ms: 7 })
+  const r = await conduct(db, plan, io)
+  assert.deepEqual(events, ['director', 'director'])
+  assert.match(prompts[1], /empty/)
+  assert.equal(r.tools?.empty, 1)
+  assert.equal(r.verifierMs, 0)
+  assert.equal(r.results[0].reason, 'director_stop')
+  assert.equal((await audit(db, plan)).ledger, r.ledger)
+  db.close()
+})
+test('reject unsafe proof bytes before storage but keep the actionable reason', async () => {
+  const { db, plan, io, prompts } = fixture('solo', [
+    action('proof', { proof: 'native_decide' }),
+    stop,
+  ])
+  const r = await conduct(db, plan, io)
+  assert.deepEqual(r.rejections, ['command_native'])
+  assert.match(prompts[1], /command_native/)
+  assert.equal((await audit(db, plan)).ledger, r.ledger)
+  db.close()
+})

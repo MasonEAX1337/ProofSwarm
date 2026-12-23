@@ -2,6 +2,8 @@
 
 **Development protocol.** Can an AI director recover from the failures that stopped the earlier cooperative solver? The [15-problem comparison](final-panel-results.md) remains closed. The independent pair solved six, solo solved five and v1 solved three. This work reopens development. The stable release stays at v1.5.
 
+See the [matched tool experiment](tool-match.md) for the opt-in protocol where the director can run a program before choosing whether to commission a proof.
+
 ## Decisions
 
 On a cold start, the controller gives two isolated writers the same statement. In a recovery run it starts at a sealed historical checkpoint. No competitor outputs, reference solutions or later attempts enter a model prompt. A fresh ChatGPT-authenticated Codex session reviews the evidence, remaining allowance and previous decisions. It can stop with a reason or choose one to three simultaneous assignments.
