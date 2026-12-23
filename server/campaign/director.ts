@@ -30,6 +30,7 @@ export const recoveryKey = 'director-recovery-01'
 export type Plan = {
   protocol?: 'phase-aware-v1'
   experiments?: TrialLimits
+  narrow?: string
   exact?: true
   families?: true
   structural?: true
@@ -83,7 +84,12 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
   const revised = p.protocol === 'phase-aware-v1'
   const lab = p.experiments ? new TrialBudget(p.experiments) : null
   if (lab) assert(revised)
-  if (p.structural) assert(lab && p.cases.every((c) => c.cards.length > 0))
+  if (p.narrow !== undefined) {
+    assert(p.narrow.trim() && revised && p.structural && !lab && !p.families && !p.symbolic)
+    assert(p.cases.length === 1 && p.cases[0].cards.length === 5)
+    assert(p.cases[0].cards.every((c) => c.status === 'symbolic_checked'))
+  }
+  if (p.structural) assert((lab || p.narrow) && p.cases.every((c) => c.cards.length > 0))
   let symbolicLeft = p.symbolic ?? 0
   if (p.symbolic !== undefined)
     assert(p.structural && Number.isInteger(symbolicLeft) && symbolicLeft >= 1 && symbolicLeft <= 3)
@@ -94,7 +100,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
     )
   if (p.exact) assert(p.families)
   if (p.families) assert(branches)
-  const challengeLimit = p.exact ? 12000 : p.families ? 8000 : 1200
+  const challengeLimit = p.exact || p.narrow ? 12000 : p.families ? 8000 : 1200
   const guidance = () => (p.symbolic ? symbolicGuide(symbolicLeft, branches, p.families) : '')
   const opening = lab?.limits.opening
   if (opening) {
@@ -311,7 +317,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
         const left = boundary()
         if (io.stopping?.()) return stop('operator_stop')
         const width = Math.min(
-          p.exact ? 2 : 3,
+          p.narrow && history.length ? 1 : p.exact || p.narrow ? 2 : 3,
           left.calls - 1,
           Math.floor(left.tokens / tokenSlot) - 1,
         )
@@ -345,6 +351,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
               branches,
               p.families,
               p.exact,
+              p.narrow,
             )
           const [director] = await wave(
             'director',
@@ -399,6 +406,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
                     branches,
                     p.families,
                     p.exact,
+                    p.narrow,
                   )
                 : researcherPrompt(t, cards, j, revised)),
           ),

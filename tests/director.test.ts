@@ -756,3 +756,49 @@ test('the director sees only authenticated helper statements with replay and del
   )
   assert.throws(() => verifiedStatement({ ...target, id: 'other' }, pins, rows))
 })
+
+test('narrow continuation gives both writers the sealed scope, then reviews their work once', async () => {
+  const grant = { calls: 5, tokens: 325000, seconds: 5400 }
+  const note = (finding: string) => ({ ...response(''), finding })
+  const cards: Card[] = Array.from({ length: 5 }, (_, i) => ({
+    id: 'b' + (i + 1),
+    mode: 'challenge',
+    sources: [],
+    status: 'symbolic_checked',
+    feedback: 'replayed fact ' + (i + 1),
+  }))
+  const { db, io, prompts } = fixture([
+    direct(job('challenge', []), job('challenge', [])),
+    note('first proposal'),
+    note('second proposal'),
+    direct(job('challenge', ['w1', 'w2'])),
+    note('independent review'),
+  ])
+  const p: Plan = {
+    ...make(cards),
+    protocol: 'phase-aware-v1',
+    structural: true,
+    narrow: 'private boundary fixture',
+    limits: grant,
+    total: grant,
+  }
+  const r = await conduct(db, p, io)
+  assert.equal(r.calls, 5)
+  assert.equal(r.directors, 2)
+  assert.equal(r.closed, true)
+  assert.equal(r.unknown, 0)
+  assert.equal(r.results[0].cooperation, false)
+  for (const prompt of prompts) {
+    assert.match(prompt, /private boundary fixture/)
+    assert.match(prompt, /replayed fact 5/)
+    assert.doesNotMatch(prompt, /1311|3111|kind="shape"/)
+  }
+  assert.match(prompts[0], /at most 2 jobs/)
+  assert.doesNotMatch(prompts[2], /first proposal/)
+  assert.match(prompts[3], /at most 1 job/)
+  assert.match(prompts[4], /first proposal/)
+  assert.match(prompts[4], /second proposal/)
+  await audit(db, p)
+  await assert.rejects(audit(db, { ...p, narrow: 'changed scope' }))
+  db.close()
+})

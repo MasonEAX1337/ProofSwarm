@@ -129,6 +129,12 @@ export const branchParent = {
   replay: '6ce865c3730ac613fcd97fc489b244b9372eaaa72b22c9082c770f744c15f68a',
   review: '9ba25c96b9dccd2f2c71242ce46929d780d87a2e12d4e1e93923e8f7f88ec87e',
 }
+export const narrowKey = 'director-narrow-01'
+export const exactParent = {
+  manifest: 'a63f2a4728fc1407aea0b9fc2055ced732f5f5acea1f8f67f09d23688c0851f9',
+  ledger: '2f5cbce3333910fa13a00f409993c7e2cc406170ea7cb4a7cbbd7f66910d20eb',
+  replay: '38331ac5c18a12980b224320e12910c3161d22e2136a2d9dbe72f87d08c47fe4',
+}
 export const exactKey = 'director-exact-01'
 export const familyParent = {
   manifest: 'ca5380a86f5e6b04d0a40d7422d2fa7ebe2cc757746a92e967f74665de718619',
@@ -141,11 +147,17 @@ export async function branchHistory(
   replay: { ledger: string; receipts: unknown[] },
   excluded: string[],
   names: readonly string[],
-  key: typeof familyKey | typeof branchKey | typeof symbolicKey = symbolicKey,
+  key: typeof exactKey | typeof familyKey | typeof branchKey | typeof symbolicKey = symbolicKey,
 ) {
   assert.equal(prior.key, key)
   const source =
-    key === familyKey ? familyParent : key === branchKey ? branchParent : symbolicParent
+    key === exactKey
+      ? exactParent
+      : key === familyKey
+        ? familyParent
+        : key === branchKey
+          ? branchParent
+          : symbolicParent
   assert.equal(hash(prior), source.manifest)
   const rows = db.events(prior.key)
   assert.equal(rows.at(-1)?.digest, source.ledger)
@@ -162,6 +174,9 @@ export async function branchHistory(
       ? r.charges.map((c) => sha((c.evidence!.turn as { thread: string }).thread))
       : [],
   )
-  assert.equal(ids.length, source === familyParent ? 8 : source === branchParent ? 6 : 4)
+  assert.equal(
+    ids.length,
+    source === exactParent || source === familyParent ? 8 : source === branchParent ? 6 : 4,
+  )
   return [...new Set([...excluded, ...ids])]
 }

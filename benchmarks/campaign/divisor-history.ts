@@ -57,6 +57,29 @@ export function divisorHistory(target: Target): Card[] {
     }),
   )
   items.push({ folder: current, name: 'gap', proof: added })
+  return evidenceCards(target, items)
+}
+
+export function narrowHistory(target: Target) {
+  const folder = join(root, 'checks', 'divisor-identity', 'live')
+  const index = read(join(folder, 'verification.json'))
+  assert.equal(hash(index), '39a09417a0b004913350f3b727eeca298d1d683af3b00f242a068434218b501a')
+  const brief = read(join(root, 'checks', 'narrow', 'brief.json'))
+  assert.equal(hash(brief), 'b5f5a7779f24d8cee65b37209a3cadc6ecdfd45fa5ccf1f4916bd2a69641593f')
+  const items = index.claims.map(
+    ({ name, source, receipt }: { name: string; source: string; receipt: string[] }) => ({
+      folder,
+      name,
+      proof: { source, checks: receipt },
+    }),
+  )
+  return { objective: brief.objective as string, cards: evidenceCards(target, items) }
+}
+
+function evidenceCards(
+  target: Target,
+  items: { folder: string; name: string; proof: Evidence }[],
+): Card[] {
   return items.map(({ folder, name, proof }, i) => {
     const rows = proof.checks.map((d) => read(join(folder, name + '-' + d + '.json')))
     const fact = verifiedStatement(target, proof, rows)

@@ -2,6 +2,7 @@ import {
   branchKey,
   familyKey,
   exactKey,
+  narrowKey,
   continuationKey,
   structuralKey,
   symbolicKey,
@@ -176,6 +177,7 @@ app.get('/api/campaigns', (_req, res) => {
     res.json({
       run: campaign.read(),
       director: directorReport(ledger, recoveryKey),
+      narrow: directorReport(ledger, narrowKey),
       exact: directorReport(ledger, exactKey),
       families: directorReport(ledger, familyKey),
       branches: directorReport(ledger, branchKey),

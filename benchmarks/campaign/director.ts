@@ -24,6 +24,8 @@ import {
   branchParent,
   familyKey,
   exactKey,
+  exactParent,
+  narrowKey,
   familyParent,
   branchKey,
   symbolicParent,
@@ -45,13 +47,14 @@ import { study, summaryCard, certificateQueries } from './structure-study.ts'
 import { evaluateArchive } from './terminal-evaluation.ts'
 import { fromShapes, verifyOffline } from './symbolic.ts'
 import { checkBaseline, reviewBranches, finishReview } from './branch-review.ts'
-import { divisorHistory } from './divisor-history.ts'
+import { divisorHistory, narrowHistory } from './divisor-history.ts'
 import { independent } from './independent.ts'
 
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const args = process.argv.slice(2)
 const prefix = args[0]
-const exact = prefix === 'exact'
+const narrow = prefix === 'narrow'
+const exact = narrow || prefix === 'exact'
 const families = exact || args[0] === 'families'
 const branches = families || args[0] === 'branches'
 const symbolic = branches || args[0] === 'symbolic'
@@ -59,6 +62,7 @@ const structural = symbolic || args[0] === 'structural'
 const follow = structural || args[0] === 'continuation'
 if (follow) args.shift()
 const studies = new Map([
+  ['narrow', narrowKey],
   ['exact', exactKey],
   ['families', familyKey],
   ['branches', branchKey],
@@ -234,6 +238,18 @@ async function run() {
           familyKey,
         )
       }
+      if (narrow) {
+        const base = join(root, exactKey)
+        assert.deepEqual(read(join(base, 'events.json')), db.events(exactKey))
+        excludedThreads = await branchHistory(
+          db,
+          read(join(base, 'manifest.json')),
+          read(join(base, 'replay-' + exactParent.replay + '.json')),
+          excludedThreads,
+          names,
+          exactKey,
+        )
+      }
       scope = prefix
     } else if (command === 'rehearse') scope = argument
     else if (command === 'start') {
@@ -244,11 +260,13 @@ async function run() {
   }
   const offline = structural ? study() : undefined
   if (branches && offline) checkBaseline(offline.survey)
-  const ceiling = families
-    ? { calls: 8, tokens: 520000, seconds: 7200 }
-    : symbolic && !branches
-      ? { calls: 4, tokens: 260000, seconds: 7200 }
-      : { calls: 6, tokens: 390000, seconds: 7200 }
+  const ceiling = narrow
+    ? { calls: 5, tokens: 325000, seconds: 5400 }
+    : families
+      ? { calls: 8, tokens: 520000, seconds: 7200 }
+      : symbolic && !branches
+        ? { calls: 4, tokens: 260000, seconds: 7200 }
+        : { calls: 6, tokens: 390000, seconds: 7200 }
   const { cases, limits, total } = offline
     ? {
         cases: [{ target: archived.cases[3].target, cards: [summaryCard(offline)] }],
@@ -271,22 +289,29 @@ async function run() {
         JSON.stringify(completed.map(({ a, powers }) => ({ a, powers }))),
     })
   }
-  if (exact) cases[0].cards.push(...divisorHistory(cases[0].target))
+  const focus = narrow ? narrowHistory(cases[0].target) : undefined
+  if (focus) cases[0].cards = focus.cards
+  else if (exact) cases[0].cards.push(...divisorHistory(cases[0].target))
   const controls = archived.controls.filter((r) => cases.some((c) => c.target.id === r.check.id))
   const protocol = follow ? { protocol: 'phase-aware-v1' as const } : {}
-  const structuralPolicy = offline
-    ? {
-        structural: true as const,
-        ...(families ? { families: true as const } : {}),
-        ...(exact ? { exact: true as const } : {}),
-        ...(symbolic ? { symbolic: 2 } : {}),
-        experiments: {
-          requests: 8,
-          work: 200000000,
-          ...(branches ? { policy: 'adaptive-v1' as const, scope: 'branches' as const } : {}),
-        },
-      }
-    : null
+  const structuralPolicy: Pick<
+    Plan,
+    'structural' | 'narrow' | 'families' | 'exact' | 'symbolic' | 'experiments'
+  > | null = focus
+    ? { structural: true as const, narrow: focus.objective }
+    : offline
+      ? {
+          structural: true as const,
+          ...(families ? { families: true as const } : {}),
+          ...(exact ? { exact: true as const } : {}),
+          ...(symbolic ? { symbolic: 2 } : {}),
+          experiments: {
+            requests: 8,
+            work: 200000000,
+            ...(branches ? { policy: 'adaptive-v1' as const, scope: 'branches' as const } : {}),
+          },
+        }
+      : null
   const origin = offline
     ? {
         scope,
@@ -297,6 +322,7 @@ async function run() {
         ...(branches ? { symbolicParent } : {}),
         ...(followup ? { branchParent, interval: followup.digest } : {}),
         ...(exact ? { familyParent } : {}),
+        ...(narrow ? { exactParent } : {}),
       }
     : follow
       ? { scope, parent }
@@ -319,20 +345,24 @@ async function run() {
     }
     if (offline) {
       assert.equal(plan.structural, true)
-      assert.equal(plan.families, families || undefined)
-      assert.equal(plan.exact, exact || undefined)
+      assert.equal(plan.narrow, focus?.objective)
+      if (narrow) assert.deepEqual(plan.pins.exactParent, exactParent)
+      assert.equal(plan.families, (!narrow && families) || undefined)
+      assert.equal(plan.exact, (!narrow && exact) || undefined)
       if (exact) assert.deepEqual(plan.pins.familyParent, familyParent)
       if (followup) {
         assert.deepEqual(plan.pins.branchParent, branchParent)
         assert.equal(plan.pins.interval, followup.digest)
       }
-      assert.equal(plan.symbolic, symbolic ? 2 : undefined)
+      assert.equal(plan.symbolic, !narrow && symbolic ? 2 : undefined)
       if (symbolic) assert.equal(plan.pins.structuralLedger, structuralLedger)
       if (branches) assert.deepEqual(plan.pins.symbolicParent, symbolicParent)
-      assert.deepEqual(plan.experiments, {
-        ...structuralPolicy!.experiments,
-        ...(plan.experiments?.policy ? { policy: 'adaptive-v1' } : {}),
-      })
+      if (narrow) assert.equal(plan.experiments, undefined)
+      else
+        assert.deepEqual(plan.experiments, {
+          ...structuralPolicy!.experiments,
+          ...(plan.experiments?.policy ? { policy: 'adaptive-v1' } : {}),
+        })
       assert.equal(plan.pins.survey, hash(offline))
       assert.deepEqual(plan.pins.previous, previous)
     }
@@ -507,6 +537,7 @@ async function run() {
     clean()
     assertPinned()
     assert.deepEqual(version(), runtime)
+    if (narrow) assert.equal(db.events(exactKey).at(-1)?.digest, exactParent.ledger)
     if (exact) assert.equal(db.events(familyKey).at(-1)?.digest, familyParent.ledger)
     if (families) assert.equal(db.events(branchKey).at(-1)?.digest, branchParent.ledger)
     if (branches) assert.equal(db.events(symbolicKey).at(-1)?.digest, symbolicParent.ledger)

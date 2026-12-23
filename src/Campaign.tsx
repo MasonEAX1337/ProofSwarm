@@ -28,6 +28,7 @@ type Recovery = NonNullable<ReturnType<typeof recoveredProof>>
 type DirectorReport = ReturnType<typeof directorReport>
 type Data = {
   director?: DirectorReport
+  narrow?: DirectorReport
   exact?: DirectorReport
   families?: DirectorReport
   branches?: DirectorReport
@@ -45,6 +46,7 @@ const words = (s: string) => s.replaceAll('_', ' ')
 function DirectorPanel({
   r,
   active,
+  narrow = false,
   exact = false,
   families = false,
   branches = false,
@@ -54,6 +56,7 @@ function DirectorPanel({
 }: {
   r: DirectorReport
   active: boolean
+  narrow?: boolean
   exact?: boolean
   families?: boolean
   branches?: boolean
@@ -81,19 +84,21 @@ function DirectorPanel({
       </div>
       <h2>
         Research director
-        {exact
-          ? ' · Divisor identities'
-          : families
-            ? ' · General exclusion arguments'
-            : branches
-              ? ' · Unresolved branches'
-              : symbolic
-                ? ' · Symbolic investigation'
-                : structural
-                  ? ' · Structural investigation'
-                  : continuation
-                    ? ' · Continuation'
-                    : ''}
+        {narrow
+          ? ' · Narrow region'
+          : exact
+            ? ' · Divisor identities'
+            : families
+              ? ' · General exclusion arguments'
+              : branches
+                ? ' · Unresolved branches'
+                : symbolic
+                  ? ' · Symbolic investigation'
+                  : structural
+                    ? ' · Structural investigation'
+                    : continuation
+                      ? ' · Continuation'
+                      : ''}
       </h2>
       {continuation && r.rejections.length > 0 && (
         <p>Rejected before Lean · {r.rejections.map(words).join(', ')}</p>
@@ -618,6 +623,9 @@ export function CampaignPage({ state, settings }: { state: State; settings: () =
       {(data?.director?.ledger || data?.transfer || data?.recovered) && !fault && (
         <>
           <h1>Research campaigns</h1>
+          {data.narrow?.ledger && (
+            <DirectorPanel r={data.narrow} active={data.owner === data.narrow.key} narrow />
+          )}
           {data.exact?.ledger && (
             <DirectorPanel r={data.exact} active={data.owner === data.exact.key} exact symbolic />
           )}

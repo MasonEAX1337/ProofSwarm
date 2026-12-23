@@ -101,7 +101,39 @@ export function structuralPrompt(
   branches = false,
   families = false,
   exact = false,
+  narrow?: string,
 ) {
+  if (narrow) {
+    const task =
+      statement(t) +
+      narrow +
+      '\nThese five replayed Lean statements are prior evidence. Use only within their hypotheses. All live proposals are informal pending separate verification. No Lean submissions or tool requests.\n' +
+      JSON.stringify(cards.slice(0, 5)) +
+      '\n'
+    if (job)
+      return (
+        task +
+        'You are a mathematical researcher. Give a self-contained proof or identify a precise gap. Return JSON with proof="", facts=[] and finding up to 12000 characters. Aim for 7000. Assignment: ' +
+        job.brief +
+        '\nSelected proposals: ' +
+        JSON.stringify(cards.slice(5).filter((c) => job.sources.includes(c.id)))
+      )
+    return (
+      task +
+      'You are the research director. Develop your own strategy. Choose at most ' +
+      width +
+      ' jobs now, using mode challenge, empty obligation, lastCall none. Each brief is at most 1800 characters. Each job may cite 0-6 distinct existing card IDs as sources. Every writer receives the five background statements and only the proposals you select. Give a reason up to 1200 characters. Stop with empty jobs if no useful move remains. ' +
+      (history.length === 0
+        ? 'Assign two complementary independent derivations. Leave two calls for direction and skeptical review.'
+        : 'This is the last round. Assign a skeptical reviewer to check the strongest result, including the full corrected argument. Cite both proposals if available. Stop if neither merits review.') +
+      '\nRemaining after direction before its token charge: ' +
+      JSON.stringify(remaining) +
+      '\nPrior decisions: ' +
+      JSON.stringify(history) +
+      '\nProposals: ' +
+      JSON.stringify(cards.slice(5))
+    )
+  }
   if (families) {
     const task =
       statement(t) +
