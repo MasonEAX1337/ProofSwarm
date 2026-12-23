@@ -100,21 +100,32 @@ export function structuralPrompt(
   symbolic = false,
   branches = false,
   families = false,
+  exact = false,
 ) {
   if (families) {
     const task =
       statement(t) +
+      (exact
+        ? 'Use the exact integer factorization of the divisor-sum identity and a variable modulus depending on the primes or the exponent. This is solely a proof about the displayed prime patterns. Work with their given prime bases and algebraic identities. Do not seek methods for factoring arbitrary integers. Fixed congruence sieves alone leave arbitrarily large exponents. The terminal product identity, finite scans and previous helper statements are background. Earlier cubic examples failed the size test. Check that any proposed examples allow an ordered real completion. Aim to eliminate one complete pattern. Quantify what survives any partial result. Check the signs, cancelled divisors, equality cases, ordering, and whether the exclusion adds anything beyond the previous size and congruence conditions.\n'
+        : '') +
       'Investigate the two-hyperperfect identity for 3^a times increasing distinct primes above 3 with exponent patterns 411, 1311, 3111. Each digit specifies one exponent. Here a is an arbitrary integer >=2. Your research objective is a rigorous general exclusion of at least one whole pattern for every a. A partial result must eliminate a precisely quantified, nonvacuous infinite subfamily beyond the previous survey, with a proof valid for unbounded a. Explain the remaining cases. Finite coverage, restating necessary conditions and already known restrictions earn no credit. State all assumptions, justify each implication from the identity, and check exceptional cases and nonvacuity. No Lean submissions. Findings are informal until independently verified. Only counterexample and shape tests are allowed as numerical diagnostics. Shape fields are kind="shape", powers as an exponent array, three as an inclusive pair within [2,21], width 1..1000000, steps 1..30000000. Numerical tests are optional.\n'
     if (job)
       return (
         task +
-        'You are a mathematical researcher. Give a self-contained derivation or a precise flaw, including all computations needed to check it. Return JSON with proof="", facts=[] and finding up to 8000 characters. Optional first line request limits are 1200 characters for experiment and 700 for derive. Assignment: ' +
+        'You are a mathematical researcher. Give a self-contained derivation or a precise flaw, including all computations needed to check it. Return JSON with proof="", facts=[] and finding up to ' +
+        (exact
+          ? '12000 characters. Aim for 7000 or fewer to avoid rejection.'
+          : '8000 characters.') +
+        ' Optional first line request limits are 1200 characters for experiment and 700 for derive. Assignment: ' +
         job.brief +
         '\nSelected evidence: ' +
         JSON.stringify(cards.filter((c) => job.sources.includes(c.id)))
       )
     return (
       task +
+      (exact
+        ? 'Select one promising pattern to pursue deeply. Give the writers relevant prior cards explicitly. Each new round costs one director call plus one or two writers. Aim to leave two calls for a skeptical review that consolidates the best argument. On the final round use the remaining writer for that review or stop with a specific unresolved gap. No further round is possible with fewer than two calls. '
+        : '') +
       'You are the research director. Develop your own strategy. Use complementary assignments where useful and reserve a later round for a skeptical check of the strongest claim, including a complete corrected argument. If the initial idea fails, pivot on mathematical evidence. Use mode challenge, obligation empty, lastCall none. Each job has a brief up to 1800 characters and 0-6 distinct existing card IDs as sources. Writers are fresh and see only their brief and selected cards. Use at most ' +
       width +
       ' jobs now. A later round requires another director call and at least one writer. Stop with empty jobs when done or no useful move remains. Give a precise reason up to 1200 characters. Remaining after direction before its token charge: ' +

@@ -23,6 +23,8 @@ import {
   branchHistory,
   branchParent,
   familyKey,
+  exactKey,
+  familyParent,
   branchKey,
   symbolicParent,
   structuralKey,
@@ -43,27 +45,28 @@ import { study, summaryCard, certificateQueries } from './structure-study.ts'
 import { evaluateArchive } from './terminal-evaluation.ts'
 import { fromShapes, verifyOffline } from './symbolic.ts'
 import { checkBaseline, reviewBranches, finishReview } from './branch-review.ts'
+import { divisorHistory } from './divisor-history.ts'
 import { independent } from './independent.ts'
 
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const args = process.argv.slice(2)
-const families = args[0] === 'families'
+const prefix = args[0]
+const exact = prefix === 'exact'
+const families = exact || args[0] === 'families'
 const branches = families || args[0] === 'branches'
 const symbolic = branches || args[0] === 'symbolic'
 const structural = symbolic || args[0] === 'structural'
 const follow = structural || args[0] === 'continuation'
 if (follow) args.shift()
-const key = families
-  ? familyKey
-  : branches
-    ? branchKey
-    : symbolic
-      ? symbolicKey
-      : structural
-        ? structuralKey
-        : follow
-          ? continuationKey
-          : recoveryKey
+const studies = new Map([
+  ['exact', exactKey],
+  ['families', familyKey],
+  ['branches', branchKey],
+  ['symbolic', symbolicKey],
+  ['structural', structuralKey],
+  ['continuation', continuationKey],
+])
+const key = studies.get(prefix) ?? recoveryKey
 const dir = join(root, key),
   folder = join(root, 'checks', 'director-v2')
 const drain = join(dir, 'stop.json')
@@ -80,6 +83,7 @@ const originalTotal = { calls: 20, tokens: 1300000, seconds: 28800 }
 const version = () =>
   policy([
     'benchmarks/campaign/director.ts',
+    'benchmarks/campaign/divisor-history.ts',
     'benchmarks/campaign/structure-study.ts',
     'benchmarks/campaign/symbolic.ts',
     'benchmarks/campaign/terminal-evaluation.ts',
@@ -218,23 +222,25 @@ async function run() {
           'Offline review incomplete',
         )
       }
-      scope = families ? 'families' : branches ? 'branches' : symbolic ? 'symbolic' : 'structural'
+      if (exact) {
+        const base = join(root, familyKey)
+        assert.deepEqual(read(join(base, 'events.json')), db.events(familyKey))
+        excludedThreads = await branchHistory(
+          db,
+          read(join(base, 'manifest.json')),
+          read(join(base, 'replay-' + familyParent.replay + '.json')),
+          excludedThreads,
+          names,
+          familyKey,
+        )
+      }
+      scope = prefix
     } else if (command === 'rehearse') scope = argument
     else if (command === 'start') {
       assert(seal && /^[0-9a-f]{64}$/.test(seal))
       scope = read(join(folder, seal + '.json')).plan.pins.scope
     } else scope = read(join(dir, 'manifest.json')).pins.scope
-    assert(
-      families
-        ? scope === 'families'
-        : branches
-          ? scope === 'branches'
-          : symbolic
-            ? scope === 'symbolic'
-            : structural
-              ? scope === 'structural'
-              : scope === 'both' || scope === 'untouched',
-    )
+    assert(structural ? scope === prefix : scope === 'both' || scope === 'untouched')
   }
   const offline = structural ? study() : undefined
   if (branches && offline) checkBaseline(offline.survey)
@@ -265,12 +271,14 @@ async function run() {
         JSON.stringify(completed.map(({ a, powers }) => ({ a, powers }))),
     })
   }
+  if (exact) cases[0].cards.push(...divisorHistory(cases[0].target))
   const controls = archived.controls.filter((r) => cases.some((c) => c.target.id === r.check.id))
   const protocol = follow ? { protocol: 'phase-aware-v1' as const } : {}
   const structuralPolicy = offline
     ? {
         structural: true as const,
         ...(families ? { families: true as const } : {}),
+        ...(exact ? { exact: true as const } : {}),
         ...(symbolic ? { symbolic: 2 } : {}),
         experiments: {
           requests: 8,
@@ -288,6 +296,7 @@ async function run() {
         ...(symbolic ? { structuralLedger } : {}),
         ...(branches ? { symbolicParent } : {}),
         ...(followup ? { branchParent, interval: followup.digest } : {}),
+        ...(exact ? { familyParent } : {}),
       }
     : follow
       ? { scope, parent }
@@ -311,6 +320,8 @@ async function run() {
     if (offline) {
       assert.equal(plan.structural, true)
       assert.equal(plan.families, families || undefined)
+      assert.equal(plan.exact, exact || undefined)
+      if (exact) assert.deepEqual(plan.pins.familyParent, familyParent)
       if (followup) {
         assert.deepEqual(plan.pins.branchParent, branchParent)
         assert.equal(plan.pins.interval, followup.digest)
@@ -496,6 +507,7 @@ async function run() {
     clean()
     assertPinned()
     assert.deepEqual(version(), runtime)
+    if (exact) assert.equal(db.events(familyKey).at(-1)?.digest, familyParent.ledger)
     if (families) assert.equal(db.events(branchKey).at(-1)?.digest, branchParent.ledger)
     if (branches) assert.equal(db.events(symbolicKey).at(-1)?.digest, symbolicParent.ledger)
     if (symbolic) assert.equal(db.events(structuralKey).at(-1)?.digest, structuralLedger)

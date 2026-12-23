@@ -30,6 +30,7 @@ export const recoveryKey = 'director-recovery-01'
 export type Plan = {
   protocol?: 'phase-aware-v1'
   experiments?: TrialLimits
+  exact?: true
   families?: true
   structural?: true
   symbolic?: number
@@ -91,8 +92,9 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
     assert(
       p.structural && p.symbolic && lab?.limits.policy === 'adaptive-v1' && !lab.limits.opening,
     )
+  if (p.exact) assert(p.families)
   if (p.families) assert(branches)
-  const challengeLimit = p.families ? 8000 : 1200
+  const challengeLimit = p.exact ? 12000 : p.families ? 8000 : 1200
   const guidance = () => (p.symbolic ? symbolicGuide(symbolicLeft, branches, p.families) : '')
   const opening = lab?.limits.opening
   if (opening) {
@@ -308,7 +310,11 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
         if (found) return stop('numerical_candidate')
         const left = boundary()
         if (io.stopping?.()) return stop('operator_stop')
-        const width = Math.min(3, left.calls - 1, Math.floor(left.tokens / tokenSlot) - 1)
+        const width = Math.min(
+          p.exact ? 2 : 3,
+          left.calls - 1,
+          Math.floor(left.tokens / tokenSlot) - 1,
+        )
         let jobs: Job[]
         let repairIndex = -1
         if (fallback && width === 0) {
@@ -338,6 +344,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
               !!p.symbolic,
               branches,
               p.families,
+              p.exact,
             )
           const [director] = await wave(
             'director',
@@ -391,6 +398,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
                     !!p.symbolic,
                     branches,
                     p.families,
+                    p.exact,
                   )
                 : researcherPrompt(t, cards, j, revised)),
           ),

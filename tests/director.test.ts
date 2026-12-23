@@ -676,3 +676,83 @@ test('extended arguments remain scoped to families and cannot carry unchecked Le
     db.close()
   }
 })
+
+test('exact divisor investigation leaves room to review an unbounded claim and preserves its full text', async () => {
+  const grant = { calls: 8, tokens: 520000, seconds: 7200 }
+  const hypothesis = {
+    id: 'b1',
+    sources: [],
+    mode: 'challenge' as const,
+    status: 'symbolic_checked' as const,
+    feedback: 'pinned prior restriction',
+  }
+  const finding = 'A long deduction. '.repeat(470) + 'End of proposed proof.'
+  const note = (finding: string) => ({ ...response(''), finding })
+  const { db, io, prompts } = fixture([
+    direct(job('challenge', ['b1']), job('challenge', [])),
+    note(finding),
+    note('Second strategy.'),
+    direct(job('challenge', ['w1']), job('challenge', ['w2'])),
+    note('The lower bound is strict.'),
+    note('A missing case.'),
+    direct(job('challenge', ['w3', 'w4'])),
+    note('Gap remains.'),
+  ])
+  const p: Plan = {
+    ...make([hypothesis]),
+    limits: grant,
+    total: grant,
+    protocol: 'phase-aware-v1',
+    structural: true,
+    symbolic: 2,
+    families: true,
+    exact: true,
+    experiments: { scope: 'branches', policy: 'adaptive-v1', requests: 8, work: 200000000 },
+  }
+  const r = await conduct(db, p, io)
+  assert.equal(r.calls, 8)
+  assert.equal(r.directors, 3)
+  for (const prompt of prompts) assert.match(prompt, /variable modulus/)
+  assert.match(prompts[0], /at most 2 jobs/)
+  assert.match(prompts[6], /at most 1 jobs?/)
+  assert.match(prompts[1], /pinned prior restriction/)
+  assert.doesNotMatch(prompts[2], /pinned prior restriction/)
+  assert(prompts[4].includes(finding))
+  assert(!prompts[5].includes(finding))
+  assert.match(prompts[7], /A missing case/)
+  assert.equal(r.results[0].cooperation, false)
+  assert.equal(r.symbolic.verified, 0)
+  assert.deepEqual(r.rejections, [])
+  await audit(db, p)
+  db.close()
+})
+
+test('the director sees only authenticated helper statements with replay and deletion evidence', async () => {
+  const { verifiedStatement } = await import('../benchmarks/campaign/divisor-history.ts')
+  const code =
+    'import Fixture\n\nset_option maxHeartbeats 4000000 in\ntheorem psFact1 : ∀ x : ℕ, x = x := by\n  intro x\n  rfl\n#print axioms psFact1\n'
+  const record = (worker: string, fresh: boolean, ok = true) => {
+    const source = ok ? code : code.replace('intro x\n  rfl', 'skip')
+    return {
+      q: { id: target.id, kind: 'helper' as const, code: source },
+      v: { source: sha(source), ok, worker, log: ok ? 'checked' : 'unsolved goals' },
+      fresh,
+    }
+  }
+  const rows = [record('one', false), record('two', true), record('three', true, false)]
+  const pins = { source: sha(code), checks: rows.map((r) => sha(JSON.stringify(r))) }
+  const result = verifiedStatement(target, pins, rows)
+  assert.equal(result, '∀ x : ℕ, x = x')
+  assert.throws(() => verifiedStatement(target, pins, [rows[0], rows[0], rows[2]]))
+  const changed = structuredClone(rows)
+  changed[2].q.code = changed[2].q.code.replace('x = x', 'True')
+  changed[2].v.source = sha(changed[2].q.code)
+  assert.throws(() =>
+    verifiedStatement(
+      target,
+      { ...pins, checks: changed.map((r) => sha(JSON.stringify(r))) },
+      changed,
+    ),
+  )
+  assert.throws(() => verifiedStatement({ ...target, id: 'other' }, pins, rows))
+})
