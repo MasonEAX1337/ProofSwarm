@@ -137,3 +137,38 @@ test('batched modular check and deletion control share the same exact propositio
   assert(!negative.code.includes('decide'))
   assert.equal(positive.kind, 'helper')
 })
+
+test('a work cap inside validation preserves the unverified tuple without changing the verdict', () => {
+  const request = { ...base, three: [1, 1] as [number, number] }
+  const complete = probe(request)
+  const short = { ...request, steps: complete.steps - 1 }
+  const pending: unknown[] = []
+  const record = (row: unknown) => pending.push(row)
+  const r = probe(short, undefined, undefined, record)
+  assert.deepEqual(r, probe(short))
+  assert.equal(r.status, 'budget')
+  assert.equal(r.candidate, undefined)
+  assert.deepEqual(r.family, [])
+  assert.equal(pending.length, 1)
+  assert.deepEqual(pending[0], {
+    request: short,
+    steps: short.steps,
+    n: '21',
+    factors: [
+      ['3', 1],
+      ['7', 1],
+    ],
+    status: 'unverified',
+  })
+  probe({ ...short, steps: 1 }, undefined, undefined, record)
+  probe(request, undefined, undefined, record)
+  assert.equal(pending.length, 1)
+})
+
+test('observing incomplete validations leaves the sealed survey unchanged', () => {
+  const pending: unknown[] = []
+  const withObserver = study(1, 317, (row) => pending.push(row))
+  assert.deepEqual(withObserver, study(1, 317))
+  assert.equal(pending.length, 1)
+  assert.equal(withObserver.survey.tests.at(-1)?.result.status, 'budget')
+})

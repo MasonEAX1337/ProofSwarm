@@ -87,16 +87,40 @@ function validate(path: [bigint, number][], n: bigint, tick: () => void): Hit | 
   return { n: String(n), properSum: String(proper), factors: path.map(([p, e]) => [String(p), e]) }
 }
 type Observe = (factors: [bigint, number][]) => void
-export function probe(raw: unknown, available = 30000000, observe?: Observe): Finding {
-  return explore(shape.parse(raw), available, false, undefined, undefined, observe)
+// A terminal equality can still contain composite bases. Keep the unfinished
+// validation separate from Finding so archived verdicts and scores stay fixed.
+export type PendingValidation = {
+  request: Shape
+  status: 'unverified'
+  steps: number
+  n: string
+  factors: [string, number][]
+}
+export type OnInterrupted = (row: PendingValidation) => void
+export function probe(
+  raw: unknown,
+  available = 30000000,
+  observe?: Observe,
+  interrupted?: OnInterrupted,
+): Finding {
+  return explore(shape.parse(raw), available, false, undefined, undefined, observe, interrupted)
 }
 export function adaptiveProbe(
   raw: unknown,
   available = 30000000,
   control?: Filter,
   observe?: Observe,
+  interrupted?: OnInterrupted,
 ) {
-  return explore(shape.parse(raw), available, false, strategyRecord(), control, observe)
+  return explore(
+    shape.parse(raw),
+    available,
+    false,
+    strategyRecord(),
+    control,
+    observe,
+    interrupted,
+  )
 }
 function explore(
   q: Shape,
@@ -105,6 +129,7 @@ function explore(
   strategy?: Strategy,
   control?: Filter,
   observe?: Observe,
+  interrupted?: OnInterrupted,
 ) {
   assert(Number.isSafeInteger(available) && available > 0)
   const cap = Math.min(q.steps, available)
@@ -140,7 +165,20 @@ function explore(
       const n = A * p ** BigInt(e)
       const factors: [bigint, number][] = [...path, [p, e]]
       observe?.(factors)
-      const hit = validate(factors, n, tick)
+      let hit: Hit | null
+      try {
+        hit = validate(factors, n, tick)
+      } catch (error) {
+        if (error === exhausted)
+          interrupted?.({
+            request: structuredClone(q),
+            status: 'unverified',
+            steps: r.steps,
+            n: String(n),
+            factors: factors.map(([p, e]) => [String(p), e]),
+          })
+        throw error
+      }
       if (!hit) return
       if (path.length === 1 && prev === 3n && e === 1 && p === 3n * A - 2n) r.family.push(hit.n)
       else r.candidate = hit
@@ -237,7 +275,7 @@ function explore(
 // Generate ordered multiplicative patterns by increasing total exponent.
 // Separate 3-free and 3-divisible branches. Split the remaining work over
 // untried patterns, returning unused work when a congruence eliminates one.
-export function synthesize(depth: number, work: number) {
+export function synthesize(depth: number, work: number, interrupted?: OnInterrupted) {
   assert(Number.isInteger(depth) && depth >= 1 && depth <= 6)
   assert(Number.isSafeInteger(work) && work <= 200000000 && work >= 2 * (2 ** depth - 1))
   const patterns: number[][] = []
@@ -266,7 +304,7 @@ export function synthesize(depth: number, work: number) {
           Math.floor((work - steps) / (2 * patterns.length - tests.length)),
         ),
       }
-      const result = probe(request)
+      const result = probe(request, undefined, undefined, interrupted)
       steps += result.steps
       tests.push({ request, result })
       if (result.candidate) return { steps, tests }

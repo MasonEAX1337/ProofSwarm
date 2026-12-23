@@ -2,15 +2,20 @@ import { helper, type Target } from '../../server/campaign/assembly.ts'
 import { query } from '../../server/campaign/ladder-lean.ts'
 import { hash } from '../../server/campaign/manifest.ts'
 import assert from 'node:assert/strict'
-import { byMultiplicity, synthesize, cycles } from '../../server/campaign/structure.ts'
+import {
+  byMultiplicity,
+  synthesize,
+  cycles,
+  type OnInterrupted,
+} from '../../server/campaign/structure.ts'
 import type { Card } from '../../server/campaign/director.ts'
 import { control } from './structure-control.ts'
 
-export function study(k = 7, allowance = 200_000_000) {
+export function study(k = 7, allowance = 200_000_000, interrupted?: OnInterrupted) {
   const allocation = Math.floor(allowance * 0.4)
   const primary = byMultiplicity(k, allocation)
   const independent = control(k, allocation)
-  const survey = synthesize(Math.min(k, 6), allowance - 2 * allocation)
+  const survey = synthesize(Math.min(k, 6), allowance - 2 * allocation, interrupted)
   return {
     k,
     residues: cycles(),

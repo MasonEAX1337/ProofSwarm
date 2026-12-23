@@ -8,6 +8,7 @@ import { TrialBudget } from '../../server/campaign/trials.ts'
 import { hash } from '../../server/campaign/manifest.ts'
 import type { Plan } from '../../server/campaign/director.ts'
 import { derive, requestFrom } from '../../server/campaign/symbolic.ts'
+import type { PendingValidation } from '../../server/campaign/structure.ts'
 import { study } from './structure-study.ts'
 import { crossCheck } from './experiment-control.ts'
 
@@ -57,8 +58,10 @@ assert(
   input && !extra.length,
   'Specify structural, benchmark, archive, compare with one JSON shape, or one JSON experiment',
 )
+const pendingValidations: PendingValidation[] = []
 function run() {
-  if (input === 'structural') return study()
+  if (input === 'structural')
+    return study(undefined, undefined, (row) => pendingValidations.push(row))
   if (input === 'benchmark') return benchmark()
   if (input === 'archive') return archive()
   assert(!input.includes('\n'))
@@ -73,4 +76,18 @@ function run() {
   return lab.submit(submission)
 }
 const data = run()
-console.log(JSON.stringify({ calls: 0, leanVerified: false, data, digest: hash(data) }, null, 2))
+console.log(
+  JSON.stringify(
+    {
+      calls: 0,
+      leanVerified: false,
+      data,
+      digest: hash(data),
+      ...(input === 'structural'
+        ? { pendingValidations, pendingDigest: hash(pendingValidations) }
+        : {}),
+    },
+    null,
+    2,
+  ),
+)
