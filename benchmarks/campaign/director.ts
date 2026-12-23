@@ -157,6 +157,11 @@ function reviewedBranches() {
   }
 }
 async function run() {
+  if (command === 'recover') {
+    assert.equal(prefix, 'structural')
+    const { recoverStructural } = await import('./structural-recovery.ts')
+    return recoverStructural(verify)
+  }
   const names = inventoryNames()
   const archived = archive(db, names)
   const { sealed } = archived

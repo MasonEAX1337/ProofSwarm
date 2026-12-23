@@ -188,6 +188,26 @@ npm run experiment -- '{"kind":"shape","three":[1,8],"powers":[1,2],"width":128,
 
 The two endpoints of `three` specify the inclusive exponent range. The other powers appear in order of increasing prime base. Width counts integers starting at the first permitted nonfinal base at each level. An optional offset skips integers at the first nonfinal level. A skipped or truncated interval returns `window` unless a candidate or work stop intervenes. A modular exclusion applies only to the specified pattern and exponent range. No finite survey excludes every exception.
 
+### Automatic candidate recovery
+
+Run the original structural survey and follow its interrupted validations through to a checked original with one command. This offline director action uses the shared runner lock. It needs the [isolated official checker](mathlib.md#run-the-checker), Node dependencies and a Python environment for certificate proposals. It needs no model credentials, writer allowance or private history.
+
+```sh
+mkdir -p .data/forecast
+python3 -m venv .data/certificates-env
+.data/certificates-env/bin/python -Im pip install sympy==1.14.0
+npm run director -- structural recover
+```
+
+1. Recompute the original three searches with the same allocation. Require both multiplicity traversals to finish and agree. Match the original survey digest, including every partial window. Collect interrupted validations separately. The digest contains no instructions for selecting a candidate.
+2. Process leads in search order. Check the exponent pattern, ordered bases, product and sum equation before attempting certification. Use trial division below 1,000. For larger bases, a bounded SymPy subprocess proposes recursive Lucas certificates from the bases alone. Verify the dependencies and modular identities with exact integers, enumerate the divisors independently and filter out members of the proposed family.
+3. For a surviving factorization with at least two distinct prime bases above three, generate a tactic proof of the exact imported target. The template proves primality, combines divisor sums of coprime prime powers, then derives a contradiction from two distinct primes dividing the one permitted prime. This template was developed after exposure to the known solution. It is specific to this characterization.
+4. Store the source before checking it. Require three official acceptances in different workers, including independent processes reading the archived bytes. A fourth worker must reject deletion with unsolved goals. Require distinct worker IDs and audit nonces, pinned checker versions and unchanged source hashes. Keep all receipts under `.data/campaigns/checks/structural-recovery/`.
+
+A proposal has 15 seconds and 256 KiB of output, at most 80 certificate nodes and 64 factors per node. The numerical checks allow 40 digits per base, 256 digits for the product and at most 65,536 divisors. A missing certificate, an unsupported shape or exhaustion leaves that lead unresolved. A malformed certificate, worker fault, rejection or integrity failure stops the run and preserves the records. The recovery work is additional to the original search allowance. The original budget stops, ledger and scores stay fixed.
+
+`verified` describes this offline replay on an exposed development problem. The AI director makes no live decisions here. Autonomous execution of a programmed proof strategy establishes neither independent mathematical discovery nor a benefit from cooperation.
+
 ### Lean controls
 
 With the pinned local history, `npm run director -- structural certificates` generates finite congruence checks for the small patterns eliminated modulo three. It combines them into a single helper under the exact two-hyperperfect hypothesis, checks the source, independently replays the same bytes and tests deletion in a third isolated worker. Receipts stay local. The helper compares the divisor sum with geometric sums on nonzero residues. Applying those identities to prime factorizations still requires a multiplicativity argument. It does not certify the two enumeration algorithms or prove the original.
