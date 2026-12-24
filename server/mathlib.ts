@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
-import { audited, execute } from './adapters.ts'
+import { audited, execute, WorkerTimeout } from './adapters.ts'
 import {
   assertPinned,
   dir,
@@ -376,6 +376,56 @@ export function helperWorker(module: string, code: string, timeout: number, obse
   )
 }
 
+// A CLI timeout by itself does not identify a running verifier. Require
+// successful cleanup and a single, time-matched container lifecycle too.
+export function deadlineReceipt(
+  name: string,
+  events: string,
+  start: number,
+  end: number,
+  timeout: number,
+) {
+  if (
+    !/^proofswarm-[a-f0-9-]{36}$/.test(name) ||
+    ![start, end, timeout].every(Number.isSafeInteger) ||
+    timeout <= 0 ||
+    end < start + timeout
+  )
+    return
+  const rows = events
+    .trim()
+    .split('\n')
+    .map((x) => x.split(' '))
+    .filter((r) => r[2] === name)
+  if (rows.length !== 3) return
+  const [a, b, c] = rows
+  if (
+    !rows.every(
+      (r) => /^\d{19}$/.test(r[0]) && r[1] === a[1] && r[3] === 'proofswarm-mathlib:4.33.1',
+    ) ||
+    !/^[a-f0-9]{64}$/.test(a[1]) ||
+    a[4] !== 'start' ||
+    b[4] !== 'kill' ||
+    c[4] !== 'die' ||
+    c[5] !== '137' ||
+    a[0] > b[0] ||
+    b[0] > c[0] ||
+    Number(a[0].slice(0, -6)) < start ||
+    Number(a[0].slice(0, -6)) >= start + timeout ||
+    Number(b[0].slice(0, -6)) < start + timeout ||
+    Number(c[0].slice(0, -6)) > end
+  )
+    return
+  return { name, start, end, timeout, events: rows.map((r) => r.join(' ')).join('\n') }
+}
+export type DeadlineEvidence = NonNullable<ReturnType<typeof deadlineReceipt>>
+export class VerifiedDeadline extends WorkerTimeout {
+  evidence: DeadlineEvidence
+  constructor(evidence: DeadlineEvidence) {
+    super()
+    this.evidence = evidence
+  }
+}
 async function mathlibWorker(
   args: string[],
   code: string,
@@ -396,7 +446,12 @@ async function mathlibWorker(
       code,
     )
   } catch (e) {
-    await execute('docker', ['rm', '--force', name], 5000).catch(() => {})
+    const cleanup = await execute('docker', ['rm', '--force', name], 5000).catch(() => undefined)
+    if (e instanceof WorkerTimeout && cleanup?.code === 0) {
+      const log = await workerEvents(start, true)
+      const verified = deadlineReceipt(name, log, start, Date.now(), timeout)
+      if (verified) throw new VerifiedDeadline(verified)
+    }
     throw e
   }
   if (observeMemory && result.code === 137) {
@@ -408,7 +463,7 @@ async function mathlibWorker(
   return { ...result, worker: name, start }
 }
 
-async function workerEvents(start: number) {
+async function workerEvents(start: number, deadline = false) {
   const events = await execute(
     'docker',
     [
@@ -420,6 +475,7 @@ async function workerEvents(start: number) {
       '--filter',
       'type=container',
       '--filter',
+      ...(deadline ? ['event=start', '--filter', 'event=kill', '--filter'] : []),
       'event=oom',
       '--filter',
       'event=die',

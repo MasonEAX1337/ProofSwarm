@@ -356,3 +356,68 @@ test('a helper memory failure during confirmation still blocks the study', async
   assert.equal(report(db, plan.key).closed, false)
   db.close()
 })
+
+test('a confirmed deadline allows a different attempt, never proof credit or a successful confirmation', async () => {
+  const start = killed.start,
+    end = start + 360500
+  const eventAt = (ms: number, action: string) =>
+    String(start + ms) +
+    '000000 ' +
+    'b'.repeat(64) +
+    ' ' +
+    name +
+    ' proofswarm-mathlib:4.33.1 ' +
+    action
+  const evidence = {
+    name,
+    start,
+    end,
+    timeout: 360000,
+    events: [
+      eventAt(10, 'start <no value>'),
+      eventAt(360020, 'kill <no value>'),
+      eventAt(360450, 'die 137'),
+    ].join('\n'),
+  }
+  for (const kind of ['helper', 'direct', 'invalid', 'confirmation']) {
+    const split = action('decompose', {
+      proof: 'exact psFact1 rfl',
+      facts: ['1 = (1 : Nat) → True'],
+    })
+    const { db, plan, io, prompts } = fixture('solo', [
+      kind === 'helper' ? split : action('proof', { proof: 'exact True.intro' }),
+      proof,
+    ])
+    const check = io.check
+    let now = start,
+      n = 0
+    db.now = () => now
+    io.check = async (q, fresh) => {
+      n++
+      if (n === 1 && kind === 'confirmation')
+        return { ok: true, worker: 'confirmed-first', source: sha(q.code), log: 'ok' }
+      if (n === (kind === 'confirmation' ? 2 : 1)) {
+        now = end
+        return {
+          ok: false,
+          log: 'Lean reached the deadline',
+          source: sha(q.code),
+          worker: name,
+          deadline: kind === 'invalid' ? { ...evidence, events: '' } : evidence,
+        }
+      }
+      return check(q, fresh)
+    }
+    if (kind === 'invalid' || kind === 'confirmation') {
+      await assert.rejects(conduct(db, plan, io))
+      assert.equal(prompts.length, 1)
+    } else {
+      const r = await conduct(db, plan, io)
+      assert.match(prompts[1], /"status":"timeout"/)
+      assert.equal(r.results[0].reason, 'verified')
+      assert.equal(r.verifierMs, 360500)
+      assert.equal((await audit(db, plan)).ledger, r.ledger)
+    }
+    db.close()
+  }
+})

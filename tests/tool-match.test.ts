@@ -80,3 +80,29 @@ test('only unspent solo balance continues and all previous charges survive', asy
   assert.equal(merged.tools?.executed, 2)
   assert.throws(() => combine(old, { ...old, calls: 5 }))
 })
+test('two interruption debits do not renew a call, its time or its tokens', async () => {
+  const { remaining, combine } = await import('../benchmarks/campaign/tool-balance.ts')
+  const first = {
+    calls: 4,
+    tokens: 92833,
+    elapsedMs: 596046,
+    reasoning: 20760,
+    cached: 46473,
+    verifierMs: 90332,
+    unknown: 0,
+    pending: 0,
+  }
+  const next = {
+    ...first,
+    calls: 1,
+    tokens: 18553,
+    elapsedMs: 475346,
+    reasoning: 3624,
+    cached: 7424,
+    verifierMs: 360527,
+  }
+  const sum = combine(first, next)
+  assert.deepEqual(remaining(sum), { calls: 3, tokens: 408614, seconds: 6127 })
+  assert.equal(sum.elapsedMs, 1071392)
+  assert.equal(sum.verifierMs, 450859)
+})

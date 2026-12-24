@@ -20,6 +20,7 @@ export type Card = {
     | 'symbolic_failed'
     | 'verified'
     | 'memory'
+    | 'timeout'
   proof?: string
   feedback?: string
   finding?: string

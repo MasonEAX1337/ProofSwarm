@@ -52,6 +52,11 @@ export class WorkerOutputLimit extends Error {
     this.stream = stream
   }
 }
+export class WorkerTimeout extends Error {
+  constructor() {
+    super('Worker timed out')
+  }
+}
 export function execute(
   bin: string,
   args: string[],
@@ -70,6 +75,7 @@ export function execute(
           if (stream === 'stdout' || stream === 'stderr')
             return reject(new WorkerOutputLimit(stream))
         }
+        if (error?.killed && error.signal === 'SIGKILL') return reject(new WorkerTimeout())
         if (error && (error.killed || typeof error.code !== 'number'))
           return reject(
             new Error(error.killed ? 'Worker timed out' : bin + ' unavailable or interrupted'),

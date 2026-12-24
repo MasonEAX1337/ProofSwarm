@@ -69,3 +69,11 @@ npm run tool-match -- balance audit
 ```
 
 The combined comparison lives in `.data/campaigns/tool-match-01-balance/live/comparison.json`. It includes the original completed assignments and both parts of the interrupted solo budget. Use the separate status files to inspect each charge.
+
+## Proposed deadline continuation
+
+The first balance ledger stopped on a timed-out helper check. The `deadline` mode is a separate protocol for the remaining assignments. It requires explicit authorization before live use. It authenticates both earlier manifests, ledger heads and worker traces. It uses the same solver, timeouts, 4 GiB limit, proof rules, order, histories and scoring. The interrupted solver sees its own additional failed draft and timeout. Charge all three segments to that same solo assignment. Round each earlier elapsed debit up separately for admission and retain measured milliseconds for the report.
+
+Only an initial attempt can receive a timeout observation. Require a typed local deadline, successful forced cleanup and a matching worker start, kill at or beyond the deadline and exit 137 on the same container and image. No diagnostic is inferred from partial output. A timeout has no mathematical verdict. Unexplained exits, unverifiable cleanup, missing evidence, failed confirmations and failed controls still halt. The historical timeouts remain recorded as interruptions.
+
+Run `npm run tool-match -- deadline status`, then `npm run tool-match -- deadline rehearse 3` offline. Only after authorization for the revised scope, use `npm run tool-match -- deadline start 3 MANIFEST` with its seal. Use `deadline stop` to drain or `deadline audit` to reconstruct the continuation. Keep the two earlier ledgers read-only. The combined comparison is under `.data/campaigns/tool-match-01-deadline/live`.

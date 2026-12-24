@@ -6,6 +6,8 @@ import {
   helperWorker,
   OfficialMemoryLimit,
   WorkerMemoryLimit,
+  VerifiedDeadline,
+  type DeadlineEvidence,
   type MemoryEvidence,
 } from '../mathlib.ts'
 import { inspectHelper } from '../lemmas.ts'
@@ -31,6 +33,7 @@ export type Checked = Diagnostic & {
   used?: boolean
   receipt?: unknown
   memory?: MemoryEvidence
+  deadline?: DeadlineEvidence
 }
 export function query(t: Target, code: string, kind: Query['kind'] = 'full'): Query {
   return { id: t.id, code, kind }
@@ -58,6 +61,22 @@ export function term(t: Target, code: string, count: number, partialIndex?: numb
   )
 }
 export type Mode = 'diagnostic' | 'extended' | 'adaptive'
+// Opt-in only for initial attempts. Confirmation, dependency, deletion and
+// identity controls always use runCheck and fail closed.
+export async function initialCheck(q: Query): Promise<Checked> {
+  try {
+    return await runCheck(q, 'adaptive', true)
+  } catch (e) {
+    if (!(e instanceof VerifiedDeadline) || !['helper', 'full'].includes(q.kind)) throw e
+    return {
+      ok: false,
+      source: sha(q.code),
+      worker: e.evidence.name,
+      deadline: e.evidence,
+      log: 'Lean reached the six-minute verification deadline. No proof verdict is available.',
+    }
+  }
+}
 export async function runCheck(q: Query, mode?: Mode, bounded = false): Promise<Checked> {
   if (mode === 'diagnostic') assert(q.kind === 'helper')
   const start = Date.now()

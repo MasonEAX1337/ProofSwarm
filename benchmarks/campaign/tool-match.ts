@@ -7,23 +7,35 @@ import { signedIn } from '../../server/adapters.ts'
 import { runner } from '../../server/campaign/service.ts'
 import { hash } from '../../server/campaign/manifest.ts'
 import { retain, read, root } from '../../server/campaign/store.ts'
-import { identityQuery, query, runCheck } from '../../server/campaign/ladder-lean.ts'
+import { identityQuery, query, runCheck, initialCheck } from '../../server/campaign/ladder-lean.ts'
 import { direct } from '../../server/campaign/assembly.ts'
 import { conduct, audit, report, type IO, type Plan } from '../../server/campaign/director.ts'
 import { runProgram, receipt } from '../../server/campaign/program.ts'
 import { writerProcess, model, type Turn } from '../minif2f/threads.ts'
 import { independent } from './independent.ts'
 import { inventoryNames } from './solo-first.ts'
-import { parent, continuation, continuePlans, finalComparison } from './tool-balance.ts'
+import {
+  parent,
+  afterTimeout,
+  continuation,
+  continuePlans,
+  finalComparison,
+} from './tool-balance.ts'
 import { order, pins, panel, assignments, comparison, limits } from './tool-panel.ts'
 
-const balance = process.argv[2] === 'balance'
-const study = balance ? 'tool-match-01-balance' : 'tool-match-01'
+const timeout = process.argv[2] === 'deadline'
+const balance = timeout || process.argv[2] === 'balance'
+const study = timeout
+  ? 'tool-match-01-deadline'
+  : balance
+    ? 'tool-match-01-balance'
+    : 'tool-match-01'
 const folder = join(root, study)
 const live = join(folder, 'live'),
   stop = join(live, 'stop')
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
-const status = () => (balance ? continuation : order).map(({ key }) => report(db, key))
+const status = () =>
+  (timeout ? afterTimeout : balance ? continuation : order).map(({ key }) => report(db, key))
 function history() {
   const threads = new Set<string>()
   for (const row of db.db.prepare('SELECT DISTINCT campaign FROM events').all())
@@ -39,7 +51,7 @@ async function prepare(count: number, offline: boolean) {
   assert(count === 1 || count === 3)
   assert(!existsSync(live) && status().every((r) => !r.ledger), 'Study already opened')
   assert(!balance || count === 3)
-  const prior = balance ? await parent(db) : undefined
+  const prior = balance ? await parent(db, timeout) : undefined
   const runtime = pins(),
     pool = panel(prior?.omitted)
   if (prior) {
@@ -180,7 +192,11 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
       retain(path, q.code)
       const archived = { ...q, code: readFileSync(path, 'utf8') }
       assert.deepEqual(archived, q)
-      return fresh ? independent(archived, 'adaptive', true) : runCheck(archived, 'adaptive', true)
+      return fresh
+        ? independent(archived, 'adaptive', true)
+        : timeout
+          ? initialCheck(archived)
+          : runCheck(archived, 'adaptive', true)
     }
     try {
       const result = await conduct(db, p, {
@@ -223,7 +239,7 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
     results.length &&
     !results.some((r) => r.results[0].reason === 'operator_stop')
   ) {
-    const summary = balance ? finalComparison(db, results) : comparison(results)
+    const summary = balance ? finalComparison(db, results, timeout) : comparison(results)
     retain(join(live, 'comparison.json'), summary)
     return summary
   }
@@ -246,7 +262,7 @@ async function main() {
       assert.equal(hash(manifest), sealed.digest)
       assert.deepEqual(sealed.manifest, manifest)
       if (balance) {
-        const prior = await parent(db)
+        const prior = await parent(db, timeout)
         assert.deepEqual(manifest.scope.parent, prior.anchor)
         assert.deepEqual(manifest.plans[0].cases[0].cards, prior.cards)
       }

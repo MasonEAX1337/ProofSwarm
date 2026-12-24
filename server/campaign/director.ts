@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { memoryReceipt } from '../mathlib.ts'
+import { memoryReceipt, deadlineReceipt } from '../mathlib.ts'
 import { BudgetLedger } from '../forecast/ledger.ts'
 import type { Limits } from '../forecast/policy.ts'
 import { sha } from '../../verifier/official/pins.ts'
@@ -95,9 +95,15 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
       assert(p.tools === 'solo' && carried.every((c, i) => c.id === 'w' + (i + 1)))
       assert.deepEqual(
         carried.map((c) => c.status),
-        ['experiment', 'experiment', 'conditional', 'memory'],
+        [
+          'experiment',
+          'experiment',
+          'conditional',
+          'memory',
+          ...(carried.length === 5 ? ['timeout'] : []),
+        ],
       )
-      assert.equal(carried[3].obligation, 'w3.1')
+      for (const card of carried.slice(3)) assert.equal(card.obligation, 'w3.1')
     }
   }
   const persistent = new Map<string, Pick<Turn, 'thread' | 'cumulative'>>()
@@ -188,6 +194,23 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
       })
       record({ check: q, fresh, data })
       assert(available().seconds >= 0 && data.source === sha(q.code))
+      if (data.deadline) {
+        const d = data.deadline
+        assert(
+          !fresh &&
+            !data.ok &&
+            !data.memory &&
+            d.name === data.worker &&
+            ['full', 'helper'].includes(q.kind),
+        )
+        assert(
+          d.start >= began &&
+            d.end <= timestamp(db, key) &&
+            d.timeout <= 360000 &&
+            d.start + d.timeout >= began + 360000,
+        )
+        assert.deepEqual(deadlineReceipt(d.name, d.events, d.start, d.end, d.timeout), d)
+      }
       if (q.kind === 'helper' && data.memory) {
         const m = data.memory
         assert(
@@ -789,6 +812,7 @@ export async function audit(
       assert.equal(v.ok, old.ok)
       assert.equal(v.used, old.used)
       assert.equal(!!v.memory, !!old.memory)
+      assert.equal(!!v.deadline, !!old.deadline)
       assert.equal(replayLog(v.log), replayLog(old.log))
       receipts.push(v)
     }

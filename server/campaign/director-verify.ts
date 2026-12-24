@@ -151,7 +151,7 @@ export async function evaluate(
     return
   }
   function rejected(r: Checked) {
-    c.status = r.memory ? 'memory' : 'rejected'
+    c.status = r.memory ? 'memory' : r.deadline ? 'timeout' : 'rejected'
     c.feedback = feedback(r)
     c.hints = hints(t, proof, c.feedback, names)
   }
@@ -186,7 +186,7 @@ export async function evaluate(
   let q = query(t, code)
   let v = await check(q)
   let owner = c
-  if (!without.length && !v.ok && !v.probe && !v.memory) {
+  if (!without.length && !v.ok && !v.probe && !v.memory && !v.deadline) {
     const fix = repairCandidate(t, code, v.log, names, true)
     if (fix) {
       rejected(v)
@@ -203,6 +203,7 @@ export async function evaluate(
       if (!v.ok) {
         owner.feedback = feedback(v)
         if (v.memory) owner.status = 'memory'
+        if (v.deadline) owner.status = 'timeout'
         return
       }
     }
@@ -213,7 +214,7 @@ export async function evaluate(
       id: id + '-assembly',
       mode: 'integrate',
       sources: contributors,
-      status: v.memory ? 'memory' : 'rejected',
+      status: v.memory ? 'memory' : v.deadline ? 'timeout' : 'rejected',
       feedback: feedback(v),
     })
     return
