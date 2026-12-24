@@ -92,6 +92,7 @@ export function accept(t: Target, seat: Seat, text: string) {
 }
 
 type Search = {
+  initial: Card[]
   strategy: Strategy
   target: Target
   boundary: () => Limits
@@ -108,14 +109,15 @@ type Search = {
 }
 export async function investigate(s: Search) {
   const { target: t, strategy, record } = s
-  const main: Card[] = []
+  const main = s.initial
   let lanes = strategy === 'parallel' ? ['parallel-a', 'parallel-b'] : [strategy as string]
   const privateCards = new Map(
     lanes.map((l) => [l, strategy === 'parallel' ? ([] as Card[]) : main]),
   )
   const owner = new Map<string, string>()
   let tasks: Job[] = []
-  let at = 0
+  for (const card of main) owner.set(card.id, 'solo')
+  let at = main.length
   const stop = (reason: string) => ({ id: t.id, reason, cooperation: false })
   function reserve(cards: Card[][]) {
     // One proof can trigger final controls. Each other attempt may also need
@@ -143,13 +145,11 @@ export async function investigate(s: Search) {
       })
       tasks = []
     } else {
-      seats = lanes
-        .slice(0, capacity)
-        .map((lane) => ({
-          lane,
-          cards: privateCards.get(lane)!,
-          width: lane === 'director' ? Math.min(3, capacity - 1) : 0,
-        }))
+      seats = lanes.slice(0, capacity).map((lane) => ({
+        lane,
+        cards: privateCards.get(lane)!,
+        width: lane === 'director' ? Math.min(3, capacity - 1) : 0,
+      }))
     }
     if (!seats.length) return stop('reserve')
     let protect = reserve(seats.map((a) => a.cards))

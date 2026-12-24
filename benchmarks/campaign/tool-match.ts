@@ -14,13 +14,16 @@ import { runProgram, receipt } from '../../server/campaign/program.ts'
 import { writerProcess, model, type Turn } from '../minif2f/threads.ts'
 import { independent } from './independent.ts'
 import { inventoryNames } from './solo-first.ts'
+import { parent, continuation, continuePlans, finalComparison } from './tool-balance.ts'
 import { order, pins, panel, assignments, comparison, limits } from './tool-panel.ts'
 
-const folder = join(root, 'tool-match-01')
+const balance = process.argv[2] === 'balance'
+const study = balance ? 'tool-match-01-balance' : 'tool-match-01'
+const folder = join(root, study)
 const live = join(folder, 'live'),
   stop = join(live, 'stop')
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
-const status = () => order.map(({ key }) => report(db, key))
+const status = () => (balance ? continuation : order).map(({ key }) => report(db, key))
 function history() {
   const threads = new Set<string>()
   for (const row of db.db.prepare('SELECT DISTINCT campaign FROM events').all())
@@ -35,8 +38,20 @@ function history() {
 async function prepare(count: number, offline: boolean) {
   assert(count === 1 || count === 3)
   assert(!existsSync(live) && status().every((r) => !r.ledger), 'Study already opened')
+  assert(!balance || count === 3)
+  const prior = balance ? await parent(db) : undefined
   const runtime = pins(),
-    pool = panel()
+    pool = panel(prior?.omitted)
+  if (prior) {
+    const old = prior.original.scope
+    assert.deepEqual(runtime, {
+      ...old.runtime,
+      runtime: { ...old.runtime.runtime, revision: runtime.runtime.revision },
+    })
+    assert.equal(pool.pool, old.inventory)
+    assert.equal(pool.history, old.history)
+    assert.equal(pool.aliases, old.aliases)
+  }
   const directory = join(folder, hash({ runtime, pool }))
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const controls: string[] = [],
@@ -81,8 +96,10 @@ async function prepare(count: number, offline: boolean) {
     prior: hash(excluded),
     count,
     trial: trial.source,
+    ...(prior ? { parent: prior.anchor } : {}),
   }
-  const plans = assignments(pool.targets, scope, excluded, count)
+  const full = assignments(pool.targets, scope, excluded, count)
+  const plans = prior ? continuePlans(full, prior) : full
   assert.deepEqual(pins(), runtime)
   return { scope, plans }
 }
@@ -101,7 +118,9 @@ function replayPrograms(p: Plan) {
     if (row.kind === 'decision' && row.detail.tool) {
       const original = receipt.parse(row.detail.tool)
       if (original.status !== 'data' && original.status !== 'empty') continue
-      const action = JSON.parse(actions[Number(String(row.detail.id).slice(1)) - 1])
+      const action = JSON.parse(
+        actions[Number(String(row.detail.id).slice(1)) - 1 - p.cases[0].cards.length],
+      )
       assert(action.action === 'program' && sha(action.program) === original.source)
       const copy = runProgram(action.program)
       assert(!workers.has(copy.worker) && copy.source === original.source)
@@ -178,7 +197,9 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
           !result.pending &&
           !result.unknown &&
           result.tokens !== null &&
-          result.elapsedMs <= 1000 * limits.seconds,
+          result.elapsedMs <= 1000 * p.limits.seconds &&
+          result.calls <= p.limits.calls &&
+          result.tokens <= p.limits.tokens,
       )
       await admit()
       const replay = await audit(db, p, undefined, names)
@@ -188,7 +209,8 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
       results.push(result)
       programs += result.tools?.executed ?? 0
       console.log(p.key, result.results[0].reason, result.calls, result.tokens)
-      if (result.results[0].reason === 'operator_stop' || (i === 2 && programs === 0)) break
+      if (result.results[0].reason === 'operator_stop' || (!balance && i === 2 && programs === 0))
+        break
     } finally {
       for (const session of sessions.values()) session.close()
       retain(join(home, 'events.json'), db.events(p.key))
@@ -197,32 +219,37 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
   }
   retain(join(live, 'results.json'), results)
   if (
-    results.length % 3 === 0 &&
+    (balance ? results.length === plans.length : results.length % 3 === 0) &&
     results.length &&
     !results.some((r) => r.results[0].reason === 'operator_stop')
   ) {
-    const summary = comparison(results)
+    const summary = balance ? finalComparison(db, results) : comparison(results)
     retain(join(live, 'comparison.json'), summary)
     return summary
   }
   return { incomplete: true, results }
 }
 async function main() {
-  const [cmd, n, seal, ...extra] = process.argv.slice(2)
+  const [cmd, n, seal, ...extra] = process.argv.slice(balance ? 3 : 2)
   assert(!extra.length)
   if (cmd === 'status' && !n)
     return status().map(({ decisions, ...r }) => ({ ...r, decisions: decisions.length }))
   if (cmd === 'stop' && !n) {
-    assert(runner(db).owner() === 'tool-match-01' && existsSync(live))
+    assert(runner(db).owner() === study && existsSync(live))
     retain(stop, 'stop')
     return 'stop requested'
   }
-  return runner(db).run('tool-match-01', async () => {
+  return runner(db).run(study, async () => {
     if (cmd === 'audit' && !n) {
       const manifest = read(join(live, 'manifest.json'))
       const sealed = read(join(folder, 'seal-' + hash(manifest) + '.json'))
       assert.equal(hash(manifest), sealed.digest)
       assert.deepEqual(sealed.manifest, manifest)
+      if (balance) {
+        const prior = await parent(db)
+        assert.deepEqual(manifest.scope.parent, prior.anchor)
+        assert.deepEqual(manifest.plans[0].cases[0].cards, prior.cards)
+      }
       const results = []
       for (const p of manifest.plans as Plan[]) {
         if (!db.events(p.key).length) break
@@ -243,6 +270,7 @@ async function main() {
         digest,
         assignments: manifest.plans.map((p) => p.key),
         limits,
+        ...(balance ? { first: manifest.plans[0].limits } : {}),
         controls: manifest.scope.controls.length,
         calls: 0,
       }

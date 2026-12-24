@@ -356,7 +356,7 @@ export function contestWorker(source: string, timeout: number, observeMemory = f
   )
 }
 
-export function helperWorker(module: string, code: string, timeout: number) {
+export function helperWorker(module: string, code: string, timeout: number, observeMemory = false) {
   if (!/^FormalConjectures\.[\p{L}0-9_.«»\x27]+$/u.test(module))
     throw Error('Invalid direct import')
   return mathlibWorker(
@@ -372,6 +372,7 @@ export function helperWorker(module: string, code: string, timeout: number) {
     code,
     timeout,
     true,
+    observeMemory,
   )
 }
 

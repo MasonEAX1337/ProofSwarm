@@ -26,7 +26,7 @@ export function pins() {
   assert.equal(image, pythonImage)
   return { runtime, image, versions }
 }
-export function panel() {
+export function panel(archivedRows: string[] = []) {
   const pool = inventory(),
     all = [...loadSnapshot().values()],
     fam = groups(all)
@@ -70,7 +70,7 @@ export function panel() {
   const aliases = all
     .filter((x) => families.has(fam.get(x.id)!))
     .flatMap((x) => [x.id, features(x).statementHash, x.official!.module])
-  const { history } = checkHistory(pool, targets, '', undefined, aliases)
+  const { history } = checkHistory(pool, targets, '', undefined, aliases, archivedRows)
   return {
     targets,
     history,

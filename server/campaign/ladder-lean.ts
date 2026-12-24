@@ -5,6 +5,7 @@ import {
   officialWorker,
   helperWorker,
   OfficialMemoryLimit,
+  WorkerMemoryLimit,
   type MemoryEvidence,
 } from '../mathlib.ts'
 import { inspectHelper } from '../lemmas.ts'
@@ -124,7 +125,22 @@ export async function runCheck(q: Query, mode?: Mode, bounded = false): Promise<
   }
   const decl = q.code.match(/#print axioms ([\w.]+)\n$/)?.[1]
   assert(decl)
-  const raw = await helperWorker(t.official.module, q.code, time())
+  // Unlike the official wrapper, the helper execs Lean directly. The worker
+  // emits WorkerMemoryLimit only for a matching daemon OOM and exit 137.
+  const observe = bounded && mode === 'adaptive' && q.kind === 'helper'
+  let raw
+  try {
+    raw = await helperWorker(t.official.module, q.code, time(), observe)
+  } catch (err) {
+    if (!observe || !(err instanceof WorkerMemoryLimit)) throw err
+    return {
+      source,
+      worker: err.receipt.name,
+      ok: false,
+      memory: { ...err.receipt, start, end: Date.now(), status: 137, verdict: null },
+      log: 'Helper exceeded the isolated 4 GiB memory limit. No proof verdict is available.',
+    }
+  }
   const result = inspectHelper(q.code, decl, raw.code, raw.out)
   if (
     !result.ok &&

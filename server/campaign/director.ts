@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { memoryReceipt } from '../mathlib.ts'
 import { BudgetLedger } from '../forecast/ledger.ts'
 import type { Limits } from '../forecast/policy.ts'
 import { sha } from '../../verifier/official/pins.ts'
@@ -88,7 +89,16 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
   const revised = p.protocol === 'phase-aware-v1'
   if (p.tools) {
     assert(revised && io.program && !p.experiments && !p.structural)
-    assert(p.cases.length === 1 && !p.cases[0].cards.length)
+    assert(p.cases.length === 1)
+    const carried = p.cases[0].cards
+    if (carried.length) {
+      assert(p.tools === 'solo' && carried.every((c, i) => c.id === 'w' + (i + 1)))
+      assert.deepEqual(
+        carried.map((c) => c.status),
+        ['experiment', 'experiment', 'conditional', 'memory'],
+      )
+      assert.equal(carried[3].obligation, 'w3.1')
+    }
   }
   const persistent = new Map<string, Pick<Turn, 'thread' | 'cumulative'>>()
   const lab = p.experiments ? new TrialBudget(p.experiments) : null
@@ -171,12 +181,21 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
     const check: Check = async (q, fresh = false) => {
       record({ verifying: sha(q.code) })
       assert(available().seconds >= secondsPerCheck, 'Verification reserve exhausted')
+      const began = timestamp(db, key)
       const data = await io.check(q, fresh).catch(() => {
         record({ check: q, fresh, fault: 'verifier_unavailable' })
         throw Error('Verifier unavailable')
       })
       record({ check: q, fresh, data })
       assert(available().seconds >= 0 && data.source === sha(q.code))
+      if (q.kind === 'helper' && data.memory) {
+        const m = data.memory
+        assert(
+          !fresh && !data.ok && m.status === 137 && m.verdict === null && data.worker === m.name,
+        )
+        assert(m.start >= began && m.end <= timestamp(db, key))
+        assert(memoryReceipt(m.name, m.events, m.start, m.end), 'Invalid helper memory evidence')
+      }
       for (const w of [data.worker, ...(data.probe ? [data.probe.worker] : [])]) {
         assert(w && !workers.has(w), 'Worker reused')
         workers.add(w)
@@ -318,6 +337,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
       if (p.tools)
         return investigate({
           strategy: p.tools,
+          initial: cards,
           target: t,
           check,
           boundary,

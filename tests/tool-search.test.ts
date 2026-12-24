@@ -249,3 +249,110 @@ test('reject unsafe proof bytes before storage but keep the actionable reason', 
   assert.equal((await audit(db, plan)).ledger, r.ledger)
   db.close()
 })
+
+const name = 'proofswarm-' + 'a'.repeat(36)
+const event = '1000000000000000000 ' + 'b'.repeat(64) + ' ' + name + ' proofswarm-mathlib:4.33.1 '
+const killed = {
+  name,
+  events: event + 'oom <no value>\n' + event + 'die 137',
+  start: 1000000000000,
+  end: 1000000000000,
+  status: 137,
+  verdict: null,
+}
+test('only a confirmed bounded helper kill is recoverable, even on replay', async () => {
+  const split = action('decompose', { proof: 'exact psFact1 rfl', facts: ['1 = (1 : Nat) → True'] })
+  for (const memory of [
+    killed,
+    { ...killed, events: '' },
+    { ...killed, events: killed.events.replace(name, 'wrong') },
+    { ...killed, events: killed.events.replace('oom', 'kill') },
+    { ...killed, start: killed.end - 1 },
+    { ...killed, status: 1 },
+    { ...killed, events: killed.events.replace('4.33', '4.32') },
+  ]) {
+    const { db, plan, io, prompts } = fixture('solo', [split, proof])
+    db.now = () => killed.end
+    const check = io.check
+    io.check = async (q, fresh) =>
+      q.kind === 'helper'
+        ? { ok: false, log: 'Memory limit', source: sha(q.code), worker: name, memory }
+        : check(q, fresh)
+    if (memory === killed) {
+      const r = await conduct(db, plan, io)
+      assert.match(prompts[1], /Memory limit/)
+      assert.equal(r.results[0].reason, 'verified')
+      assert.equal((await audit(db, plan)).ledger, r.ledger)
+    } else {
+      await assert.rejects(conduct(db, plan, io))
+      assert.equal(prompts.length, 1)
+    }
+    db.close()
+  }
+})
+test('solo continuation keeps previous evidence, card numbers and one logical owner', async () => {
+  const { db, plan, io, prompts } = fixture('solo', [
+    action('lemma', { proof: 'intro; trivial', obligation: 'w3.1' }),
+    stop,
+  ])
+  plan.cases[0].cards = [
+    { id: 'w1', mode: 'challenge', status: 'experiment', feedback: 'empty', sources: [] },
+    { id: 'w2', mode: 'challenge', status: 'experiment', feedback: 'witness', sources: ['w1'] },
+    {
+      id: 'w3',
+      mode: 'decompose',
+      status: 'conditional',
+      proof: 'exact psFact1 rfl',
+      facts: ['1 = (1 : Nat) → True'],
+      sources: ['w1', 'w2'],
+    },
+    {
+      id: 'w4',
+      mode: 'lemma',
+      status: 'memory',
+      feedback: 'Memory limit',
+      obligation: 'w3.1',
+      sources: ['w3'],
+    },
+  ]
+  let workers = 0
+  io.check = async (q) => {
+    const ok = q.code.includes('theorem psFact1')
+    return {
+      ok,
+      worker: 'worker' + ++workers,
+      source: sha(q.code),
+      log: ok
+        ? 'checked'
+        : q.code.includes('psFact1')
+          ? 'Unknown identifier `psFact1`'
+          : 'unsolved goals',
+      ...(q.kind === 'term' ? { used: true } : {}),
+    }
+  }
+  const r = await conduct(db, plan, io)
+  assert.match(prompts[0], /Memory limit/)
+  assert.equal(r.calls, 1)
+  assert.deepEqual(r.results[0].contributors, ['w3', 'w5'])
+  assert.equal(r.results[0].cooperation, false)
+  assert.equal((await audit(db, plan)).ledger, r.ledger)
+  db.close()
+})
+test('a helper memory failure during confirmation still blocks the study', async () => {
+  const split = action('decompose', { proof: 'exact psFact1 rfl', facts: ['1 = (1 : Nat) → True'] })
+  const { db, plan, io, prompts } = fixture('solo', [
+    split,
+    action('lemma', { obligation: 'w1.1', proof: 'intro; trivial' }),
+    proof,
+  ])
+  db.now = () => killed.end
+  let counter = 0
+  io.check = async (q, fresh) =>
+    fresh
+      ? { ok: false, log: 'Memory limit', source: sha(q.code), worker: name, memory: killed }
+      : { ok: true, log: 'checked', source: sha(q.code), worker: 'lean' + ++counter }
+  await assert.rejects(conduct(db, plan, io))
+  assert.equal(prompts.length, 2)
+  assert.equal(report(db, plan.key).closed, false)
+  db.close()
+})

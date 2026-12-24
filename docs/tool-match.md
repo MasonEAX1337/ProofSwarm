@@ -48,3 +48,24 @@ For a one-problem allowance use 1 in both commands. Both scopes share the same s
 Count only exact original statements accepted in fresh workers, confirmed by separate-process replay of the archived bytes and a failing proof deletion. For assembled proofs require term inspection and independent deletion of each necessary lemma. Count formal cooperation only when the required contributions came from distinct sessions. Inspect the program, output, subsequent action and final proof before attributing a useful mathematical discovery to a search. Mere execution is insufficient.
 
 Report paired wins, losses, joint solutions and joint misses against solo, plus the independent pair's outcomes. Include every assignment in costs, even failures. Report calls, charged and cached tokens, reasoning, program and verifier time, and elapsed time separately. Compare speed and tokens to solution on shared successes. Keep post-run audit work separate. Never score missing assignments as losses. Three hand-selected cases can guide replication but cannot establish a general advantage or mathematical novelty.
+
+## Remaining balances after a helper interruption
+
+Keep the original comparison sealed. A continuation requires explicit authorization of the remaining balances. It authenticates the original manifest and the four journal heads, checks the first three scores by controller replay and excludes only those exact journal rows from the exposure scan. The original target families, definitions, order, images, model, name index and limits are fixed. Rehearse the new revision and run all nine Lean controls again.
+
+The interrupted solo solver uses a fresh ephemeral session with its own two numerical observations, conditional draft and unverified lemma attempt. It keeps its card numbers and counts as one solver. Deduct every original call and token and round the elapsed debit up to the next second. The five untouched assignments retain their original limits and empty histories. Early wins never replenish another budget. The first-problem program-use gate has already passed. All other stop rules remain in effect. Report the interrupted session boundary alongside the matched results.
+
+A direct Lean helper may exit 137 under the 4 GiB limit. Require the ordered out-of-memory and death events for the same worker, container ID and image within the check interval. A confirmed kill on an initial attempt returns a memory diagnostic without a proof verdict. A missing receipt, a mismatched exit or a failure on confirmation still stops the campaign. The original helper fault remains unchanged. Its archived daemon trace supplies the resource diagnostic for the solo checkpoint. Run the failed source in isolation offline before starting the continuation.
+
+Use the private parent archive and the separate balance seal. The balance commands cannot reopen the parent or authorize replacement calls.
+
+```sh
+npm run tool-match -- balance status
+npm run tool-match -- balance rehearse 3
+# Only with explicit unused authorization for this continuation
+npm run tool-match -- balance start 3 MANIFEST
+npm run tool-match -- balance stop
+npm run tool-match -- balance audit
+```
+
+The combined comparison lives in `.data/campaigns/tool-match-01-balance/live/comparison.json`. It includes the original completed assignments and both parts of the interrupted solo budget. Use the separate status files to inspect each charge.
