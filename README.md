@@ -15,6 +15,8 @@ ProofSwarm is a research system for finding proofs in Lean 4. The aim is to give
 
 [Autonomous tool development](docs/tool-match.md) lets the director write and run an isolated Python search, inspect its output and choose whether to revise the program, prove the result or ask a specialist. The same controller gives a persistent solo solver and an independent pair identical computational tools, Lean checks and budgets. Run `npm run tool-match -- status` to inspect the comparison.
 
+[Selective cooperation](docs/selective.md) lets one persistent solver ask for a specialist while proposing a two-part proof. Once Lean accepts the reduction, the solver and specialist can tackle separate lemmas simultaneously under one budget. Run `npm run selective -- status` to inspect the matched pilot.
+
 The director and writers can also request [bounded numerical experiments](docs/director.md#bounded-numerical-experiments). Two offline searches found no exception to the hyperperfect family through $10^{18}$. Run both locally with `npm run experiment -- benchmark`. The [structural investigation](docs/director.md#structural-investigation) generates and tests prime factor patterns with `npm run experiment -- structural`. Run [automatic candidate recovery](docs/director.md#automatic-candidate-recovery) with `npm run director -- structural recover` to recheck unfinished leads and generate an official Lean submission offline.
 
 The [symbolic investigation](docs/director.md#symbolic-investigation) derives necessary conditions from bounded polynomial equations. It generates Lean proofs and checks them in isolated workers before the director can share a verified condition.

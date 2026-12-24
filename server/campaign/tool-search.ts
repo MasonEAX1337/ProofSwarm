@@ -10,8 +10,15 @@ import { statement, parseDirection } from './director-prompts.ts'
 import { screen, evaluate, type Check } from './director-verify.ts'
 import { receipt, validProgram, type Receipt } from './program.ts'
 
-export type Strategy = 'director' | 'solo' | 'parallel'
-export type Seat = { lane: string; cards: Card[]; task?: Job; width: number }
+export type Strategy = 'director' | 'solo' | 'parallel' | 'selective'
+export type Seat = {
+  lane: string
+  cards: Card[]
+  task?: Job
+  width: number
+  offer?: boolean
+  paired?: boolean
+}
 const instructions = `Solve the exact original. Choose one action per turn. Every turn costs a call, including planning and failed attempts. The last call should submit a proof when feasible. Use empty strings and arrays for unused fields. In finding (≤1200 characters) explain what you tested, which output you used and why, or the bottleneck.
 program: submit deterministic Python 3.12 source (≤8192 UTF-8 bytes) in program to test a mathematical idea. No shell, files, network, subprocesses or inputs. Standard library only. 12 CPU seconds, 256 MiB. Print one JSON array of safe integers or nested nonempty arrays (depth ≤5, ≤4096 characters), or [] for no result. No strings or floats. The controller returns the observation before the next decision. Check it independently in Lean. Refine the program, change strategy or go directly to a proof. Never hardcode guessed output.
 proof: submit full Lean tactics in proof. Start directly with a tactic after := by, omit the initial by. Use local have, let, letI and classical when needed. Inline lemmas. No comments, commands, placeholders, meta, strings, tabs, #, @, « », set_option, native_decide, exact? or declarations. ≤500 lines and 32000 characters. 4000000 heartbeats. Direct drafts start at source line 5 with two extra spaces. Use feedback to repair a promising draft.
@@ -21,12 +28,21 @@ stop: end your search if no worthwhile move remains. Only a verified original sc
 
 export function prompt(t: Target, seat: Seat, left: Limits) {
   const { lane, task, cards, width } = seat
-  const role = task
-    ? 'One-turn specialist. Follow this assignment, returning a proof, lemma, decomposition, program or a stop with findings. ' +
-      JSON.stringify(task)
-    : lane === 'director'
-      ? 'You are the research director. You may solve directly or delegate.'
-      : 'You are a persistent independent solver. No delegation.'
+  const role =
+    seat.paired && task
+      ? (lane === 'selective' ? 'Continue as the persistent solver. ' : 'One-turn specialist. ') +
+        'Submit only a lemma for ' +
+        task.obligation +
+        ' with no assumptions. The other branch is being worked separately. If blocked, stop with findings. ' +
+        JSON.stringify(task)
+      : seat.offer
+        ? 'You are the persistent solver. Work alone by default. If two independent substantial facts both need real work, you may request one parallel specialist inside decompose. Put the fact you will prove first and the other second. Set obligation to "2" on that decompose action and explain the independent routes in finding. Otherwise leave obligation empty on decompose. Only a checked split with sufficient budget activates the pair. Never use delegate. Do not split easy repairs or force a split.'
+        : task
+          ? 'One-turn specialist. Follow this assignment, returning a proof, lemma, decomposition, program or a stop with findings. ' +
+            JSON.stringify(task)
+          : lane === 'director'
+            ? 'You are the research director. You may solve directly or delegate.'
+            : 'You are a persistent independent solver. No delegation.'
   const guide = width
     ? 'delegate: choose 1 to ' +
       width +
@@ -48,7 +64,7 @@ export function prompt(t: Target, seat: Seat, left: Limits) {
 function job(a: Investigation, seat: Seat): Job {
   return {
     mode: a.action === 'proof' ? 'repair' : a.action === 'lemma' ? 'lemma' : 'decompose',
-    obligation: a.obligation,
+    obligation: a.action === 'lemma' ? a.obligation : '',
     brief: seat.task?.brief ?? 'Self-directed',
     sources: seat.cards.map((c) => c.id),
   }
@@ -62,7 +78,12 @@ export function accept(t: Target, seat: Seat, text: string) {
     assert(finding.length <= 1200)
     if (action !== 'delegate') assert(!jobs.length)
     if (action !== 'program') assert(!program)
-    if (action !== 'lemma') assert(!id)
+    if (seat.paired)
+      assert(action === 'stop' || (action === 'lemma' && id === seat.task?.obligation))
+    if (action !== 'lemma' && id)
+      assert(
+        action === 'decompose' && seat.offer && id === '2' && facts.length === 2 && finding.trim(),
+      )
     if (action !== 'decompose') assert(!facts.length)
     if (action === 'program' || action === 'delegate' || action === 'stop') {
       assert(!proof)
@@ -116,14 +137,19 @@ export async function investigate(s: Search) {
   )
   const owner = new Map<string, string>()
   let tasks: Job[] = []
+  let requested: Card | undefined
+  let usedPair = false
   for (const card of main) owner.set(card.id, 'solo')
   let at = main.length
   const stop = (reason: string) => ({ id: t.id, reason, cooperation: false })
+  function reserveSeconds(width: number, lemmas: number) {
+    return 120 + s.secondsPerCheck * (2 * width + lemmas + (lemmas ? 6 : 3))
+  }
   function reserve(cards: Card[][]) {
     // One proof can trigger final controls. Each other attempt may also need
     // a confirmation and failed assembly. Reserve the worst visible action.
     const lemmas = cards.filter((cs) => cs.some((c) => c.status === 'conditional')).length
-    return 120 + s.secondsPerCheck * (2 * cards.length + lemmas + (lemmas ? 6 : 3))
+    return reserveSeconds(cards.length, lemmas)
   }
   while (lanes.length) {
     const left = s.boundary()
@@ -131,7 +157,32 @@ export async function investigate(s: Search) {
     const capacity = Math.min(left.calls, Math.floor(left.tokens / s.slot))
     if (capacity < 1 || tasks.length > capacity) return stop('reserve')
     let seats: Seat[]
-    if (tasks.length) {
+    // Both writers may need confirmation, assembly and deletion controls.
+    // Recompute after checking the split and leave one call slot for repair.
+    const pairSeconds = reserveSeconds(2, 2) + 330
+    const canPair = capacity >= 3 && left.seconds >= pairSeconds
+    if (requested) {
+      const parent = requested
+      requested = undefined
+      const launch = canPair && !usedPair
+      record({ pair: { parent: parent.id, launch, capacity, seconds: left.seconds } })
+      if (launch) {
+        usedPair = true
+        const branch = (index: number): Seat => ({
+          lane: index === 1 ? 'selective' : 'specialist-' + (at + 2),
+          width: 0,
+          paired: true,
+          task: {
+            mode: 'lemma',
+            sources: [parent.id],
+            obligation: parent.id + '.' + index,
+            brief: 'Prove this fact independently.',
+          },
+          cards: index === 1 ? [...main] : [parent],
+        })
+        seats = [branch(1), branch(2)]
+      } else seats = [{ lane: 'selective', cards: main, width: 0 }]
+    } else if (tasks.length) {
       seats = tasks.map((task, i) => {
         const ids = new Set(task.sources)
         if (task.obligation) ids.add(task.obligation.split('.')[0])
@@ -148,6 +199,8 @@ export async function investigate(s: Search) {
       seats = lanes.slice(0, capacity).map((lane) => ({
         lane,
         cards: privateCards.get(lane)!,
+        offer:
+          strategy === 'selective' && !usedPair && capacity >= 4 && left.seconds >= pairSeconds,
         width: lane === 'director' ? Math.min(3, capacity - 1) : 0,
       }))
     }
@@ -216,6 +269,13 @@ export async function investigate(s: Search) {
           s.names,
           s.check,
         )
+        if (
+          seat.offer &&
+          a.action === 'decompose' &&
+          a.obligation === '2' &&
+          cards[n]?.status === 'conditional'
+        )
+          requested = cards[n]
         if (win) {
           record({ cards: cards.slice(n), lane })
           const contributors = win.contributors.map((c) => owner.get(c))

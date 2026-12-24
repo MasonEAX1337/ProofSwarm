@@ -23,22 +23,35 @@ import {
 } from './tool-balance.ts'
 import { order, pins, panel, assignments, comparison, limits } from './tool-panel.ts'
 import { reviewBlock, unopenedBlock } from './tool-finish.ts'
+import {
+  selectiveStudy,
+  selectiveNames,
+  selectiveOrder,
+  selectiveAssignments,
+  selectiveComparison,
+  mayExpand,
+} from './selective.ts'
 
+const selective = process.argv[2] === 'selective'
 const finish = process.argv[2] === 'finish'
 const timeout = finish || process.argv[2] === 'deadline'
 const balance = timeout || process.argv[2] === 'balance'
-const study = timeout
-  ? 'tool-match-01-deadline'
-  : balance
-    ? 'tool-match-01-balance'
-    : 'tool-match-01'
+const study = selective
+  ? selectiveStudy
+  : timeout
+    ? 'tool-match-01-deadline'
+    : balance
+      ? 'tool-match-01-balance'
+      : 'tool-match-01'
 const folder = join(root, study)
 const live = join(folder, 'live'),
   stop = join(live, 'stop')
 const manifestPath = join(live, finish ? 'finish-manifest.json' : 'manifest.json')
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const status = () =>
-  (timeout ? afterTimeout : balance ? continuation : order).map(({ key }) => report(db, key))
+  (selective ? selectiveOrder : timeout ? afterTimeout : balance ? continuation : order).map(
+    ({ key }) => report(db, key),
+  )
 function history() {
   const threads = new Set<string>()
   for (const row of db.db.prepare('SELECT DISTINCT campaign FROM events').all())
@@ -51,7 +64,7 @@ function history() {
   return [...threads].sort()
 }
 async function prepare(count: number, offline: boolean) {
-  assert(count === 1 || count === 3)
+  assert(count === (selective ? 2 : 1) || count === 3)
   if (finish)
     assert(!existsSync(manifestPath) && !existsSync(stop), 'Final block already opened or stopped')
   else assert(!existsSync(live) && status().every((r) => !r.ledger), 'Study already opened')
@@ -61,7 +74,10 @@ async function prepare(count: number, offline: boolean) {
   const untouched = reviewed ? unopenedBlock(reviewed.plans, status()) : undefined
   if (untouched) assert(untouched.every((p) => !existsSync(join(live, p.key))))
   const runtime = pins(),
-    pool = panel([...(prior?.omitted ?? []), ...(reviewed?.omitted ?? [])])
+    pool = panel(
+      [...(prior?.omitted ?? []), ...(reviewed?.omitted ?? [])],
+      selective ? selectiveNames : undefined,
+    )
   if (prior) {
     const old = prior.original.scope
     assert.deepEqual(runtime, {
@@ -116,10 +132,16 @@ async function prepare(count: number, offline: boolean) {
     prior: hash(excluded),
     count,
     trial: trial.source,
+    ...(selective ? { policy: 'selective-v1', gate: 'pair-before-third' } : {}),
     ...(prior ? { parent: prior.anchor } : {}),
     ...(reviewed ? { review: reviewed.anchor } : {}),
   }
-  const full = assignments(pool.targets, scope, excluded, count)
+  const full = (selective ? selectiveAssignments : assignments)(
+    pool.targets,
+    scope,
+    excluded,
+    count,
+  )
   const plans = prior ? continuePlans(full, prior) : full
   assert.deepEqual(pins(), runtime)
   if (untouched) {
@@ -127,13 +149,11 @@ async function prepare(count: number, offline: boolean) {
     // per-assignment scope, including the original exclusion list.
     assert.deepEqual(
       untouched,
-      plans
-        .slice(3)
-        .map((p, i) => ({
-          ...p,
-          pins: untouched[i].pins,
-          excludedThreads: untouched[i].excludedThreads,
-        })),
+      plans.slice(3).map((p, i) => ({
+        ...p,
+        pins: untouched[i].pins,
+        excludedThreads: untouched[i].excludedThreads,
+      })),
     )
     return { scope, plans: untouched }
   }
@@ -220,7 +240,7 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
       assert.deepEqual(archived, q)
       return fresh
         ? independent(archived, 'adaptive', true)
-        : timeout
+        : timeout || selective
           ? initialCheck(archived)
           : runCheck(archived, 'adaptive', true)
     }
@@ -251,7 +271,23 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
       results.push(result)
       programs += result.tools?.executed ?? 0
       console.log(p.key, result.results[0].reason, result.calls, result.tokens)
-      if (result.results[0].reason === 'operator_stop' || (!balance && i === 2 && programs === 0))
+      if (selective && i === 5 && plans.length > 6) {
+        const pairs = plans
+          .slice(0, 6)
+          .filter((p) => p.tools === 'selective')
+          .flatMap((p) =>
+            db
+              .events(p.key)
+              .flatMap((e) => (e.kind === 'decision' && e.detail.pair ? [e.detail.pair] : [])),
+          )
+        const expand = mayExpand(pairs)
+        retain(join(live, 'gate.json'), { pairs, expand })
+        if (!expand) break
+      }
+      if (
+        result.results[0].reason === 'operator_stop' ||
+        (!selective && !balance && i === 2 && programs === 0)
+      )
         break
     } finally {
       for (const session of sessions.values()) session.close()
@@ -269,14 +305,18 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
     results.length &&
     !results.some((r) => r.results[0].reason === 'operator_stop')
   ) {
-    const summary = balance ? finalComparison(db, results, timeout) : comparison(results)
+    const summary = selective
+      ? selectiveComparison(results)
+      : balance
+        ? finalComparison(db, results, timeout)
+        : comparison(results)
     retain(join(live, 'comparison.json'), summary)
     return summary
   }
   return { incomplete: true, results }
 }
 async function main() {
-  const [cmd, n, seal, ...extra] = process.argv.slice(balance ? 3 : 2)
+  const [cmd, n, seal, ...extra] = process.argv.slice(balance || selective ? 3 : 2)
   assert(!extra.length)
   if (cmd === 'status' && !n)
     return status().map(({ decisions, ...r }) => ({ ...r, decisions: decisions.length }))
@@ -308,7 +348,7 @@ async function main() {
       return results
     }
     assert(
-      (n === '1' || n === '3') &&
+      (n === (selective ? '2' : '1') || n === '3') &&
         ((cmd === 'rehearse' && !seal) || (cmd === 'start' && seal && !process.env.CI)),
     )
     const manifest = await prepare(Number(n), cmd === 'rehearse'),

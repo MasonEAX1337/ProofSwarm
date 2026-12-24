@@ -26,12 +26,13 @@ export function pins() {
   assert.equal(image, pythonImage)
   return { runtime, image, versions }
 }
-export function panel(archivedRows: string[] = []) {
+type Panel = readonly (readonly [string, string, readonly string[], number])[]
+export function panel(archivedRows: string[] = [], selection: Panel = names) {
   const pool = inventory(),
     all = [...loadSnapshot().values()],
     fam = groups(all)
   const catalog = read('.data/mathlib/oma/data/catalog.json').problems
-  const targets = names.map(([id, ns, defs, difficulty]) => {
+  const targets = selection.map(([id, ns, defs, difficulty]) => {
     const c = pool.candidates.find((x) => x.id === id)
     const item = byId(id)
     assert(c && c.cohort === 'Known' && item?.official && !item.official.reference)
@@ -40,9 +41,9 @@ export function panel(archivedRows: string[] = []) {
     const decl = item.official.target.slice('type_of% @'.length)
     assert.equal(decl.replaceAll(/[«»]/g, ''), id)
     let goal = c.statement.match(/^theorem\s+[^\s:]+\s*:\s*([\s\S]+)$/u)![1].trim()
-    const blocks = moduleContext(id)!.match(
-      /^(?:noncomputable )?(?:abbrev|def) [^\n]+(?:\n +[^\n]+)*/gm,
-    )!
+    const blocks =
+      moduleContext(id)!.match(/^(?:noncomputable )?(?:abbrev|def) [^\n]+(?:\n +[^\n]+)*/gm) ?? []
+    if (ns === 'Erdos413') goal = goal.replace('Ω', 'ArithmeticFunction.cardFactors')
     const selected = defs.map((name) => {
       const match = blocks.filter((x) => x.match(/(?:def|abbrev) ([^ (]+)/)?.[1] === name)
       assert.equal(match.length, 1)
@@ -59,14 +60,16 @@ export function panel(archivedRows: string[] = []) {
         : ns === 'Erdos889'
           ? 'open Finset Nat Filter Topology\n'
           : '') +
-      'Definitions already imported in namespace ' +
-      ns +
-      '. Use qualified names in proofs. Use classical inside the tactic block when needed.\n' +
-      selected.join('\n')
+      (selected.length
+        ? 'Definitions already imported in namespace ' +
+          ns +
+          '. Use qualified names in proofs. Use classical inside the tactic block when needed.\n' +
+          selected.join('\n')
+        : '')
     return { id, decl, module: c.module, goal, context, family: c.family, difficulty }
   })
   const families = new Set(targets.map((t) => t.family))
-  assert.equal(families.size, names.length)
+  assert.equal(families.size, selection.length)
   const aliases = all
     .filter((x) => families.has(fam.get(x.id)!))
     .flatMap((x) => [x.id, features(x).statementHash, x.official!.module])
@@ -80,26 +83,31 @@ export function panel(archivedRows: string[] = []) {
   }
 }
 
-const arms: Strategy[] = ['director', 'solo', 'parallel']
+type Arm = { id: string; tools: Strategy; key: string }
+export function rotation(selection: Panel, lead: 'director' | 'selective', study: string) {
+  const arms: Strategy[] = [lead, 'solo', 'parallel']
+  return selection.flatMap(([id], i) =>
+    arms.map((_, j) => {
+      const tools = arms[(i + j) % arms.length]
+      return { id, tools, key: study + '-' + (i + 1) + '-' + tools }
+    }),
+  )
+}
+export const order = rotation(names, 'director', 'tool-match-01')
 export const limits = { calls: 8, tokens: 520000, seconds: 7200 }
-export const order = names.flatMap(([id], i) =>
-  arms.map((_, j) => {
-    const tools = arms[(i + j) % arms.length]
-    return { id, tools, key: 'tool-match-01-' + (i + 1) + '-' + tools }
-  }),
-)
 export function assignments(
   targets: ReturnType<typeof panel>['targets'],
   pins: Record<string, unknown>,
   excludedThreads: string[],
   count: number,
+  schedule: Arm[] = order,
 ): Plan[] {
-  assert(count === 1 || count === 3)
+  assert(count === 1 || count === 3 || (schedule[0].tools === 'selective' && count === 2))
   assert.deepEqual(
     targets.map((t) => t.id),
-    names.map(([id]) => id),
+    schedule.filter((_, i) => i % 3 === 0).map((x) => x.id),
   )
-  return order.slice(0, 3 * count).map(({ id, tools, key }) => ({
+  return schedule.slice(0, 3 * count).map(({ id, tools, key }) => ({
     key,
     tools,
     protocol: 'phase-aware-v1',
@@ -111,7 +119,7 @@ export function assignments(
   }))
 }
 
-type Score = Pick<
+export type Score = Pick<
   ReturnType<typeof import('../../server/campaign/director.ts').report>,
   | 'key'
   | 'closed'
@@ -127,7 +135,17 @@ type Score = Pick<
   | 'tools'
 >
 export function comparison(rows: Score[]) {
-  assert(rows.length === 3 || rows.length === 9, 'Incomplete matched problems')
+  return compare(rows, order, 'director')
+}
+export function compare<T extends 'director' | 'selective'>(
+  rows: Score[],
+  schedule: Arm[],
+  lead: T,
+) {
+  assert(
+    rows.length === 3 || (lead === 'selective' && rows.length === 6) || rows.length === 9,
+    'Incomplete matched problems',
+  )
   const empty = () => ({
     solved: 0,
     calls: 0,
@@ -140,9 +158,13 @@ export function comparison(rows: Score[]) {
     programMs: 0,
     cooperation: 0,
   })
-  const totals = { director: empty(), solo: empty(), parallel: empty() }
+  const totals = { [lead]: empty(), solo: empty(), parallel: empty() } as Record<
+    T | 'solo' | 'parallel',
+    ReturnType<typeof empty>
+  >
   const assignments = rows.map((row, i) => {
-    const { key, id, tools } = order[i]
+    const { key, id, tools } = schedule[i]
+    assert(tools === lead || tools === 'solo' || tools === 'parallel')
     assert(row.key === key && row.closed && !row.pending && !row.fault && row.tokens !== null)
     assert(row.results.length === 1 && row.results[0].id === id)
     const { reason, cooperation } = row.results[0]
@@ -153,7 +175,7 @@ export function comparison(rows: Score[]) {
         row.elapsedMs <= 1000 * limits.seconds,
     )
     const solved = reason === 'verified',
-      t = totals[tools]
+      t = totals[tools as T | 'solo' | 'parallel']
     t.solved += Number(solved)
     t.cooperation += Number(cooperation)
     t.tokens += row.tokens
@@ -174,27 +196,30 @@ export function comparison(rows: Score[]) {
       tools: row.tools,
     }
   })
-  const pairs = names.slice(0, rows.length / 3).map(([id]) => {
-    const get = (method: Strategy) => assignments.find((r) => r.id === id && r.method === method)!
-    const d = get('director'),
-      s = get('solo')
-    return {
-      id,
-      outcome: d.solved
-        ? s.solved
-          ? 'both'
-          : 'director_only'
-        : s.solved
-          ? 'solo_only'
-          : 'neither',
-      parallel: get('parallel').solved,
-      ...(d.solved && s.solved
-        ? {
-            directorMinusSoloMs: d.elapsedMs - s.elapsedMs,
-            directorMinusSoloTokens: d.tokens - s.tokens,
-          }
-        : {}),
-    }
-  })
+  const pairs = schedule
+    .slice(0, rows.length)
+    .filter((_, i) => i % 3 === 0)
+    .map(({ id }) => {
+      const get = (method: Strategy) => assignments.find((r) => r.id === id && r.method === method)!
+      const d = get(lead),
+        s = get('solo')
+      return {
+        id,
+        outcome: d.solved
+          ? s.solved
+            ? 'both'
+            : lead + '_only'
+          : s.solved
+            ? 'solo_only'
+            : 'neither',
+        parallel: get('parallel').solved,
+        ...(d.solved && s.solved
+          ? {
+              [lead + 'MinusSoloMs']: d.elapsedMs - s.elapsedMs,
+              [lead + 'MinusSoloTokens']: d.tokens - s.tokens,
+            }
+          : {}),
+      }
+    })
   return { assignments, totals, pairs }
 }

@@ -30,7 +30,7 @@ const stop = action('stop')
 const delegate = action('delegate', {
   jobs: [{ mode: 'repair', sources: ['w1'], brief: 'Use the evidence', obligation: '' }],
 })
-function fixture(strategy: 'director' | 'solo' | 'parallel', replies: unknown[]) {
+function fixture(strategy: 'director' | 'solo' | 'parallel' | 'selective', replies: unknown[]) {
   const db = new BudgetLedger(':memory:', () => 1000)
   const limits = { calls: replies.length, tokens: 65000 * replies.length, seconds: 7200 }
   const plan: Plan = {
@@ -420,4 +420,111 @@ test('a confirmed deadline allows a different attempt, never proof credit or a s
     }
     db.close()
   }
+})
+
+const paired = action('decompose', {
+  facts: ['1 = (1 : Nat)', '2 = (2 : Nat)'],
+  proof: 'have := psFact1; have := psFact2; trivial',
+  obligation: '2',
+  finding: 'These two independent branches can be worked simultaneously.',
+})
+const branch = (i: number) => action('lemma', { obligation: 'w1.' + i, proof: 'rfl' })
+test('selective solver keeps the lead, shares a checked split, and bills two branches without a planning call', async () => {
+  const { db, plan, io, lanes, prompts } = fixture('selective', [
+    paired,
+    branch(1),
+    branch(2),
+    stop,
+  ])
+  let n = 0
+  io.check = async (q) => {
+    const absent = [1, 2].find(
+      (i) => q.code.includes('psFact' + i) && !q.code.includes('theorem psFact' + i),
+    )
+    const ok = q.code.includes('psConditional') || (!absent && q.code.includes('theorem psFact'))
+    return {
+      ok,
+      worker: 'worker' + ++n,
+      source: sha(q.code),
+      log: ok ? 'checked' : absent ? 'Unknown identifier `psFact' + absent + '`' : 'unsolved goals',
+      ...(q.kind === 'term' ? { used: true } : {}),
+    }
+  }
+  const r = await conduct(db, plan, io)
+  assert.deepEqual(lanes, ['selective', 'selective', 'specialist-3'])
+  assert.match(prompts[1], /w1\.1/)
+  assert.match(prompts[2], /w1\.2/)
+  assert.doesNotMatch(prompts[2], /"status":"checked"/)
+  assert.equal(r.calls, 3)
+  assert.equal(r.tokens, 300)
+  assert.equal(r.results[0].cooperation, true)
+  assert.equal((await audit(db, plan, io.check)).ledger, r.ledger)
+  db.close()
+})
+test('no specialist on declined, rejected, one-fact or underfunded splits', async () => {
+  for (const reason of ['declined', 'rejected', 'one', 'time', 'calls', 'tokens']) {
+    const { db, plan, io, lanes } = fixture('selective', [
+      reason === 'declined'
+        ? { ...paired, obligation: '' }
+        : reason === 'one'
+          ? { ...paired, facts: ['1 = (1 : Nat)'] }
+          : paired,
+      stop,
+      stop,
+      stop,
+    ])
+    if (reason === 'time') plan.limits.seconds = 4800
+    if (reason === 'calls') plan.limits.calls = 3
+    if (reason === 'tokens') plan.limits.tokens = 190000
+    if (reason === 'rejected')
+      io.check = async (q) => ({
+        ok: false,
+        source: sha(q.code),
+        worker: 'test',
+        log: 'unsolved goals',
+      })
+    const r = await conduct(db, plan, io)
+    assert.deepEqual(lanes, ['selective', 'selective'], reason)
+    assert.equal(r.results[0].cooperation, false)
+    assert.equal((await audit(db, plan)).ledger, r.ledger)
+    db.close()
+  }
+})
+test('a specialist cannot switch branches or spend another call and the lead can repair', async () => {
+  const { db, plan, io, lanes, prompts } = fixture('selective', [
+    paired,
+    branch(1),
+    branch(1),
+    proof,
+  ])
+  const r = await conduct(db, plan, io)
+  assert.deepEqual(lanes, ['selective', 'selective', 'specialist-3', 'selective'])
+  assert.match(prompts[3], /"status":"invalid"/)
+  assert.equal(r.calls, 4)
+  assert.equal(r.results[0].cooperation, false)
+  assert.equal((await audit(db, plan)).ledger, r.ledger)
+  db.close()
+})
+test('a long split check withdraws the offer without losing the checked split or lead', async () => {
+  const { db, plan, io, lanes, prompts } = fixture('selective', [paired, stop, stop, stop])
+  let now = 1000
+  db.now = () => now
+  plan.total.seconds = 5500
+  const check = io.check
+  io.check = async (...args) => {
+    now += 210000
+    return check(...args)
+  }
+  const r = await conduct(db, plan, io)
+  assert.deepEqual(lanes, ['selective', 'selective'])
+  assert.match(prompts[1], /"status":"conditional"/)
+  assert(
+    db
+      .events(plan.key)
+      .some(
+        (e) => e.kind === 'decision' && (e.detail.pair as { launch?: boolean })?.launch === false,
+      ),
+  )
+  assert.equal((await audit(db, plan)).ledger, r.ledger)
+  db.close()
 })
