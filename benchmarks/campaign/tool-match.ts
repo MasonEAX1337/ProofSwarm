@@ -22,8 +22,10 @@ import {
   finalComparison,
 } from './tool-balance.ts'
 import { order, pins, panel, assignments, comparison, limits } from './tool-panel.ts'
+import { reviewBlock, unopenedBlock } from './tool-finish.ts'
 
-const timeout = process.argv[2] === 'deadline'
+const finish = process.argv[2] === 'finish'
+const timeout = finish || process.argv[2] === 'deadline'
 const balance = timeout || process.argv[2] === 'balance'
 const study = timeout
   ? 'tool-match-01-deadline'
@@ -33,6 +35,7 @@ const study = timeout
 const folder = join(root, study)
 const live = join(folder, 'live'),
   stop = join(live, 'stop')
+const manifestPath = join(live, finish ? 'finish-manifest.json' : 'manifest.json')
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const status = () =>
   (timeout ? afterTimeout : balance ? continuation : order).map(({ key }) => report(db, key))
@@ -49,11 +52,16 @@ function history() {
 }
 async function prepare(count: number, offline: boolean) {
   assert(count === 1 || count === 3)
-  assert(!existsSync(live) && status().every((r) => !r.ledger), 'Study already opened')
+  if (finish)
+    assert(!existsSync(manifestPath) && !existsSync(stop), 'Final block already opened or stopped')
+  else assert(!existsSync(live) && status().every((r) => !r.ledger), 'Study already opened')
   assert(!balance || count === 3)
   const prior = balance ? await parent(db, timeout) : undefined
+  const reviewed = finish ? await reviewBlock(db, live) : undefined
+  const untouched = reviewed ? unopenedBlock(reviewed.plans, status()) : undefined
+  if (untouched) assert(untouched.every((p) => !existsSync(join(live, p.key))))
   const runtime = pins(),
-    pool = panel(prior?.omitted)
+    pool = panel([...(prior?.omitted ?? []), ...(reviewed?.omitted ?? [])])
   if (prior) {
     const old = prior.original.scope
     assert.deepEqual(runtime, {
@@ -109,10 +117,26 @@ async function prepare(count: number, offline: boolean) {
     count,
     trial: trial.source,
     ...(prior ? { parent: prior.anchor } : {}),
+    ...(reviewed ? { review: reviewed.anchor } : {}),
   }
   const full = assignments(pool.targets, scope, excluded, count)
   const plans = prior ? continuePlans(full, prior) : full
   assert.deepEqual(pins(), runtime)
+  if (untouched) {
+    // The execution receipt pins this revision. Preserve the original
+    // per-assignment scope, including the original exclusion list.
+    assert.deepEqual(
+      untouched,
+      plans
+        .slice(3)
+        .map((p, i) => ({
+          ...p,
+          pins: untouched[i].pins,
+          excludedThreads: untouched[i].excludedThreads,
+        })),
+    )
+    return { scope, plans: untouched }
+  }
   return { scope, plans }
 }
 function replayPrograms(p: Plan) {
@@ -148,13 +172,15 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
   const { scope, plans } = manifest
   const names = inventoryNames()
   const seen = new Set(plans[0].excludedThreads)
+  if (finish) for (const t of history()) seen.add(t)
   const admit = async () => {
     assert(!process.env.CI && (await signedIn()), 'ChatGPT authentication required')
     assert.deepEqual(pins(), scope.runtime)
   }
   await admit()
-  mkdirSync(live, { mode: 0o700 })
-  retain(join(live, 'manifest.json'), manifest)
+  if (finish) assert(!existsSync(manifestPath) && !existsSync(stop))
+  else mkdirSync(live, { mode: 0o700 })
+  retain(manifestPath, manifest)
   const results = []
   let programs = 0
   for (const [i, p] of plans.entries()) {
@@ -233,6 +259,10 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
       retain(join(home, 'status.json'), report(db, p.key))
     }
   }
+  if (finish) {
+    retain(join(live, 'finish-results.json'), results)
+    return { completed: results.length, priorInterruption: true }
+  }
   retain(join(live, 'results.json'), results)
   if (
     (balance ? results.length === plans.length : results.length % 3 === 0) &&
@@ -257,14 +287,18 @@ async function main() {
   }
   return runner(db).run(study, async () => {
     if (cmd === 'audit' && !n) {
-      const manifest = read(join(live, 'manifest.json'))
+      const manifest = read(manifestPath)
       const sealed = read(join(folder, 'seal-' + hash(manifest) + '.json'))
       assert.equal(hash(manifest), sealed.digest)
       assert.deepEqual(sealed.manifest, manifest)
       if (balance) {
         const prior = await parent(db, timeout)
         assert.deepEqual(manifest.scope.parent, prior.anchor)
-        assert.deepEqual(manifest.plans[0].cases[0].cards, prior.cards)
+        if (finish) {
+          const reviewed = await reviewBlock(db, live)
+          assert.deepEqual(manifest.scope.review, reviewed.anchor)
+          assert.deepEqual(manifest.plans, reviewed.plans.slice(3))
+        } else assert.deepEqual(manifest.plans[0].cases[0].cards, prior.cards)
       }
       const results = []
       for (const p of manifest.plans as Plan[]) {

@@ -77,3 +77,11 @@ The first balance ledger stopped on a timed-out helper check. The `deadline` mod
 Only an initial attempt can receive a timeout observation. Require a typed local deadline, successful forced cleanup and a matching worker start, kill at or beyond the deadline and exit 137 on the same container and image. No diagnostic is inferred from partial output. A timeout has no mathematical verdict. Unexplained exits, unverifiable cleanup, missing evidence, failed confirmations and failed controls still halt. The historical timeouts remain recorded as interruptions.
 
 Run `npm run tool-match -- deadline status`, then `npm run tool-match -- deadline rehearse 3` offline. Only after authorization for the revised scope, use `npm run tool-match -- deadline start 3 MANIFEST` with its seal. Use `deadline stop` to drain or `deadline audit` to reconstruct the continuation. Keep the two earlier ledgers read-only. The combined comparison is under `.data/campaigns/tool-match-01-deadline/live`.
+
+## Final unopened block
+
+If the second problem exhausts every call and its last helper loses the live verifier receipt, keep the interruption unscored. Review the worker trace, reproduce the interrupted journal offline and check the archived bytes in isolation. A later replay cannot supply a missing live verdict.
+
+The one-use `finish` command checks the sealed histories and terminal hashes, the worker deadline evidence, settled costs and all three unopened keys. It reruns the controls on the current revision. It preserves the original assignment plans and excludes all previous threads. No closed or interrupted assignment can receive another call. All existing limits and stop rules still apply.
+
+Use `npm run tool-match -- finish status` and `npm run tool-match -- finish rehearse 3`. Under the remaining authorization use `npm run tool-match -- finish start 3 MANIFEST` once, then `npm run tool-match -- finish audit`. The deadline directory holds the additional execution receipt and block results. Keep the interrupted row in the cost totals and exclude that pairing from win and loss counts.

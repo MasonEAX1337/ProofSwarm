@@ -106,3 +106,53 @@ test('two interruption debits do not renew a call, its time or its tokens', asyn
   assert.equal(sum.elapsedMs, 1071392)
   assert.equal(sum.verifierMs, 450859)
 })
+
+test('the final block is restricted to original unopened keys after an exhausted, fully metered block', async () => {
+  const { unopenedBlock } = await import('../benchmarks/campaign/tool-finish.ts')
+  const { afterTimeout } = await import('../benchmarks/campaign/tool-balance.ts')
+  const plans = assignments(targets, {}, [], 3)
+    .slice(3)
+    .map((p, i) => ({ ...p, key: afterTimeout[i].key }))
+  const closed = {
+    closed: true,
+    unknown: 0,
+    pending: 0,
+    calls: 8,
+    tokens: 100,
+    fault: null,
+    ledger: 'a',
+    elapsedMs: 1000,
+  }
+  const stopped = { ...closed, closed: false, fault: 'verifier_unavailable' }
+  const blank = { ...closed, closed: false, ledger: undefined, calls: 0, tokens: 0, elapsedMs: 0 }
+  const rows = [closed, closed, stopped, blank, blank, blank].map((r, i) => ({
+    ...r,
+    key: plans[i].key,
+  }))
+  assert.deepEqual(unopenedBlock(plans, rows), plans.slice(3))
+  for (const [i, patch] of [
+    [2, { calls: 7 }],
+    [1, { tokens: limits.tokens + 1 }],
+    [2, { elapsedMs: limits.seconds * 1000 + 1 }],
+    [2, { closed: true }],
+    [2, { tokens: null }],
+    [2, { unknown: 1 }],
+    [2, { pending: 1 }],
+    [3, { ledger: 'opened' }],
+    [5, { calls: 1 }],
+    [3, { key: 'other' }],
+    [0, { fault: 'error' }],
+  ] as const) {
+    assert.throws(() =>
+      unopenedBlock(
+        plans,
+        rows.map((r, j) => (j === i ? { ...r, ...patch } : r)),
+      ),
+    )
+  }
+  assert.throws(() => unopenedBlock([...plans].reverse(), rows))
+  const expanded = structuredClone(plans)
+  expanded[4].limits = { ...limits, calls: 9 }
+  assert.throws(() => unopenedBlock(expanded, rows))
+  assert.throws(() => unopenedBlock(plans, rows.slice(0, 5)))
+})
