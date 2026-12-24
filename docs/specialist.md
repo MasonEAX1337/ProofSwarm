@@ -33,7 +33,7 @@ node --test tests/late-handoff.test.ts
 npm run specialist -- status
 npm run specialist -- benchmark
 npm run specialist -- rehearse
-# Once only with a separate, unused allowance for this exact manifest
+# Once only within the delegated scope and unused budget for this exact manifest
 npm run specialist -- start "$MANIFEST" --live --accept-reported-metering
 npm run specialist -- audit
 npm run specialist -- replay
@@ -51,7 +51,7 @@ One ChatGPT-authenticated Codex writer at extra-high effort may use **one call, 
 
 Classify the submitted proof separately from its Lean verdict. A changed approach must use a materially different construction or a new argument for a stronger bound that addresses both examples. Renaming variables, suppressing the cases or retrying the same unsupported inference does not qualify. Distinguish a proposed strategy from a justified bound, a checked lemma and a replayed original. Missing references and invalid submissions are separate failure modes. An inconclusive result closes the attempt. Investigate the specific bottleneck offline before considering further inference. One response cannot establish a causal effect.
 
-With the original private archive, use `npm run redirected -- status`, `rehearse`, `audit` and `replay`. The specialist start syntax above applies to the redirected command only with a separate unused grant and its own sealed manifest. The archived sources, prompts and results stay local.
+With the original private archive, use `npm run redirected -- status`, `rehearse`, `audit` and `replay`. The specialist start syntax above applies to the redirected command only with its own sealed manifest and an unused budget under the [autonomous research policy](../AGENTS.md#autonomous-research-authority). The archived sources, prompts and results stay local.
 
 ## Prime-counting specialist
 
@@ -73,7 +73,7 @@ After the opening, stop after two consecutive repairs without a new low in the n
 node --test tests/prime-counting.test.ts tests/late-handoff.test.ts
 npm run prime-counting -- status
 npm run prime-counting -- rehearse
-# Only with the separately granted, unused allowance for this study
+# Check this study’s remaining budget and scope before launch
 npm run prime-counting -- start "$MANIFEST" --live --accept-reported-metering
 npm run prime-counting -- audit
 npm run prime-counting -- replay

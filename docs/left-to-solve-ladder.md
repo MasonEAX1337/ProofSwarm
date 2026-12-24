@@ -45,7 +45,7 @@ Use the original private checkout with the pinned workers and history. Offline t
 ```sh
 npm run ladder -- status
 npm run ladder -- rehearse
-# Only after a separate allowance for this exact manifest
+# Check that this exact manifest fits the delegated scope and budget
 npm run ladder -- start "$MANIFEST" --live --accept-reported-metering
 npm run ladder -- audit
 npm run ladder -- replay
@@ -55,7 +55,7 @@ The audit replays decisions on a shadow ledger without model access. External re
 
 ## Decision after the interrupted block
 
-The binding closed during the independent arm. Keep the block in the denominator, distinguish the interrupted assignment from a measured failure and leave unoffered targets unscored. The original ledger, reservations, rejected files and audit remain immutable. No inference is available through review. A new comparison needs a new, separately authorized protocol.
+The binding closed during the independent arm. Keep the block in the denominator, distinguish the interrupted assignment from a measured failure and leave unoffered targets unscored. The original ledger, reservations, rejected files and audit remain immutable. No inference is available through review. A new comparison needs its own bounded protocol under the [autonomous research policy](../AGENTS.md#autonomous-research-authority).
 
 The pinned checker returns a bounded suffix of the compiler log. A long case split can push the first source location out of that suffix. The original adapter treated the absence of this location as a verifier fault. For future runs, recover diagnostics only after an explicit official compilation rejection with a clipped log. Recheck the same source with a trailing axiom audit in a separate isolated worker. Require an actual compiler error at a valid source location. Keep the official rejection, and halt on a contradictory verdict, an infrastructure error or missing evidence. This diagnostic worker has no acceptance path.
 
@@ -71,7 +71,7 @@ Repeat the exact-type, blank, routine automation and synthetic assembly controls
 
 Compare complete verified originals, elapsed time, calls, total tokens and writer and verifier time. Also report results through the smallest call count reached, counting only complete waves. Inspect whether work was split, checked and essential to a success. One exploratory family cannot determine a win rate or support promotion. Keep any adaptive allocation evaluation offline and outside this block.
 
-Use `npm run ramsey -- status`, `rehearse`, `audit` and `replay` with the same command conventions as the original pilot. Rehearsal requires the private prior ledger. Only a fresh binding with a separately approved matching manifest permits live dispatch.
+Use `npm run ramsey -- status`, `rehearse`, `audit` and `replay` with the same command conventions as the original pilot. Rehearsal requires the private prior ledger. Live dispatch requires an unused binding and a matching in-scope manifest.
 
 ## Adaptive call allocation
 
@@ -101,4 +101,4 @@ Each strategy has up to 12 calls, 390,000 reported tokens and 7,200 seconds, inc
 - Keep the initial six calls subject to the same fixed-policy stops. Evaluate the allocation rule above after each complete wave from call six onward. Exclude heartbeat and recursion exhaustion from error-count evidence. Narrow a two-writer extension if only one fits the time or token reserve. Record the decision before reserving. Do not count a hypothetical call as spent.
 - Compare each trajectory with its own prefix through six calls or earlier stop. This estimates the incremental outcome of continuing that trajectory. It cannot separate the effect of the selection rule from having additional calls available. Report strategies at the smallest achieved call count as well, omitting incomplete waves at that cutoff. Never count a conditional reduction or helper as a solved original.
 
-Use `npm run erdos358 -- status`, `rehearse`, `audit`, `comparison` and `replay` on the private checkout. Start follows the existing manifest and metering protocol and requires an unused authorization. The comparison report treats a missing outcome as unknown. The audit, independent external replay and post-run analyses do not invoke writers.
+Use `npm run erdos358 -- status`, `rehearse`, `audit`, `comparison` and `replay` on the private checkout. Start follows the existing manifest and metering protocol and requires an unused budget within scope. The comparison report treats a missing outcome as unknown. The audit, independent external replay and post-run analyses do not invoke writers.

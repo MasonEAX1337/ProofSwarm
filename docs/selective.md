@@ -30,7 +30,14 @@ The two-problem scope ends after six assignments. In the three-problem scope, st
 
 ## Run and review
 
-Inspect status before rehearsing. Use 2 or 3 consistently for the authorized problem count. The rehearsal checks all three statement identities, blank scripts, routine automation and a numerical control offline. A live launch requires a fresh allowance for this study and the matching seal.
+Inspect status before rehearsing. Under the [autonomous research policy](../AGENTS.md#autonomous-research-authority), choose the smallest scope that answers the question within the user’s limits. Record the choice and use the same count for rehearsal and launch. Both options share the same keys and cannot be combined.
+
+| Count | Scope | Calls | Reported tokens | Aggregate hours |
+| ---: | --- | ---: | ---: | ---: |
+| 2 | First two problems | 48 | 3,120,000 | 12 |
+| 3 | First two plus a conditional third | 72 | 4,680,000 | 18 |
+
+Rehearsal checks all three statement identities, blank scripts, routine automation and a numerical control offline. Launch with the matching seal. The example below uses the conditional third problem.
 
 ```sh
 npm run selective -- status

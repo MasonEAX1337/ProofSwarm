@@ -17,7 +17,7 @@ Use two pinned Known development statements, in order, from different families. 
 
 Check prior assignments by family, statement, declaration, sibling and imported module in the local historical databases. This cannot establish model training independence. The two operators were built after inspecting the statements. Results test engineering on these shapes and cannot estimate generalization to unseen shapes.
 
-Run one theorem at a time. Each has up to five total calls, 325,000 reported tokens and 7,200 elapsed seconds, shared across its sessions. The panel ceiling is ten calls, 650,000 tokens and 14,400 seconds. No transfers, substitutes, automatic retries, paid providers or live CI. The one-time ledger key is `pivot-01`. Only a separate explicit grant for this panel authorizes live execution.
+Run one theorem at a time. Each has up to five total calls, 325,000 reported tokens and 7,200 elapsed seconds, shared across its sessions. The panel ceiling is ten calls, 650,000 tokens and 14,400 seconds. No transfers, substitutes, automatic retries, paid providers or live CI. The one-time ledger key is `pivot-01`. Confirm that the panel fits the delegated objective and remaining budget under the [autonomous research policy](../AGENTS.md#autonomous-research-authority).
 
 Use the existing ChatGPT-authenticated Codex writer at xhigh and one isolated verifier. Reserve 65,000 tokens before each turn and 3,440 seconds for a writer deadline of 1,800 seconds, four checks and scheduling slack. Report actual post-call usage, including possible final-call overshoot. Stop all dispatch on overrun, unknown usage, environment drift, verifier fault or integrity failure. Preserve the ledger and every rejection. Audit and the separate post-study replay incur no inference and are timed separately from the in-budget checks.
 
@@ -43,7 +43,7 @@ Use the official statement and axiom checks, independent confirmation and replay
 npm run pivot -- status
 node --test tests/pivot.test.ts
 npm run pivot -- rehearse
-# Only with a separate unused allowance matching this exact preview
+# Check the unused budget against this exact preview
 npm run pivot -- start "$MANIFEST" --live --accept-reported-metering
 npm run pivot -- audit
 npm run pivot -- replay

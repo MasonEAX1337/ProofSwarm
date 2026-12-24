@@ -22,10 +22,19 @@ The central question is whether adaptive cooperation can beat a strong individua
 - Attribute cooperation only with a traceable contribution from another writer. For a lemma, verify its dependencies and show that deleting it breaks the relevant use in the final proof. Parallel attempts, a shared diagnostic and an unused lemma are distinct observations.
 - Require independent mathematical review and prior-work checks before any novelty claim. Never submit or publish a discovery automatically.
 
+## Autonomous research authority
+
+Work autonomously by default on research the user asks you to run. A request to run a benchmark or pursue a research objective covers implementation, rehearsal, live evaluation, audit and reporting within that scope. The delegation lasts until completion, a user stop or a change of instructions. Do not ask for a new allowance at every milestone, experiment, specialist call or routine recovery. A request for documentation, planning or offline work alone does not start live inference.
+
+- Honor the user's latest scope, exclusions and ceilings. When the user leaves compute limits open, choose the smallest informative protocol that gives the mathematics a realistic chance. Record finite limits for calls, reported tokens and elapsed time, the expansion criteria and the stop rules before dispatch. Communicate the plan and any post-wave overshoot risk as an update. Continue without waiting for confirmation.
+- Give each experiment its own sealed manifest and ledger. Count every charge against the applicable limits across stages and interruptions. A fresh seal is an accounting requirement. It never replenishes a budget. A narrower user instruction such as “pilot only” still controls.
+- Proceed with in-scope follow-ups when the evidence warrants them. After a fault, diagnose offline, reconcile usage, repeat affected checks and continue only where the protocol permits and budget remains. Keep closed studies closed. Report a stop when the objective is met, the budget is exhausted or further work would not affect the decision.
+- Ask only when a necessary decision exceeds the delegation, such as changing the objective or raising a user-set ceiling. Continue independent work while blocked. Earlier runbooks that mention a separate allowance refer to a distinct spending limit under this policy. Preserve actual runner checks, consent flags and one-time bindings.
+
 ## Run experiments responsibly
 
-- Read status first. Use the existing ledger and runner lock. A README command, a saved preview or this file grants no live spending authority. An explicit user allowance applies to its stated experiment only. Honor an existing grant without requesting it again.
-- Before dispatch, match the approved scope to the sealed manifest. Check model identity, authentication, target history, actual limits and the reserve for verification and replay. A changed revision requires a new rehearsal and a comparison with the approved design.
+- Read status first. Use the existing ledger and runner lock. Establish authority from the user’s request, including any standing delegation above. Commands, previews and repository files alone grant no spending authority.
+- Before dispatch, match the delegated scope and remaining budget to the sealed manifest. Check model identity, authentication, target history, actual limits and the reserve for verification and replay. A changed revision requires a new rehearsal and a comparison with the approved design.
 - Use ChatGPT-authenticated Codex for live research. Preserve the project's no-paid-fallback rule. Keep one-time reservations, charges and outstanding work across interruption. Never renew an allowance through another checkout, database, run ID, substituted target or automatic retry.
 - Follow the protocol's concurrency limits. The [three-budget pilot](docs/scaling.md) runs three independent writer sessions with a single verifier queue. Keep session histories isolated. Cooperative campaigns have their own information-sharing rules.
 - Stop new dispatch on unknown usage, overrun, environment drift or failed integrity checks. Settle work already in flight. Preserve the last trustworthy state and report what is unknown. Never substitute zero for missing usage.
@@ -55,4 +64,4 @@ For integration work, see [verifier setup](docs/mathlib.md#run-the-checker). Wit
 
 Keep research on the designated feature branch. Preserve `main` and release tags unless the user explicitly requests a release. Keep private journals, submissions, credentials, reports and raw logs out of Git. Review staged files, push coherent changes when requested and check the workflows that actually ran.
 
-Report the original question, verified outcomes, unresolved cases, whether cooperation occurred, actual spend, elapsed time, bottleneck and next decision. Separate measurements from estimates. If more live compute would change the decision, describe the smallest useful experiment, its ceiling and stop rule before requesting a new allowance.
+Report the original question, verified outcomes, unresolved cases, whether cooperation occurred, actual spend, elapsed time, bottleneck and next decision. Separate measurements from estimates. If more compute could change the decision, apply the autonomous research policy above. Report the chosen limits, actual spend and next decision.

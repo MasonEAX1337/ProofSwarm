@@ -1,10 +1,10 @@
 # ProofSwarm · Autonomous mathematical research
 
-**Living specification · Revision 4 · 15 December 2026**
+**Living specification · Revision 5 · 24 December 2026**
 
 Baseline [v1.5.0](https://github.com/MasonEAX1337/ProofSwarm/tree/v1.5.0) · [First campaign](#c1--one-complete-autonomous-campaign) · [Acceptance tests](#acceptance-tests) · [Later campaigns](#after-the-first-campaign) · [Decision log](#decision-log)
 
-**First deliverable.** An operator supplies a research scope and an allowance, presses **Start campaign** once and walks away. ProofSwarm selects one problem, assigns complementary work, checks the mathematics, changes course when evidence warrants it and returns a replayable result. No one picks the winning attempt, supplies a missing lemma or pastes a repair mid-run. The operator retains pause and stop controls.
+**First deliverable.** An operator sets the research objective and either supplies resource limits or delegates their selection. The agent follows the [autonomous research policy](../AGENTS.md#autonomous-research-authority) through completion or an audited stop. ProofSwarm selects one problem, assigns complementary work, checks the mathematics, changes course when evidence warrants it and returns a replayable result. No one picks the winning attempt, supplies a missing lemma or pastes a repair mid-run. The operator retains pause and stop controls.
 
 **Long-term objective.** Find worthwhile problems, coordinate competing and cooperating agents, accumulate checked mathematics and ultimately produce a contribution that survives independent mathematical review. Measure success by distinct complete statements verified under the declared compute and time limits. Keep a separate record of contributions confirmed by external review.
 
@@ -40,14 +40,14 @@ The product is the campaign. The editor is for inspecting, exporting or manually
 
 The service advances through `preview → sealed → selected → dispatch → check → decide`. A decision leads to another authorized wave, deterministic composition, final replay or a reasoned stop. Every terminal path goes through accounting and audit. The sealed preview fixes the pool and rule. Live selection recomputes the winner under that rule, records any exclusions and freezes the chosen input. Changes to the pool, policy, pins or authorization invalidate the preview. A pause is a checkpoint, never a new run.
 
-The feature branch exposes [one campaign service](../server/campaign/service.ts) through the [CLI](../benchmarks/campaign/cli.ts) and [dashboard](../src/Campaign.tsx). Keep the server on localhost. Run commands at the repository root with the pinned Mathlib installation. Preview and rehearsal never dispatch a writer. Starting a campaign always requires a new explicit allowance. Preview cannot renew one.
+The feature branch exposes [one campaign service](../server/campaign/service.ts) through the [CLI](../benchmarks/campaign/cli.ts) and [dashboard](../src/Campaign.tsx). Keep the server on localhost. Run commands at the repository root with the pinned Mathlib installation. Preview and rehearsal never dispatch a writer. Each campaign needs a bounded manifest within the user’s delegation. Choose and seal those limits autonomously when the user leaves them open. A preview cannot renew a spent allowance.
 
 ```sh
 # No model calls. Copy MANIFEST from the preview output.
 npm run campaign -- preview --preset first
 npm run campaign -- rehearse --preset first
 
-# Only on a fresh, explicitly authorized installation. Never repeat a consumed grant.
+# Only for an in-scope campaign with its original unused binding.
 npm run campaign -- start --manifest "$MANIFEST" --live --accept-reported-metering
 ID=first
 npm run campaign -- status "$ID"
@@ -111,7 +111,7 @@ Freeze prompts and information access at each wave boundary. Distinguish agent i
 
 ### C1.3 · Budget and failure semantics
 
-These are fixed limits for **one new development campaign**, effective only when explicitly authorized. Earlier study and pilot allowances do not roll over. The roadmap itself launches nothing.
+These are fixed limits for **one new development campaign**, applicable only within the delegated research scope. Earlier study and pilot allowances do not roll over. The roadmap itself launches nothing.
 
 | Resource | C1 ceiling or rule |
 | --- | --- |
@@ -252,7 +252,7 @@ Keep an acceptance table under `.data/campaigns/<id>/acceptance.md` with test ID
 
 ## After the first campaign
 
-Work in the order below. The first live campaign does not authorize these experiments. Plan their cheapest offline discriminators using C1 artifacts. Advance live work only under a new finite manifest for a decision its outcome can change. Keep discovery runs, development runs and untouched evaluations separate.
+Work in the order below. Check that each later experiment serves the delegated objective and fits the remaining budget. Plan their cheapest offline discriminators using C1 artifacts. Advance live work only under a new finite manifest for a decision its outcome can change. Keep discovery runs, development runs and untouched evaluations separate.
 
 | Stage | Deliverable | Gate to advance | If the evidence fails |
 | --- | --- | --- | --- |
@@ -294,9 +294,13 @@ The linked specification governs the full conjunction of requirements. Passing a
 
 ## Decision log
 
+### Delegate routine research decisions
+
+The user can delegate an objective across multiple experiments. The agent chooses finite limits when unspecified, reports them and proceeds. A change of code revision requires a new rehearsal. It does not require another user message when the design and cost remain within scope. Existing consent controls, closed ledgers and historical results stay intact.
+
 ### Reopen development for [v2 recovery](director.md)
 
-The frozen comparison remains closed. The prior controller discarded a promising draft, confused fewer diagnostics with progress and sometimes disabled planning after an invalid submission. Give an AI director the mathematical choices and keep resource enforcement and acceptance in deterministic code. Rehearse on archived prefixes before live recovery. Preserve both independent openings for future fresh tasks. Require an explicit new decision before a benchmark. Record whether the director changed an attempt and whether a verified contribution survived dependency checks separately.
+The frozen comparison remains closed. The prior controller discarded a promising draft, confused fewer diagnostics with progress and sometimes disabled planning after an invalid submission. Give an AI director the mathematical choices and keep resource enforcement and acceptance in deterministic code. Rehearse on archived prefixes before live recovery. Preserve both independent openings for future fresh tasks. Record the evidence and decision to benchmark before dispatch. Record whether the director changed an attempt and whether a verified contribution survived dependency checks separately.
 
 
 | ID | Initial decision | Reason and evidence that would change it |
@@ -345,13 +349,13 @@ Three empty proof bodies on the hyperperfect case left the witness unresolved. [
 
 **D20 · Separate submission failure from mathematical failure.** The [upper-bound recovery](gap-selection.md#upper-bound-specialist) stopped on two consecutive invalid responses. The old labels cannot identify the exact trigger. Preserve the checked construction and the unproved upper bound. First test whether a fresh writer can return an actual Lean attempt or explicitly abstain. Keep acceptance, abstention, format rejection and compiler rejection distinct. An increase in the budget needs evidence of progress on the mathematics.
 
-**D19 · Carry the checked construction forward.** The [graph specialist](gap-selection.md#graph-construction-specialist) closed the constructive obligation. Independent replay confirmed the dependency in the conditional argument. Preserve the exact proof and focus any separately authorized recovery on the unresolved upper bound. Rehearse assembly and both deletion controls before dispatch. Count cross-session reuse in the conditional proof separately from live cooperation and a complete original. This exposed example cannot support a performance claim.
+**D19 · Carry the checked construction forward.** The [graph specialist](gap-selection.md#graph-construction-specialist) closed the constructive obligation. Independent replay confirmed the dependency in the conditional argument. Preserve the exact proof and focus any in-scope recovery on the unresolved upper bound. Rehearse assembly and both deletion controls before dispatch. Count cross-session reuse in the conditional proof separately from live cooperation and a complete original. This exposed example cannot support a performance claim.
 
 **D18 · Distinguish a useful split from a solved subproblem.** The single-lemma pilot stalled before a handoff. [Offline review](gap-selection.md#offline-follow-up-on-two-independent-gaps) found a conditional proof using two independently stated prerequisites. Keep that review separate from the closed pilot. Before funding two writers or a larger comparison, test whether a specialist can discharge one of the two obligations under the same import. Count an original only after the other obligation is also proved, the assembly replays and both deletions fail for the expected reasons.
 
 **D17 · Test whether the controller can choose the missing lemma.** The [selection pilot](gap-selection.md) separates archival coverage from prospective handoffs. The [counting recovery](specialist.md#prime-counting-specialist) is closed. Its input and mathematical direction were chosen during development. The controller can combine work across sessions, but this case leaves automatic selection untested. Keep the feedback-equipped solo writer as the comparator. Record mechanical assembly separately from a writer reading and using a checked lemma.
 
-First replay rejected submissions in chronological order. Hide later repairs, outcomes and case-specific hints from the selector. Check whether it can isolate an independently useful statement, reject restatements of the original goal, and verify the continuation and its dependency while enough budget remains to close the gap. Record abstentions and failures across other families. If the rule only recognizes the development example, revise it offline. Require a fresh family, a frozen rule and a separate allowance for a prospective feasibility test. Keep T18 as the gate for performance claims.
+First replay rejected submissions in chronological order. Hide later repairs, outcomes and case-specific hints from the selector. Check whether it can isolate an independently useful statement, reject restatements of the original goal, and verify the continuation and its dependency while enough budget remains to close the gap. Record abstentions and failures across other families. If the rule only recognizes the development example, revise it offline. Require a fresh family, a frozen rule and a distinct budget for a prospective feasibility test. Keep T18 as the gate for performance claims.
 
 **D16 · Test a weaker counting premise.** [The counting specialist](specialist.md#prime-counting-specialist) needs count increases along an unbounded sequence of prime endpoints. Lean checks that the earlier eventual assumption suffices and that the new formulation is equivalent to the original prime-pair task. A finite search can identify a useful combination of floor functions. Require the writer to justify the analytic estimates and close the entire lemma. A numerical margin, a conditional reduction and a change of notation each earn zero solution credit. Keep the original rejections and the new recovery separate.
 
@@ -363,7 +367,7 @@ First replay rejected submissions in chronological order. Hide later repairs, ou
 
 **D12 · Start solo and require evidence before buying coordination.** The [solo-first experiment](solo-first.md) gives every strategy the same bounded reference repair. Measure when a stalled writer requests a checked split, whether another writer contributes a necessary fact and what that costs relative to staying solo. An early routing window missed a later plateau in development history. Include a final one-helper option before the six-call checkpoint and keep those historical examples outside prospective evidence.
 
-**D11 · Test the value of one additional wave.** Keep the [Ramsey comparison and allocation review](left-to-solve-ladder.md#adaptive-call-allocation) separate. An interrupted strategy cannot establish a relative advantage. A verified reduction without a checked prerequisite cannot establish cooperation. Limit the new controller to offline evaluation until it can distinguish progress, an exhausted search and missing verifier evidence. Measure incremental solutions beyond the original checkpoint, including the cost of unsuccessful extensions. A future test must budget for the slowest checks before dispatch. Retain the fixed policy unless a separately authorized comparison supports a change.
+**D11 · Test the value of one additional wave.** Keep the [Ramsey comparison and allocation review](left-to-solve-ladder.md#adaptive-call-allocation) separate. An interrupted strategy cannot establish a relative advantage. A verified reduction without a checked prerequisite cannot establish cooperation. Limit the new controller to offline evaluation until it can distinguish progress, an exhausted search and missing verifier evidence. Measure incremental solutions beyond the original checkpoint, including the cost of unsuccessful extensions. A future test must budget for the slowest checks before dispatch. Retain the fixed policy unless an in-scope comparison supports a change.
 
 **D10 · Preserve interrupted comparisons.** The [Left to Solve pilot](left-to-solve-ladder.md) halted during verification. The original binding is closed and supports no policy comparison. Keep partial reductions as conditional theorems and audit unfinished arms separately. Recover useful diagnostics from clipped rejection logs, check repeated submissions within each private session and test formatting feedback before committing new compute. Keep the strong solo baseline and require a fresh decision before another live comparison.
 
@@ -387,7 +391,7 @@ Run `node benchmarks/campaign/gates.ts first --offline` on a complete local camp
 
 **D07 · Change the cooperation test.** Testing a two-helper launch alongside a direct writer makes exposure depend on setup latency. Keep the full C1 fallback for operational runs. For the next mechanism test, isolate a single prerequisite. The offline screen accepts only type identities and hypothetical recombinations. The transfer controller binds qualified names to the unchanged original, checks an incomplete control, and reserves the deletion worker before any new writer call. Never promote a screened statement to a verified result.
 
-**C2 · One separately authorized experiment.** Use the first feasible new development family in sealed order, after reconciling all exposure again. Never alter an earlier campaign. Require an incomplete control, exact pinned type, checked recombination and sufficient reserve. One writer attempts the first prerequisite in the locked graph. Only after Lean accepts it does the second writer receive the checked fact and attempt the original theorem. Count T17 only after two complete acceptances and an isolated deletion test producing the expected missing name. A scripted composition or a direct proof that ignores the helper earns no transfer credit.
+**C2 · One independently budgeted experiment.** Use the first feasible new development family in sealed order, after reconciling all exposure again. Never alter an earlier campaign. Require an incomplete control, exact pinned type, checked recombination and sufficient reserve. One writer attempts the first prerequisite in the locked graph. Only after Lean accepts it does the second writer receive the checked fact and attempt the original theorem. Count T17 only after two complete acceptances and an isolated deletion test producing the expected missing name. A scripted composition or a direct proof that ignores the helper earns no transfer credit.
 
 **One-time allowance.** One target, two medium turns, 40,000 jointly reported tokens with post-call overshoot risk, one verifier and 20 elapsed minutes. Protect 930 seconds after preflight for two generations, one helper check, two full checks, one deletion check and cleanup. Stop before spending if that reserve fails. End on the first failed prerequisite, integrity issue, unknown usage, overrun or failed original. Never replace the target. A pass changes only the decision to investigate cooperation further.
 
@@ -402,7 +406,7 @@ The [C2 controller](../server/campaign/transfer.ts) uses a separate one-time key
 npm run transfer -- preview --screen "$SCREEN"
 npm run transfer -- rehearse --screen "$SCREEN"
 
-# Use the printed MANIFEST only with explicit unused C2 authorization.
+# Use the printed MANIFEST only within scope and with an unused C2 budget.
 npm run transfer -- start --manifest "$MANIFEST" --live --accept-reported-metering
 
 # Inspect an existing experiment. These commands cannot start inference.
@@ -417,6 +421,6 @@ Run launch in the foreground. The campaign page shows the experiment separately 
 
 **Submission format.** Each new transfer manifest binds the tactic-only format. Both writers are told that the wrapper supplies `:= by`. The output schema excludes a standalone opening `by` while allowing `by_cases`, `by_contra` and nested blocks. Verify the schema digest and prompt against the reservation. Preserve the original prompt for older records. The independent validator still rejects malformed responses. Never strip a prefix, log rejected text, reissue a turn or substitute a new theorem.
 
-**Interpretation.** An invalid format is a failure before the submitted proof reaches Lean. Record the writer and a bounded reason. The audit checks the decision and accounting. If there are no checked sources, replay reports `no_checked_source` with zero matches. This provides no evidence about proof validity. A helper rejection means the consumer never saw a fact. A rejected original means exposure occurred without a verified proof. A verified original with no necessary dependency earns only mathematical credit. Only a checked, used, deletion-dependent helper earns T17 credit. Never infer a performance advantage or a success rate from one observation. Review the local decision and obtain a separate allowance before any further inference.
+**Interpretation.** An invalid format is a failure before the submitted proof reaches Lean. Record the writer and a bounded reason. The audit checks the decision and accounting. If there are no checked sources, replay reports `no_checked_source` with zero matches. This provides no evidence about proof validity. A helper rejection means the consumer never saw a fact. A rejected original means exposure occurred without a verified proof. A verified original with no necessary dependency earns only mathematical credit. Only a checked, used, deletion-dependent helper earns T17 credit. Never infer a performance advantage or a success rate from one observation. Review the local decision and record a bounded plan for any further in-scope inference.
 
 **C3 feasibility.** The offline sensitivity calculation uses an exact two-sided paired test at 5% for a five-point lift. The grid varies assumed discordance, counts independent families only and reports rejection power. It is a planning calculation. It does not include replication, effect-size, missingness or cohort guard requirements for promotion. Do not fit an effect or discordance rate to one campaign.

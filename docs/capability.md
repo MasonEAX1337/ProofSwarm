@@ -26,7 +26,7 @@ Count a new high in kernel-checked local facts, reduced goals, a newly isolated 
 | standard | 1,000,000 | 24 | 6 hours |
 | extended | 3,000,000 | 60 | 12 hours |
 
-A profile is a ceiling and grants no authority. Require a separate allowance for live work. The controller reserves 65,000 reported tokens and 1,720 seconds before each turn, including time for verification, replay and diagnostics. Each writer request has up to 900 seconds. Post-call token metering may overshoot. Usage includes cached input and already includes reasoning within output. Stop on unknown usage, overrun, environment drift, provider fault or failed replay. Never refund a crash, substitute another family, or fall back to a paid provider.
+A profile is a ceiling and grants no authority. Select the profile under the [autonomous research policy](../AGENTS.md#autonomous-research-authority) and record its limits before launch. The controller reserves 65,000 reported tokens and 1,720 seconds before each turn, including time for verification, replay and diagnostics. Each writer request has up to 900 seconds. Post-call token metering may overshoot. Usage includes cached input and already includes reasoning within output. Stop on unknown usage, overrun, environment drift, provider fault or failed replay. Never refund a crash, substitute another family, or fall back to a paid provider.
 
 ## Local operation
 
@@ -36,7 +36,7 @@ Use the original checkout with pinned Mathlib, Docker and the private Phase 5, 1
 node --test tests/capability.test.ts
 npm run capability -- status
 npm run capability -- rehearse standard
-# Only once with separate authorization for this profile and the printed manifest
+# Once, after matching the profile and printed manifest to the delegated scope
 npm run capability -- start standard "$MANIFEST" --live --accept-reported-metering
 npm run capability -- audit
 # Only for an accepted proof, from a separate process without writer credentials

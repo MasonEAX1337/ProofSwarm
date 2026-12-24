@@ -33,7 +33,7 @@ Only a twice-accepted original with an independent replay and negative controls 
 
 ## Commands
 
-The benchmark and rehearsal require the original private archives. The launch command requires the matching unused allowance. An offline run cannot renew it.
+The benchmark and rehearsal require the original private archives. Apply the [autonomous research policy](../AGENTS.md#autonomous-research-authority) and check the matching unused budget before launch. An offline run cannot renew it.
 
 ```sh
 node --test tests/gap-selection.test.ts
@@ -73,7 +73,7 @@ Give one fresh ChatGPT-authenticated Codex session only the second closed statem
 - Stop on a verified helper, a repeated rejection, repeated format failure, two repairs without a lower measured error count, an exhausted limit or insufficient reserve. A resource failure supplies no measured decrease. Keep every rejection and perform a separate offline replay of all available results.
 - [Verify the exact helper](../server/campaign/graph-construction.ts) twice, replay it independently and reject the empty proof. Check that the compiled conditional argument uses the proved constant with only the upper bound left as a hypothesis. Removing the constant must fail at its use. Report helper credit separately. The original stays unsolved and no writer has received a proved lemma.
 
-The one-time study requires its private parent archives. Rehearsal and replay never invoke a writer. Starting a live run requires an explicit matching allowance.
+The one-time study requires its private parent archives. Rehearsal and replay never invoke a writer. Check the sealed limits against the delegated scope before launch.
 
 ```sh
 node --test tests/graph-construction.test.ts
@@ -98,7 +98,7 @@ Can one fresh writer close the outstanding upper bound and allow mechanical comp
 4. Limit the run to three calls, 195,000 reported tokens and 7,200 live seconds. Reserve 65,000 tokens and 5,340 seconds per turn for the 1,800-second writer deadline, nine 380-second checks and 120 seconds of overhead. Settle actual usage after each response. Keep one isolated verifier active at a time. Stop on duplicate rejection, repeated invalid output, two repairs without a lower measured error count, an exhausted limit, inadequate reserve, missing usage, overrun or integrity failure.
 5. Require two fresh acceptances of the new helper. Immediately assemble both exact proofs with the archived continuation. End dispatch after that assembly attempt. Require two acceptances of the original, independent replay, a blank rejection, both compiled dependencies and a failure at the expected use after each separate deletion. Replay all archived checks independently offline. A verified upper bound alone cannot earn a solution. Attribute mechanical integration separately from a writer reading another writer's checked fact.
 
-The original private archives are required. The live command requires an explicit, unused allowance for this assignment.
+The original private archives are required. The live command requires an unused budget for this assignment within the delegated scope.
 
 ```sh
 node --test tests/graph-construction.test.ts

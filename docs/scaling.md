@@ -2,6 +2,8 @@
 
 Can more sustained search produce a fully replayable proof after a smaller allowance would have stopped the same search? This pilot tests the existing [sustained search policy](capability.md). Keep the model, extra-high reasoning setting, proof format, feedback, verifier, stagnation rules and software revision fixed across all nine runs. A budget sets an upper bound on calls and time, with reported tokens metered after each request.
 
+Apply the [autonomous research policy](../AGENTS.md#autonomous-research-authority) when selecting a live study. Keep all session and batch limits below.
+
 ## Design
 
 Use the audited A6 case from the single-run plan plus both advanced B5 development cases in the same pinned panel that had four checked rejections. Recompute the Phase 5, 15 and 16 histories, exclude the recovered B6 and its near duplicates, require distinct families, and block any B5 that entered the later retrieval or type-fit comparisons. The selector was designed with knowledge of prior outcomes. These are historically exposed problems and three observations per profile are exploratory.
@@ -34,7 +36,7 @@ Use the original private checkout and the pinned local toolchain. Rehearsal chec
 node --test tests/scaling.test.ts tests/capability.test.ts
 npm run scaling -- status
 npm run scaling -- rehearse
-# Only with separate authorization for the nine-run manifest and post-call metering
+# Check the nine-run manifest, remaining budget and post-call metering risk
 npm run scaling -- start "$MANIFEST" --live --accept-reported-metering
 npm run scaling -- audit
 # Run independently with no writer credentials
@@ -52,4 +54,4 @@ Report outcomes paired by theorem alongside calls, reported and cached tokens, r
 - If additional capacity repeatedly leads to the same failure, improve the mathematical strategy or feedback before spending more.
 - If metering or replay fails, resolve the failure before interpreting the comparison.
 
-Three families can expose a bottleneck or a promising path. They cannot establish a scaling law, a causal advantage for a budget or a benefit from cooperation. This pilot isolates independent search. A later collaboration test would need a separate protocol and allowance.
+Three families can expose a bottleneck or a promising path. They cannot establish a scaling law, a causal advantage for a budget or a benefit from cooperation. This pilot isolates independent search. A later collaboration test needs its own bounded protocol within the delegated objective.

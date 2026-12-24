@@ -119,7 +119,7 @@ Run `npm run demo:check` to check the bundled proof or pass the downloaded file 
 
 ## Optional Codex execution
 
-Live research uses a [Codex CLI](https://developers.openai.com/codex/cli/) signed in with ChatGPT. Check the account type with `codex login status`. Use the relevant protocol and a separate, explicit allowance before dispatch. There is no paid API fallback. Keep the dashboard on loopback and review exports before sharing. Generated proofs, credentials, research journals and private results stay local.
+Live research uses a [Codex CLI](https://developers.openai.com/codex/cli/) signed in with ChatGPT. Check the account type with `codex login status`. When you delegate a research objective, the [autonomous research policy](AGENTS.md#autonomous-research-authority) lets the agent choose and record bounded experiments, run them and audit the results without repeated approval prompts. Your scope, spending limits and stop instructions take precedence. There is no paid API fallback. Keep the dashboard on loopback and review exports before sharing. Generated proofs, credentials, research journals and private results stay local.
 
 ## Explore the research
 

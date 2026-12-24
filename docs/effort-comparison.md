@@ -70,7 +70,7 @@ node benchmarks/minif2f/phase4.ts rehearse
 node benchmarks/minif2f/scaling-panel.ts preflight
 ```
 
-The rehearsal uses synthetic rejections and exercises the low-yield stop. The [runner](../benchmarks/minif2f/phase4.ts) separates `seal` and `--live <digest>` for an independently authorized study on the machine with the original exposure ledger. It requires signed-in ChatGPT and rejects external tools, fallback providers and duplicate launches. Only the live command issues proposals. Reconstruct an uninterrupted local result with `node benchmarks/minif2f/phase4.ts audit`. Keep all live data and proof material under ignored `.data/phase4`. The study never promotes a scheduler automatically.
+The rehearsal uses synthetic rejections and exercises the low-yield stop. The [runner](../benchmarks/minif2f/phase4.ts) separates `seal` and `--live <digest>` for an independently budgeted study on the machine with the original exposure ledger. It requires signed-in ChatGPT and rejects external tools, fallback providers and duplicate launches. Only the live command issues proposals. Reconstruct an uninterrupted local result with `node benchmarks/minif2f/phase4.ts audit`. Keep all live data and proof material under ignored `.data/phase4`. The study never promotes a scheduler automatically.
 
 ## A stopped study
 

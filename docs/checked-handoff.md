@@ -27,13 +27,13 @@ The [scheduler](../server/campaign/handoff.ts) and [CLI](../benchmarks/campaign/
 
 ## Operation
 
-In the original private checkout, check status first. Only an unused, separately authorized allowance permits the start command. A fresh clone can run the synthetic tests without access to research data.
+In the original private checkout, check status first. Follow the [autonomous research policy](../AGENTS.md#autonomous-research-authority) and check the unused budget before starting. A fresh clone can run the synthetic tests without access to research data.
 
 ```sh
 node --test tests/handoff.test.ts tests/capability.test.ts tests/scaling.test.ts
 npm run handoff -- status
 npm run handoff -- rehearse
-# Once with explicit permission for the sealed manifest
+# Once with the matching in-scope manifest
 npm run handoff -- start "$MANIFEST" --live --accept-reported-metering
 npm run handoff -- audit
 # Separate process without writer credentials

@@ -7,7 +7,7 @@
 1. Recover the frozen ten first submissions from [scaling](scaling.md) and the [trajectory challenge](trajectory-challenge.md). Compare source digests and replay their rejections to recover exact Lean error ranges. Apply the sustained writer limit of 500 lines and 32,000 characters without changing historical protocols. Include oversized legacy drafts and abstentions in the denominator.
 2. Find a single top-level typed `have` used in the remaining argument. All compiler errors must lie inside its proof. Close over the original parameters, earlier typed local definitions with their values and earlier typed hypotheses with their types. Reject ambiguous scopes and unsupported syntax. Lean must accept the conditional continuation. Deletion must fail at the missing name, and an empty proof of the standalone prerequisite must leave an unsolved goal. This checks sufficiency only. Require the historical positive, a synthetic dependent example, negative controls for unrelated errors and unused hypotheses, and a real isolated rehearsal of all three arms with scripted answers.
 3. Use the pinned PutnamBench statement-only pool with a leading source note, advanced exam positions 5 or 6. Exclude previous pools and their conflicts, the previous trajectory and the adaptive target. Rank by SHA-256 of `one-family-v1|` and the statement digest. The pinned first candidate is Putnam 2010 A6. Check every private event ledger for statement, identifier and family exposure. Abort on any mismatch. Never take a substitute. The development screen cannot measure possible model pretraining exposure.
-4. Check the header, blank control and simple automation before binding. Seal all receipts, target, upstream pins, solver, cost policy, software revision, assignment order and comparison code. Only ChatGPT-authenticated Codex with the existing tool-free extra-high session contract is eligible. The CLI requires an explicit allowance for this block.
+4. Check the header, blank control and simple automation before binding. Seal all receipts, target, upstream pins, solver, cost policy, software revision, assignment order and comparison code. Only ChatGPT-authenticated Codex with the existing tool-free extra-high session contract is eligible. Record this block’s budget under the [autonomous research policy](../AGENTS.md#autonomous-research-authority) before launch.
 
 ## One common opening
 
@@ -41,7 +41,7 @@ The exact paired sensitivity grid in the campaign gates uses a five-point lift a
 npm run comparison -- status
 npm run decompose -- screen
 npm run comparison -- rehearse
-# One unused, separately approved manifest only
+# One unused manifest within the delegated scope
 npm run comparison -- start "$MANIFEST" --live --accept-reported-metering
 npm run comparison -- audit
 npm run comparison -- replay

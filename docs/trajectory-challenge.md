@@ -32,7 +32,7 @@ The [challenge controller](../server/campaign/challenge.ts) uses the original lo
 node --test tests/challenge.test.ts tests/capability.test.ts tests/scaling.test.ts
 npm run challenge -- status
 npm run challenge -- rehearse extended
-# Once only with a separate allowance for this study and its post-call metering
+# Check the delegated scope, unused study budget and post-call metering risk
 npm run challenge -- start extended "$MANIFEST" --live --accept-reported-metering
 npm run challenge -- audit
 # In a separate process with no writer credentials

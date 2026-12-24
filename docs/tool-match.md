@@ -26,7 +26,7 @@ Run assignments serially. Each starts with an empty history. Solo and the direct
 
 All arms use ChatGPT-authenticated Codex, gpt-6-astra at extra-high reasoning, the same program and proof interfaces, a pinned Mathlib name index and equivalent Lean feedback. Each assignment gets at most eight calls including coordination, 520,000 reported tokens and two elapsed hours. Reserve 65,000 tokens per call, 410 seconds per possible verification step and time for generation and cleanup. Meter after each wave, so the final wave can overshoot. Preserve all charges. Reasoning is part of output. No paid fallback, retries of failed sessions, transfers or substitutions.
 
-Stop an assignment on verified success, voluntary stop or insufficient reserve. Stop the study on unknown usage, overrun, identity drift, failed integrity checks or zero executed programs across the first three assignments. A stop request prevents further waves. An opened ledger cannot be restarted. A sealed preview grants no live allowance.
+Stop an assignment on verified success, voluntary stop or insufficient reserve. Stop the study on unknown usage, overrun, identity drift, failed integrity checks or zero executed programs across the first three assignments. A stop request prevents further waves. An opened ledger cannot be restarted. Apply the [autonomous research policy](../AGENTS.md#autonomous-research-authority) to the full study and any permitted continuation. A sealed preview alone grants no live allowance.
 
 ## Run and review
 
@@ -37,7 +37,7 @@ node --test tests/tool-search.test.ts tests/tool-match.test.ts tests/program.tes
 REQUIRE_PROGRAM_WORKER=1 node --test tests/program.test.ts
 npm run tool-match -- status
 npm run tool-match -- rehearse 3
-# Only with explicit unused authorization for this exact scope and seal
+# Check the exact seal, delegated scope and unused budget first
 npm run tool-match -- start 3 MANIFEST
 npm run tool-match -- stop
 npm run tool-match -- audit
@@ -51,7 +51,7 @@ Report paired wins, losses, joint solutions and joint misses against solo, plus 
 
 ## Remaining balances after a helper interruption
 
-Keep the original comparison sealed. A continuation requires explicit authorization of the remaining balances. It authenticates the original manifest and the four journal heads, checks the first three scores by controller replay and excludes only those exact journal rows from the exposure scan. The original target families, definitions, order, images, model, name index and limits are fixed. Rehearse the new revision and run all nine Lean controls again.
+Keep the original comparison sealed. A permitted continuation uses only the reconciled balance within the existing delegation. It authenticates the original manifest and the four journal heads, checks the first three scores by controller replay and excludes only those exact journal rows from the exposure scan. The original target families, definitions, order, images, model, name index and limits are fixed. Rehearse the new revision and run all nine Lean controls again.
 
 The interrupted solo solver uses a fresh ephemeral session with its own two numerical observations, conditional draft and unverified lemma attempt. It keeps its card numbers and counts as one solver. Deduct every original call and token and round the elapsed debit up to the next second. The five untouched assignments retain their original limits and empty histories. Early wins never replenish another budget. The first-problem program-use gate has already passed. All other stop rules remain in effect. Report the interrupted session boundary alongside the matched results.
 
@@ -62,7 +62,7 @@ Use the private parent archive and the separate balance seal. The balance comman
 ```sh
 npm run tool-match -- balance status
 npm run tool-match -- balance rehearse 3
-# Only with explicit unused authorization for this continuation
+# Use only the remaining balance for this continuation
 npm run tool-match -- balance start 3 MANIFEST
 npm run tool-match -- balance stop
 npm run tool-match -- balance audit
@@ -72,11 +72,11 @@ The combined comparison lives in `.data/campaigns/tool-match-01-balance/live/com
 
 ## Proposed deadline continuation
 
-The first balance ledger stopped on a timed-out helper check. The `deadline` mode is a separate protocol for the remaining assignments. It requires explicit authorization before live use. It authenticates both earlier manifests, ledger heads and worker traces. It uses the same solver, timeouts, 4 GiB limit, proof rules, order, histories and scoring. The interrupted solver sees its own additional failed draft and timeout. Charge all three segments to that same solo assignment. Round each earlier elapsed debit up separately for admission and retain measured milliseconds for the report.
+The first balance ledger stopped on a timed-out helper check. The `deadline` mode is a separate protocol for the remaining assignments. Check that the revised plan remains within scope before live use. It authenticates both earlier manifests, ledger heads and worker traces. It uses the same solver, timeouts, 4 GiB limit, proof rules, order, histories and scoring. The interrupted solver sees its own additional failed draft and timeout. Charge all three segments to that same solo assignment. Round each earlier elapsed debit up separately for admission and retain measured milliseconds for the report.
 
 Only an initial attempt can receive a timeout observation. Require a typed local deadline, successful forced cleanup and a matching worker start, kill at or beyond the deadline and exit 137 on the same container and image. No diagnostic is inferred from partial output. A timeout has no mathematical verdict. Unexplained exits, unverifiable cleanup, missing evidence, failed confirmations and failed controls still halt. The historical timeouts remain recorded as interruptions.
 
-Run `npm run tool-match -- deadline status`, then `npm run tool-match -- deadline rehearse 3` offline. Only after authorization for the revised scope, use `npm run tool-match -- deadline start 3 MANIFEST` with its seal. Use `deadline stop` to drain or `deadline audit` to reconstruct the continuation. Keep the two earlier ledgers read-only. The combined comparison is under `.data/campaigns/tool-match-01-deadline/live`.
+Run `npm run tool-match -- deadline status`, then `npm run tool-match -- deadline rehearse 3` offline. After checking the revised scope and remaining balances, use `npm run tool-match -- deadline start 3 MANIFEST` with its seal. Use `deadline stop` to drain or `deadline audit` to reconstruct the continuation. Keep the two earlier ledgers read-only. The combined comparison is under `.data/campaigns/tool-match-01-deadline/live`.
 
 ## Final unopened block
 
