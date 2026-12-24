@@ -371,7 +371,16 @@ async function main() {
       const results = []
       for (const p of manifest.plans as Plan[]) {
         if (!db.events(p.key).length) break
-        results.push(await audit(db, p, undefined, inventoryNames()))
+        const mode = swarm && !report(db, p.key).closed ? 'program-interrupted' : 'closed'
+        const verified = await audit(db, p, undefined, inventoryNames(), mode)
+        results.push(verified)
+        if (verified.interruption)
+          assert(
+            manifest.plans.every(
+              (later: Plan, index: number) =>
+                index < results.length || !db.events(later.key).length,
+            ),
+          )
       }
       return results
     }

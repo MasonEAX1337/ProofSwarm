@@ -36,3 +36,9 @@ Compare all six assignments, including failures, by solved count, calls, total t
 Use `npm run swarm -- status` first. The delegated operator rehearses with `npm run swarm -- rehearse 2` on a clean pinned checkout. The rehearsal uses two identity checks, two blank proofs, two simple automation controls and a Python smoke test. It makes zero model calls. Use `npm run swarm -- start 2 <digest>` once with the matching seal. Use `npm run swarm -- stop` to drain the active round and `npm run swarm -- audit` to reconstruct a completed study. The runner lock and original ledger govern all work. Keep the private manifest, submissions, receipts and results under `.data/campaigns/swarm-v3-01/`.
 
 Run `node --test tests/swarm.test.ts tests/turn-meter.test.ts` offline for persistence, visibility, dependency, system prompt, accounting and reconstruction tests.
+
+## Sandbox interruption review
+
+If a program exceeds its output limit, Docker can start removing its container before the runner issues a forced removal. On that specific conflict the runner checks the daemon inventory for the disposable worker. Only confirmed removal permits a limit receipt. An unavailable daemon or a worker still present after the bounded checks remains a fatal error. Never use truncated output as evidence.
+
+For a fully metered interruption immediately after recording a program start, `npm run swarm -- audit` reconstructs the exact ledger up to the missing receipt and reports `missing_program_receipt`. This does not recover the original program output, continue the assignment or award a score. The original manifest and journals remain unchanged. Any fixes apply to future studies.

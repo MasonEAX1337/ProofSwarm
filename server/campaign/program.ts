@@ -40,6 +40,24 @@ export function output(stdout: string) {
   }
   return { status: 'format' as const }
 }
+// Docker --rm can win the race with forced removal after a buffer overflow.
+// A conflict alone proves nothing. Require a successful daemon inventory with
+// the exact disposable worker absent. Never repeat the program.
+function removed(worker: string, diagnostic: string) {
+  if (!diagnostic.includes('removal of container ' + worker + ' is already in progress'))
+    return false
+  const wait = new Int32Array(new SharedArrayBuffer(4))
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt) Atomics.wait(wait, 0, 0, 100)
+    const inventory = spawnSync('docker', ['container', 'ls', '--all', '--format', '{{.Names}}'], {
+      timeout: 1500,
+      encoding: 'utf8',
+    })
+    if (inventory.error || inventory.status !== 0) return false
+    if (!inventory.stdout.split(/\s+/).includes(worker)) return true
+  }
+  return false
+}
 export function runProgram(code: string): Receipt {
   assert(validProgram(code))
   const worker = 'proofswarm-tool-' + randomUUID()
@@ -96,7 +114,13 @@ export function runProgram(code: string): Receipt {
       timeout: 8000,
       encoding: 'utf8',
     })
-    assert(killed.status === 0 || /No such container/.test(killed.stderr), 'Sandbox cleanup failed')
+    assert(
+      !killed.error &&
+        (killed.status === 0 ||
+          killed.stderr.includes('No such container: ' + worker) ||
+          removed(worker, killed.stderr)),
+      'Sandbox cleanup failed',
+    )
     if (['ETIMEDOUT', 'ENOBUFS'].includes((r.error as NodeJS.ErrnoException).code ?? ''))
       return finish({ status: 'limit' })
     throw r.error

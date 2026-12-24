@@ -749,13 +749,37 @@ export async function audit(
   p: Plan,
   independent?: Check,
   names: readonly string[] = [],
-  mode: 'closed' | 'interrupted' = 'closed',
+  mode: 'closed' | 'interrupted' | 'program-interrupted' = 'closed',
 ) {
   const rows = db.events(p.key)
   const status = report(db, p.key)
   const interrupted = mode === 'interrupted'
   let interruption: string | undefined
-  if (interrupted) {
+  let missingSource: string | undefined
+  if (mode === 'program-interrupted') {
+    const last = rows.at(-1),
+      started = rows.at(-2)
+    assert(
+      p.peers &&
+        !status.closed &&
+        !status.pending &&
+        status.tokens !== null &&
+        status.results.length === 0,
+    )
+    assert(
+      status.fault === 'campaign_interrupted' &&
+        last?.kind === 'decision' &&
+        last.detail.fault === status.fault,
+    )
+    assert(
+      started?.kind === 'decision' &&
+        started.run === last.run &&
+        started.detail.executing &&
+        typeof started.detail.source === 'string',
+    )
+    missingSource = started.detail.source
+    interruption = 'missing_program_receipt'
+  } else if (interrupted) {
     // Only a final, fully settled session integrity fault is reviewable.
     // Never infer a missing charge, reconstruct a discarded answer or resume.
     const last = rows.at(-1),
@@ -783,7 +807,13 @@ export async function audit(
   try {
     const run = conduct(shadow, p, {
       names,
-      program: () => programs.shift()!,
+      program: (code) => {
+        const saved = programs.shift()
+        if (saved) return saved
+        // Reconstruct the precise failure boundary without inventing output.
+        assert.equal(sha(code), missingSource)
+        throw Error('Missing archived program receipt')
+      },
       archivedIssues: new Map(
         turns.flatMap((c) =>
           c.evidence?.issue ? [[(c.evidence.turn as Turn).turn, c.evidence.issue] as const] : [],
@@ -814,7 +844,8 @@ export async function audit(
         return r.data as Awaited<ReturnType<Check>>
       },
     })
-    if (interrupted) await assert.rejects(run, /Session integrity failure/)
+    if (missingSource) await assert.rejects(run, /Missing archived program receipt/)
+    else if (interrupted) await assert.rejects(run, /Session integrity failure/)
     else await run
     assert.equal(programs.length, 0)
     assert.equal(turns.length, 0)

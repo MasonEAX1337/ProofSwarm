@@ -273,3 +273,19 @@ test('no new calls after unmetered failure, and every concurrent request settles
   )
   db.close()
 })
+
+test('audit locates a missing sandbox receipt without replaying a call or awarding a result', async () => {
+  const { db, plan, io } = fixture('swarm', [note, search, proof, note])
+  io.program = () => {
+    throw Error('Sandbox cleanup failed')
+  }
+  await assert.rejects(conduct(db, plan, io), /Sandbox cleanup failed/)
+  const before = db.events(plan.key)
+  await assert.rejects(audit(db, plan), /Incomplete campaign/)
+  const replay = await audit(db, plan, undefined, [], 'program-interrupted')
+  assert.equal(replay.interruption, 'missing_program_receipt')
+  assert.equal(replay.ledger, before.at(-1)?.digest)
+  assert.deepEqual(db.events(plan.key), before)
+  await assert.rejects(conduct(db, plan, io), /already opened/)
+  db.close()
+})
