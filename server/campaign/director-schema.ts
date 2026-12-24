@@ -22,12 +22,25 @@ export const investigation = research.extend({
   jobs: z.array(job),
   obligation: z.string(),
 })
+export const peer = research.extend({
+  action: z.enum(['note', 'program', 'proof', 'decompose', 'lemma', 'read', 'stop']),
+  program: z.string(),
+  obligation: z.string(),
+  uses: z.array(z.string()),
+})
+export type Peer = z.infer<typeof peer>
 export type Investigation = z.infer<typeof investigation>
 export type Job = z.infer<typeof job>
-export type Format = 'director' | 'researcher' | 'investigator'
+export type Format = 'director' | 'researcher' | 'investigator' | 'peer'
 export function schema(format: Format) {
   const out = z.toJSONSchema(
-    format === 'investigator' ? investigation : format === 'director' ? direction : research,
+    format === 'peer'
+      ? peer
+      : format === 'investigator'
+        ? investigation
+        : format === 'director'
+          ? direction
+          : research,
   )
   delete out.$schema
   return out as {

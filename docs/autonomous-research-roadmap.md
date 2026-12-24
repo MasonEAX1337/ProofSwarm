@@ -294,6 +294,10 @@ The linked specification governs the full conjunction of requirements. Passing a
 
 ## Decision log
 
+### Test [four persistent peers](swarm.md)
+
+The selective policy required a checked split before a one-turn specialist could participate. That prevented peers from jointly discovering the split itself. Give all four writers the full problem from the start and let them share ideas and test results between rounds. Compare with four private histories and one strong persistent solo writer. Freeze the prompt text, two fresh targets and two-million-token budget per method. Count checked dependencies separately from communication. Preserve the earlier ledger, including its token overrun.
+
 ### Delegate routine research decisions
 
 The user can delegate an objective across multiple experiments. The agent chooses finite limits when unspecified, reports them and proceeds. A change of code revision requires a new rehearsal. It does not require another user message when the design and cost remain within scope. Existing consent controls, closed ledgers and historical results stay intact.

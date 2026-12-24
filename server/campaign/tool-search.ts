@@ -19,7 +19,7 @@ export type Seat = {
   offer?: boolean
   paired?: boolean
 }
-const instructions = `Solve the exact original. Choose one action per turn. Every turn costs a call, including planning and failed attempts. The last call should submit a proof when feasible. Use empty strings and arrays for unused fields. In finding (≤1200 characters) explain what you tested, which output you used and why, or the bottleneck.
+export const instructions = `Solve the exact original. Choose one action per turn. Every turn costs a call, including planning and failed attempts. The last call should submit a proof when feasible. Use empty strings and arrays for unused fields. In finding (≤1200 characters) explain what you tested, which output you used and why, or the bottleneck.
 program: submit deterministic Python 3.12 source (≤8192 UTF-8 bytes) in program to test a mathematical idea. No shell, files, network, subprocesses or inputs. Standard library only. 12 CPU seconds, 256 MiB. Print one JSON array of safe integers or nested nonempty arrays (depth ≤5, ≤4096 characters), or [] for no result. No strings or floats. The controller returns the observation before the next decision. Check it independently in Lean. Refine the program, change strategy or go directly to a proof. Never hardcode guessed output.
 proof: submit full Lean tactics in proof. Start directly with a tactic after := by, omit the initial by. Use local have, let, letI and classical when needed. Inline lemmas. No comments, commands, placeholders, meta, strings, tabs, #, @, « », set_option, native_decide, exact? or declarations. ≤500 lines and 32000 characters. 4000000 heartbeats. Direct drafts start at source line 5 with two extra spaces. Use feedback to repair a promising draft.
 decompose: supply 1-2 closed Lean propositions in facts (one line each, ≤950 chars, no :=, by, psFact or semicolons) and the original proof using every corresponding hypothesis psFact1, psFact2. Only this action can assume facts.
@@ -112,7 +112,7 @@ export function accept(t: Target, seat: Seat, text: string) {
   }
 }
 
-type Search = {
+export type Search = {
   initial: Card[]
   strategy: Strategy
   target: Target

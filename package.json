@@ -4,6 +4,7 @@
   "description": "Local adaptive proof search, Lean verification and paired experiments for Left to Solve.",
   "scripts": {
     "experiment": "node benchmarks/campaign/experiment.ts",
+    "swarm": "node benchmarks/campaign/tool-match.ts swarm",
     "selective": "node benchmarks/campaign/tool-match.ts selective",
     "tool-match": "node benchmarks/campaign/tool-match.ts",
     "director": "node benchmarks/campaign/director.ts",

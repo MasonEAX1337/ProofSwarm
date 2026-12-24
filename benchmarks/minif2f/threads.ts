@@ -149,7 +149,12 @@ const config = [
 export type Format = 'original' | 'attempt' | 'rated'
 type WriterFormat = ResearchFormat | Format | 'tactics' | 'partial'
 export function formatSchema(format: WriterFormat) {
-  if (format === 'director' || format === 'researcher' || format === 'investigator')
+  if (
+    format === 'director' ||
+    format === 'researcher' ||
+    format === 'investigator' ||
+    format === 'peer'
+  )
     return schema(format)
   // The transfer checker supplies := by. Constrain just the first token,
   // allowing by_cases, by_contra and nested blocks. Keep the independent
@@ -172,9 +177,26 @@ export function formatSchema(format: WriterFormat) {
     }
   return format === 'attempt' ? attemptSchema : proofSchema
 }
-export function writerProcess(effort: Effort, format?: WriterFormat, phaseAware = false) {
+export function writerProcess(
+  effort: Effort,
+  format?: WriterFormat,
+  phaseAware = false,
+  instructions?: { baseInstructions: string; developerInstructions: string },
+) {
+  assert((format === 'peer') === !!instructions)
+  if (instructions)
+    assert(
+      phaseAware &&
+        instructions.baseInstructions.trim() &&
+        instructions.developerInstructions.trim(),
+    )
   if (phaseAware)
-    assert(format === 'director' || format === 'researcher' || format === 'investigator')
+    assert(
+      format === 'director' ||
+        format === 'researcher' ||
+        format === 'investigator' ||
+        format === 'peer',
+    )
   const outputSchema = formatSchema(format ?? 'original')
   const cwd = mkdtempSync(join(tmpdir(), 'proofswarm-ephemeral-'))
   const env = { ...process.env }
@@ -239,6 +261,12 @@ export function writerProcess(effort: Effort, format?: WriterFormat, phaseAware 
     send({ method: 'initialized' })
     assert.equal((await rpc('account/read', { refreshToken: false })).account?.type, 'chatgpt')
     const x = await rpc('thread/start', {
+      ...(instructions
+        ? {
+            baseInstructions: instructions.baseInstructions,
+            developerInstructions: instructions.developerInstructions,
+          }
+        : {}),
       model,
       modelProvider: 'openai',
       approvalPolicy: 'never',

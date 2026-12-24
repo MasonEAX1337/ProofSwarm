@@ -32,26 +32,46 @@ import {
   mayExpand,
 } from './selective.ts'
 
+import {
+  swarmStudy,
+  swarmNames,
+  swarmOrder,
+  swarmAssignments,
+  swarmComparison,
+  swarmLimits,
+  systems,
+} from './swarm.ts'
+import { peerSystem } from '../../server/campaign/swarm.ts'
+const swarm = process.argv[2] === 'swarm'
 const selective = process.argv[2] === 'selective'
 const finish = process.argv[2] === 'finish'
 const timeout = finish || process.argv[2] === 'deadline'
 const balance = timeout || process.argv[2] === 'balance'
-const study = selective
-  ? selectiveStudy
-  : timeout
-    ? 'tool-match-01-deadline'
-    : balance
-      ? 'tool-match-01-balance'
-      : 'tool-match-01'
+const study = swarm
+  ? swarmStudy
+  : selective
+    ? selectiveStudy
+    : timeout
+      ? 'tool-match-01-deadline'
+      : balance
+        ? 'tool-match-01-balance'
+        : 'tool-match-01'
 const folder = join(root, study)
 const live = join(folder, 'live'),
   stop = join(live, 'stop')
 const manifestPath = join(live, finish ? 'finish-manifest.json' : 'manifest.json')
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const status = () =>
-  (selective ? selectiveOrder : timeout ? afterTimeout : balance ? continuation : order).map(
-    ({ key }) => report(db, key),
-  )
+  (swarm
+    ? swarmOrder
+    : selective
+      ? selectiveOrder
+      : timeout
+        ? afterTimeout
+        : balance
+          ? continuation
+          : order
+  ).map(({ key }) => report(db, key))
 function history() {
   const threads = new Set<string>()
   for (const row of db.db.prepare('SELECT DISTINCT campaign FROM events').all())
@@ -64,7 +84,7 @@ function history() {
   return [...threads].sort()
 }
 async function prepare(count: number, offline: boolean) {
-  assert(count === (selective ? 2 : 1) || count === 3)
+  assert(swarm ? count === 2 : count === (selective ? 2 : 1) || count === 3)
   if (finish)
     assert(!existsSync(manifestPath) && !existsSync(stop), 'Final block already opened or stopped')
   else assert(!existsSync(live) && status().every((r) => !r.ledger), 'Study already opened')
@@ -76,7 +96,7 @@ async function prepare(count: number, offline: boolean) {
   const runtime = pins(),
     pool = panel(
       [...(prior?.omitted ?? []), ...(reviewed?.omitted ?? [])],
-      selective ? selectiveNames : undefined,
+      swarm ? swarmNames : selective ? selectiveNames : undefined,
     )
   if (prior) {
     const old = prior.original.scope
@@ -132,11 +152,12 @@ async function prepare(count: number, offline: boolean) {
     prior: hash(excluded),
     count,
     trial: trial.source,
+    ...(swarm ? { policy: 'peer-v3', systems } : {}),
     ...(selective ? { policy: 'selective-v1', gate: 'pair-before-third' } : {}),
     ...(prior ? { parent: prior.anchor } : {}),
     ...(reviewed ? { review: reviewed.anchor } : {}),
   }
-  const full = (selective ? selectiveAssignments : assignments)(
+  const full = (swarm ? swarmAssignments : selective ? selectiveAssignments : assignments)(
     pool.targets,
     scope,
     excluded,
@@ -209,10 +230,15 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
     mkdirSync(home, { mode: 0o700 })
     const sessions = new Map<string, ReturnType<typeof writerProcess>>()
     const ask: IO['ask'] = async (format, prompt, deadline, lane) => {
-      assert(lane && format === 'investigator')
+      assert(lane && format === (p.peers ? 'peer' : 'investigator'))
       let session = sessions.get(lane)
       if (!session) {
-        session = writerProcess('xhigh', format, true)
+        session = writerProcess(
+          'xhigh',
+          format,
+          true,
+          p.peers ? peerSystem(p.peers, lane) : undefined,
+        )
         sessions.set(lane, session)
         const identity = await session.open()
         assert(
@@ -240,7 +266,7 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
       assert.deepEqual(archived, q)
       return fresh
         ? independent(archived, 'adaptive', true)
-        : timeout || selective
+        : swarm || timeout || selective
           ? initialCheck(archived)
           : runCheck(archived, 'adaptive', true)
     }
@@ -286,7 +312,7 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
       }
       if (
         result.results[0].reason === 'operator_stop' ||
-        (!selective && !balance && i === 2 && programs === 0)
+        (!swarm && !selective && !balance && i === 2 && programs === 0)
       )
         break
     } finally {
@@ -301,22 +327,24 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
   }
   retain(join(live, 'results.json'), results)
   if (
-    (balance ? results.length === plans.length : results.length % 3 === 0) &&
+    (swarm || balance ? results.length === plans.length : results.length % 3 === 0) &&
     results.length &&
     !results.some((r) => r.results[0].reason === 'operator_stop')
   ) {
-    const summary = selective
-      ? selectiveComparison(results)
-      : balance
-        ? finalComparison(db, results, timeout)
-        : comparison(results)
+    const summary = swarm
+      ? swarmComparison(results)
+      : selective
+        ? selectiveComparison(results)
+        : balance
+          ? finalComparison(db, results, timeout)
+          : comparison(results)
     retain(join(live, 'comparison.json'), summary)
     return summary
   }
   return { incomplete: true, results }
 }
 async function main() {
-  const [cmd, n, seal, ...extra] = process.argv.slice(balance || selective ? 3 : 2)
+  const [cmd, n, seal, ...extra] = process.argv.slice(swarm || balance || selective ? 3 : 2)
   assert(!extra.length)
   if (cmd === 'status' && !n)
     return status().map(({ decisions, ...r }) => ({ ...r, decisions: decisions.length }))
@@ -348,7 +376,7 @@ async function main() {
       return results
     }
     assert(
-      (n === (selective ? '2' : '1') || n === '3') &&
+      (swarm ? n === '2' : n === (selective ? '2' : '1') || n === '3') &&
         ((cmd === 'rehearse' && !seal) || (cmd === 'start' && seal && !process.env.CI)),
     )
     const manifest = await prepare(Number(n), cmd === 'rehearse'),
@@ -359,7 +387,7 @@ async function main() {
       return {
         digest,
         assignments: manifest.plans.map((p) => p.key),
-        limits,
+        limits: swarm ? swarmLimits : limits,
         ...(balance ? { first: manifest.plans[0].limits } : {}),
         controls: manifest.scope.controls.length,
         calls: 0,

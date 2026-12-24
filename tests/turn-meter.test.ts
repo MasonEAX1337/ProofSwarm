@@ -15,6 +15,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
 const {method,params,id}=JSON.parse(line)
 const ok=result=>send({result,id})
 if (method==='account/read') return ok({account:{type:'chatgpt'}})
+if (method==='thread/start' && process.env.TEST_PEER && (params.baseInstructions!=='math' || params.developerInstructions!=='contract')) return send({id,error:'missing instructions'})
 if (method==='thread/start') return ok({...params,reasoningEffort:'xhigh',sandbox:{type:'readOnly'},thread:{id:threadId,ephemeral:true,turns:[]},instructionSources:[]})
 if (method==='mcpServerStatus/list') return ok({data:[]})
 const counts=n=>({inputTokens:7*n,outputTokens:3*n,reasoningOutputTokens:n,cachedInputTokens:2*n,totalTokens:10*n})
@@ -112,5 +113,29 @@ test('director and researcher accept metered final responses after progress only
     } finally {
       writer.close()
     }
+  }
+})
+
+test('peer installs the system and developer prompts once on thread start', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'peer-fixture-'))
+  const path = process.env.PATH
+  t.after(() => {
+    process.env.PATH = path
+    delete process.env.TEST_PEER
+    rmSync(dir, { recursive: true, force: true })
+  })
+  writeFileSync(join(dir, 'codex'), fixture, { mode: 0o700 })
+  process.env.PATH = dir + ':' + path
+  process.env.TEST_PEER = '1'
+  const w = writerProcess('xhigh', 'peer', true, {
+    baseInstructions: 'math',
+    developerInstructions: 'contract',
+  })
+  try {
+    await w.open()
+    await w.ask('normal', 1000)
+    await w.ask('normal', 1000)
+  } finally {
+    w.close()
   }
 })

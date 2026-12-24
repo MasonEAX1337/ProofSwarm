@@ -55,11 +55,13 @@ export function panel(archivedRows: string[] = [], selection: Panel = names) {
       return match[0]
     })
     const context =
-      (ns === 'Erdos939'
-        ? 'def Nat.Full (k n : ℕ) : Prop := ∀ p ∈ n.primeFactors, p^k ∣ n\ndef Finset.Coprime (S : Finset ℕ) : Prop := S.gcd id = 1\n'
-        : ns === 'Erdos889'
-          ? 'open Finset Nat Filter Topology\n'
-          : '') +
+      (ns === 'Erdos470'
+        ? 'def Nat.Weird (n : ℕ) : Prop := n.Abundant ∧ ¬n.Pseudoperfect\ndef Nat.Abundant (n : ℕ) : Prop := n < ∑ i ∈ n.properDivisors, i\ndef Nat.Pseudoperfect (n : ℕ) : Prop := 0 < n ∧ ∃ s ⊆ n.properDivisors, ∑ i ∈ s, i = n\n'
+        : ns === 'Erdos939'
+          ? 'def Nat.Full (k n : ℕ) : Prop := ∀ p ∈ n.primeFactors, p^k ∣ n\ndef Finset.Coprime (S : Finset ℕ) : Prop := S.gcd id = 1\n'
+          : ns === 'Erdos889'
+            ? 'open Finset Nat Filter Topology\n'
+            : '') +
       (selected.length
         ? 'Definitions already imported in namespace ' +
           ns +

@@ -27,11 +27,13 @@ import { candidate, evaluate, rejection, screen, type Check } from './director-v
 import { TrialBudget, trialGuide, writerRequest, type TrialLimits } from './trials.ts'
 import { certify, derive, requestFrom, symbolicGuide } from './symbolic.ts'
 import { investigate, accept, prompt, type Seat, type Strategy } from './tool-search.ts'
+import { acceptPeer, peerSearch, peerSystem, type Method } from './swarm.ts'
 import type { Receipt } from './program.ts'
 export type { Card }
 export const recoveryKey = 'director-recovery-01'
 export type Plan = {
   protocol?: 'phase-aware-v1'
+  peers?: Method
   tools?: Strategy
   experiments?: TrialLimits
   narrow?: string
@@ -87,6 +89,10 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
   assert.equal(db.events(key).length, 0, 'Allowance already opened')
   const scope = hash(p)
   const revised = p.protocol === 'phase-aware-v1'
+  if (p.peers) {
+    assert(revised && io.program && !p.tools && !p.experiments && !p.structural)
+    assert(p.cases.length === 1 && !p.cases[0].cards.length)
+  }
   if (p.tools) {
     assert(revised && io.program && !p.experiments && !p.structural)
     assert(p.cases.length === 1)
@@ -267,6 +273,7 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
       protect: number,
       width: number,
       seats?: Seat[],
+      perCallTokens = tokenSlot,
     ) {
       await io.admit?.()
       const ticket = db.reserve({
@@ -277,9 +284,17 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
         caps: total,
         runCaps: limits,
         width: prompts.length,
-        perCallTokens: tokenSlot,
+        perCallTokens,
         minSeconds: protect + 300,
-        context: { format, prompts, jobs, ...(seats ? { lanes: seats.map((s) => s.lane) } : {}) },
+        context: {
+          format,
+          prompts,
+          jobs,
+          ...(format === 'peer'
+            ? { systems: seats!.map(({ lane }) => hash(peerSystem(p.peers!, lane))) }
+            : {}),
+          ...(seats ? { lanes: seats.map((s) => s.lane) } : {}),
+        },
       })
       at += prompts.length
       const deadline = ticket.deadline - protect * 1000
@@ -313,7 +328,9 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
               !trial && revised && format === 'researcher'
                 ? screen(t, jobs[i], turn.response, challengeLimit)
                 : undefined
-            const action = seats ? accept(t, seats[i], turn.response) : undefined
+            const action = seats
+              ? (format === 'peer' ? acceptPeer : accept)(t, seats[i], turn.response)
+              : undefined
             const accepted = action
               ? action.data
               : (trial ??
@@ -357,6 +374,23 @@ export async function conduct(db: BudgetLedger, p: Plan, io: IO) {
       })
     }
     async function solve(): Promise<Result> {
+      if (p.peers)
+        return peerSearch({
+          strategy: p.peers,
+          target: t,
+          check,
+          boundary,
+          record,
+          workers,
+          issues,
+          slot: tokenSlot,
+          secondsPerCheck,
+          names: io.names ?? [],
+          program: io.program!,
+          stopping: () => !!io.stopping?.(),
+          send: (seats, prompts, protect, reserve) =>
+            wave('peer', prompts, [], protect, 0, seats, reserve),
+        })
       if (p.tools)
         return investigate({
           strategy: p.tools,
