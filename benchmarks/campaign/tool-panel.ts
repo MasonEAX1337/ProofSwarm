@@ -26,7 +26,33 @@ export function pins() {
   assert.equal(image, pythonImage)
   return { runtime, image, versions }
 }
-type Panel = readonly (readonly [string, string, readonly string[], number])[]
+export type Panel = readonly (readonly [string, string, readonly string[], number])[]
+// Only definitions and namespaces from the pinned imports. Do not include
+// neighbouring results, comments, witness values or reference solutions.
+const imported: Record<string, string> = {
+  Mathoverflow75792: `In namespace Mathoverflow75792:
+inductive Reachable : ℕ → ℕ → Prop
+  | one : Reachable 1 1
+  | add {m n a b} : Reachable m a → Reachable n b → Reachable (m + n) (a + b)
+  | mul {m n a b} : Reachable m a → Reachable n b → Reachable (m * n) (a + b)
+`,
+  Erdos1194: `open Filter
+def IsPerfectDifferenceSet (D : Set ℕ) (n : ℕ) : Prop :=
+  D.offDiag.BijOn (fun (a, b) => (a - b : ZMod n)) {x : ZMod n | x ≠ 0}
+`,
+  'WrittenOnTheWallII.GraphConjecture23': `In namespace SimpleGraph with the graph's vertex type α and its instances. Use qualified names.
+noncomputable def largestInducedBipartiteSubgraphSize (G : SimpleGraph α) : ℕ :=
+  sSup { n | ∃ s : Finset α, (G.induce s).IsBipartite ∧ s.card = n }
+noncomputable def b (G : SimpleGraph α) : ℝ :=
+  (largestInducedBipartiteSubgraphSize G : ℝ)
+noncomputable def distAvgSet (G : SimpleGraph α) (S : Set α) : ℝ :=
+  open scoped Classical in
+  let pairs := (S.toFinset ×ˢ S.toFinset).filter (fun p => p.1 ≠ p.2)
+  if pairs.Nonempty then
+    (∑ p ∈ pairs, (G.dist p.1 p.2 : ℝ)) / (pairs.card : ℝ)
+  else 0
+`,
+}
 export function panel(archivedRows: string[] = [], selection: Panel = names) {
   const pool = inventory(),
     all = [...loadSnapshot().values()],
@@ -43,6 +69,11 @@ export function panel(archivedRows: string[] = [], selection: Panel = names) {
     let goal = c.statement.match(/^theorem\s+[^\s:]+\s*:\s*([\s\S]+)$/u)![1].trim()
     const blocks =
       moduleContext(id)!.match(/^(?:noncomputable )?(?:abbrev|def) [^\n]+(?:\n +[^\n]+)*/gm) ?? []
+    if (ns === 'WrittenOnTheWallII.GraphConjecture23')
+      goal = goal
+        .replace('distAvgSet G', 'SimpleGraph.distAvgSet G')
+        .replace('(b G', '(SimpleGraph.b G')
+    if (ns === 'Erdos1195') goal = goal.replace('volume S', 'MeasureTheory.volume S')
     if (ns === 'Erdos413') goal = goal.replace('Ω', 'ArithmeticFunction.cardFactors')
     const selected = defs.map((name) => {
       const match = blocks.filter((x) => x.match(/(?:def|abbrev) ([^ (]+)/)?.[1] === name)
@@ -55,6 +86,7 @@ export function panel(archivedRows: string[] = [], selection: Panel = names) {
       return match[0]
     })
     const context =
+      (imported[ns] ?? '') +
       (ns === 'Erdos470'
         ? 'def Nat.Weird (n : ℕ) : Prop := n.Abundant ∧ ¬n.Pseudoperfect\ndef Nat.Abundant (n : ℕ) : Prop := n < ∑ i ∈ n.properDivisors, i\ndef Nat.Pseudoperfect (n : ℕ) : Prop := 0 < n ∧ ∃ s ⊆ n.properDivisors, ∑ i ∈ s, i = n\n'
         : ns === 'Erdos939'

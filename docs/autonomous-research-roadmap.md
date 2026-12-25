@@ -294,6 +294,10 @@ The linked specification governs the full conjunction of requirements. Passing a
 
 ## Decision log
 
+### Freeze v3 for the [six-problem evaluation](swarm-panel.md)
+
+Test for a theorem that the swarm solves and both controls miss. Preserve the pilot separately. Keep the search implementation, system prompts, tools, verification and per-problem allowances fixed. Balance all six method orders and distinguish a verified cross-writer dependency from a swarm-only win. Report total and uncached token counts separately before drawing conclusions about efficiency.
+
 ### Test [four persistent peers](swarm.md)
 
 The selective policy required a checked split before a one-turn specialist could participate. That prevented peers from jointly discovering the split itself. Give all four writers the full problem from the start and let them share ideas and test results between rounds. Compare with four private histories and one strong persistent solo writer. Freeze the prompt text, two fresh targets and two-million-token budget per method. Count checked dependencies separately from communication. Preserve the earlier ledger, including its token overrun.

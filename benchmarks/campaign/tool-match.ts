@@ -32,23 +32,16 @@ import {
   mayExpand,
 } from './selective.ts'
 
-import {
-  swarmStudy,
-  swarmNames,
-  swarmOrder,
-  swarmAssignments,
-  swarmComparison,
-  swarmLimits,
-  systems,
-} from './swarm.ts'
+import { pilot, replication, swarmLimits, systems } from './swarm.ts'
 import { peerSystem } from '../../server/campaign/swarm.ts'
-const swarm = process.argv[2] === 'swarm'
+const swarm =
+  process.argv[2] === 'swarm-panel' ? replication : process.argv[2] === 'swarm' ? pilot : undefined
 const selective = process.argv[2] === 'selective'
 const finish = process.argv[2] === 'finish'
 const timeout = finish || process.argv[2] === 'deadline'
 const balance = timeout || process.argv[2] === 'balance'
 const study = swarm
-  ? swarmStudy
+  ? swarm.study
   : selective
     ? selectiveStudy
     : timeout
@@ -63,7 +56,7 @@ const manifestPath = join(live, finish ? 'finish-manifest.json' : 'manifest.json
 const db = new BudgetLedger('.data/forecast/dashboard.sqlite')
 const status = () =>
   (swarm
-    ? swarmOrder
+    ? swarm.order
     : selective
       ? selectiveOrder
       : timeout
@@ -84,7 +77,7 @@ function history() {
   return [...threads].sort()
 }
 async function prepare(count: number, offline: boolean) {
-  assert(swarm ? count === 2 : count === (selective ? 2 : 1) || count === 3)
+  assert(swarm ? count === swarm.names.length : count === (selective ? 2 : 1) || count === 3)
   if (finish)
     assert(!existsSync(manifestPath) && !existsSync(stop), 'Final block already opened or stopped')
   else assert(!existsSync(live) && status().every((r) => !r.ledger), 'Study already opened')
@@ -96,7 +89,7 @@ async function prepare(count: number, offline: boolean) {
   const runtime = pins(),
     pool = panel(
       [...(prior?.omitted ?? []), ...(reviewed?.omitted ?? [])],
-      swarm ? swarmNames : selective ? selectiveNames : undefined,
+      swarm ? swarm.names : selective ? selectiveNames : undefined,
     )
   if (prior) {
     const old = prior.original.scope
@@ -157,7 +150,7 @@ async function prepare(count: number, offline: boolean) {
     ...(prior ? { parent: prior.anchor } : {}),
     ...(reviewed ? { review: reviewed.anchor } : {}),
   }
-  const full = (swarm ? swarmAssignments : selective ? selectiveAssignments : assignments)(
+  const full = (swarm ? swarm.assignments : selective ? selectiveAssignments : assignments)(
     pool.targets,
     scope,
     excluded,
@@ -332,7 +325,7 @@ async function start(manifest: Awaited<ReturnType<typeof prepare>>) {
     !results.some((r) => r.results[0].reason === 'operator_stop')
   ) {
     const summary = swarm
-      ? swarmComparison(results)
+      ? swarm.compare(results)
       : selective
         ? selectiveComparison(results)
         : balance
@@ -385,7 +378,7 @@ async function main() {
       return results
     }
     assert(
-      (swarm ? n === '2' : n === (selective ? '2' : '1') || n === '3') &&
+      (swarm ? n === String(swarm.names.length) : n === (selective ? '2' : '1') || n === '3') &&
         ((cmd === 'rehearse' && !seal) || (cmd === 'start' && seal && !process.env.CI)),
     )
     const manifest = await prepare(Number(n), cmd === 'rehearse'),

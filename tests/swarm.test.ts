@@ -1,4 +1,6 @@
 import {
+  replication,
+  swarmStudy,
   swarmAssignments,
   swarmOrder,
   swarmNames,
@@ -288,4 +290,61 @@ test('audit locates a missing sandbox receipt without replaying a call or awardi
   assert.deepEqual(db.events(plan.key), before)
   await assert.rejects(conduct(db, plan, io), /already opened/)
   db.close()
+})
+
+test('six fresh families run all six method orders once under the unchanged pilot limits', () => {
+  const { names, order, assignments, compare, study } = replication
+  assert.notEqual(study, swarmStudy)
+  assert.equal(names.length, 6)
+  const targets = names.map(([id]) => ({ ...target, id, family: id }))
+  assert.equal(new Set(targets.map((t) => t.id)).size, 6)
+  assert(targets.every((t) => !swarmNames.some(([id]) => id === t.id)))
+  const plans = assignments(targets, { pin: 'fixture' }, [], 6)
+  assert.equal(plans.length, 18)
+  assert.equal(new Set(plans.map((p) => p.key)).size, 18)
+  const permutations = new Set()
+  for (const t of targets) {
+    const group = plans.filter((p) => p.cases[0].target.id === t.id)
+    assert.deepEqual(group.map((p) => p.peers).sort(), ['independent', 'solo', 'swarm'])
+    permutations.add(group.map((p) => p.peers).join(','))
+  }
+  assert.equal(permutations.size, 6)
+  for (const p of plans) {
+    assert.deepEqual(p.limits, swarmLimits)
+    assert.deepEqual(p.total, swarmLimits)
+    assert.deepEqual(p.cases[0].cards, [])
+    assert(p.key.startsWith(study + '-'))
+  }
+  assert.throws(() => assignments(targets, {}, [], 2))
+  assert.throws(() => assignments(targets.toReversed(), {}, [], 6))
+  const rows = order.map(({ key, id, peers }, i) => ({
+    key,
+    closed: true,
+    pending: 0,
+    unknown: 0,
+    fault: null,
+    results: [
+      {
+        id,
+        reason: peers === 'swarm' && i < 3 ? 'verified' : 'reserve',
+        cooperation: peers === 'swarm' && i < 3,
+      },
+    ],
+    tokens: 100,
+    cached: 30,
+    reasoning: 20,
+    elapsedMs: 2000,
+    verifierMs: 100,
+    calls: 4,
+    directors: 0,
+  }))
+  assert.deepEqual(
+    compare(rows).pairs.map((p) => p.solvedBy),
+    [['swarm'], [], [], [], [], []],
+  )
+  assert.equal(compare(rows).totals.independent.tokens, 600)
+  assert.throws(() => compare(rows.slice(0, 15)))
+  assert.throws(() => compare(rows.toReversed()))
+  assert.throws(() => compare([{ ...rows[0], closed: false }, ...rows.slice(1)]))
+  assert.throws(() => compare([{ ...rows[0], tokens: 1000001 }, ...rows.slice(1)]))
 })

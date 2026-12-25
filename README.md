@@ -9,7 +9,7 @@ ProofSwarm is a research system for finding proofs in Lean 4. The aim is to give
 
 [Research roadmap](docs/autonomous-research-roadmap.md) · [Scaling experiment](docs/scaling.md) · [Stable v1.5.0](https://github.com/MasonEAX1337/ProofSwarm/releases/tag/v1.5.0) · [Contributor guide](AGENTS.md)
 
-**[ProofSwarm v3](docs/swarm.md)** gives four persistent peers a shared research notebook. Each can test ideas in Python, exchange findings, prove a teammate’s lemma or finish the entire proof. The pilot compares them with one persistent writer and four independent writers under equal budgets. Inspect the study with `npm run swarm -- status`.
+**[ProofSwarm v3](docs/swarm.md)** gives four persistent peers a shared research notebook. Each can test ideas in Python, exchange findings, prove a teammate’s lemma or finish the entire proof. The pilot compares them with one persistent writer and four independent writers under equal budgets. The [six-problem evaluation](docs/swarm-panel.md) keeps that architecture fixed and rotates the methods through every execution order. Inspect it with `npm run swarm-panel -- status`.
 
 **[Final comparison results](docs/final-panel-results.md)** · Independent writers solved 6 of 15 problems, a persistent solo writer solved 5 and ProofSwarm solved 3. All 268 completed Lean checks replayed independently. Thirteen specialist calls produced one verified helper and no completed proof that used another writer’s mathematics. The small panel and two interruptions limit generalization. Solo remains the reference strategy.
 
