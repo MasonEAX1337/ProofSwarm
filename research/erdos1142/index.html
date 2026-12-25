@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Erdős 1142 · ProofSwarm</title>
+    <meta
+      name="description"
+      content="Explore the seven numbers through 2⁴⁴, follow four agents’ search and reproduce the bounded Erdős 1142 proof in Lean."
+    />
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="design.css" />
+    <script type="module" src="demo.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="#top"
+        ><img src="mark.svg" width="42" height="46" alt="" />ProofSwarm</a
+      >
+      <nav>
+        <a href="#proof">The proof</a><a href="#results">Benchmark</a
+        ><a href="#reproduce">Reproduce</a><a class="outline" href="ProofSwarm.pdf">Paper ↗</a>
+      </nav>
+    </header>
+    <main id="top">
+      <section class="hero">
+        <div>
+          <h1>Erdős 1142</h1>
+          <p>
+            Four AI agents formalized a known result. Only seven numbers qualify through 2⁴⁴. Lean
+            verified the proof.
+          </p>
+          <div class="actions">
+            <a href="#proof" class="primary" id="start"
+              ><span aria-hidden="true">▶</span> Replay the proof</a
+            >
+            <a href="ProofSwarm.pdf" class="paper"
+              ><svg
+                width="21"
+                height="24"
+                viewBox="0 0 21 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                aria-hidden="true"
+              >
+                <path d="M3 2H13L19 8V22H3ZM13 2V8H19M6 12H15M6 16H13" /></svg
+              >Read the paper</a
+            >
+          </div>
+        </div>
+        <svg
+          id="sieve"
+          viewBox="0 0 790 355"
+          role="img"
+          aria-label="Schematic of the sieve. The survivors through 2 to the 44th power are 4, 7, 15, 21, 45, 75 and 105."
+        ></svg>
+      </section>
+      <noscript
+        >Enable JavaScript for the interactive examples. The paper and proof file work without
+        JavaScript.</noscript
+      >
+      <section id="explorer" class="three">
+        <div>
+          <div class="kicker">01 / Explorer</div>
+          <h2>Test a number</h2>
+          <p>
+            Choose an integer <i>n</i> from 3 through 2⁴⁴, about 17.6 trillion. Subtract each
+            smaller power of two, starting with 2. Every difference must be prime.
+          </p>
+        </div>
+        <div class="inputs">
+          <div class="stepper">
+            <label for="n"><i>n</i> =</label
+            ><input
+              id="n"
+              inputmode="numeric"
+              value="105"
+              maxlength="19"
+              spellcheck="false"
+              aria-describedby="range"
+            /><button id="minus" aria-label="Decrease by one">−</button
+            ><button id="plus" aria-label="Increase by one">+</button>
+          </div>
+          <div id="choices"></div>
+          <div class="hint"><button id="reject">1142</button>Try a number that fails</div>
+        </div>
+        <div id="answer" aria-live="polite" aria-atomic="true"></div>
+      </section>
+      <section id="proof">
+        <div class="kicker">02 / Proof replay</div>
+        <div class="intro">
+          <h2>Seven rounds</h2>
+          <p>
+            Follow the recorded search, including failed attempts. Two of the four writers supplied
+            the final proof. This walkthrough runs locally without Lean.
+          </p>
+        </div>
+        <div id="timeline" aria-label="Choose a round"></div>
+        <div class="stage">
+          <div>
+            <div class="kicker" id="round"></div>
+            <h3 id="title"></h3>
+            <p id="story"></p>
+            <div class="controls">
+              <button id="prev" aria-label="Previous round">←</button
+              ><button class="primary" id="play">Play</button
+              ><button id="next" aria-label="Next round">→</button>
+            </div>
+          </div>
+          <div>
+            <div class="kicker">Writer submissions</div>
+            <div id="writers"></div>
+          </div>
+        </div>
+        <details>
+          <summary>How the proof rules out every number above 105</summary>
+          <div class="explain">
+            <div>
+              <h3>Force small divisors</h3>
+              <p>
+                Above 105, even numbers fail because <i>n</i> − 2 is even and greater than 2. Now
+                take 5. The powers 2, 4, 8 and 16 give all four nonzero remainders modulo 5. Unless
+                5 divides <i>n</i>, one subtraction gives a multiple of 5 larger than 5.
+              </p>
+              <p>
+                The same argument works for 3, 11, 13, 19, 29 and 37 once <i>n</i> exceeds 2<sup
+                  >p−1</sup
+                >
+                + <i>p</i> for the chosen prime <i>p</i>. Each new divisor narrows the search.
+              </p>
+            </div>
+            <div>
+              <h3>Check the survivors</h3>
+              <p>
+                Write <i>n</i> = <i>d</i> × <i>t</i>. The product of the required primes is
+                <i>d</i>. Only 232,707 odd multipliers <i>t</i> remain across six ranges.
+              </p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Product <i>d</i></th>
+                    <th>Range of <i>t</i></th>
+                  </tr>
+                </thead>
+                <tbody id="bands"></tbody>
+              </table>
+              <p>
+                For each one, Lean checks that a difference has a proper divisor. The proof checks
+                all smaller cases through 105 separately.
+              </p>
+            </div>
+          </div>
+        </details>
+      </section>
+      <section id="results">
+        <div class="kicker">03 / Benchmark</div>
+        <div class="intro">
+          <h2>One extra proof</h2>
+          <p>
+            Each method had the same ceiling per problem. ProofSwarm solved five of six and used 37%
+            more reported tokens than solo overall.
+          </p>
+        </div>
+        <div class="metric">
+          <label for="problem">Problem</label
+          ><select id="problem"></select>
+        </div>
+        <div id="comparison"></div>
+        <p id="takeaway" aria-live="polite"></p>
+        <p class="fine">
+          One run per method on six selected theorems. Each had up to 1 million reported tokens, 40
+          calls and six hours. A reserve stop means there was too little budget for the next round.
+          Time includes checking. Tokens include cached input.
+        </p>
+      </section>
+      <section id="reproduce">
+        <div class="kicker">04 / Reproduce</div>
+        <div class="intro">
+          <h2>Check the evidence</h2>
+          <p>
+            Mientka and Weitzenkamp proved this bounded result in 1969. Whether infinitely many
+            numbers qualify is a separate question. This proof ends at 2⁴⁴.
+          </p>
+        </div>
+        <div class="links">
+          <a href="ProofSwarm.pdf">Technical paper <small>PDF ↗</small></a>
+          <a href="Erdos1142.lean" download>Annotated proof <small>LEAN ↓</small></a>
+          <a href="panel.csv" download>All 18 runs <small>CSV ↓</small></a>
+          <a
+            href="https://github.com/MasonEAX1337/ProofSwarm/tree/codex/autonomous-research/research/erdos1142"
+            >Replay instructions <small>GITHUB ↗</small></a
+          >
+        </div>
+        <p class="fine" id="range">
+          The explorer checks one number at a time, up to 17,592,186,044,416. To verify the entire
+          classification, follow the replay instructions for the pinned Lean environment.
+        </p>
+      </section>
+    </main>
+    <footer>
+      <a href="#top">ProofSwarm ↑</a
+      ><a
+        href="https://github.com/google-deepmind/formal-conjectures/blob/9097e2f90e66d2f6244209cb1c07f7120d17ec53/FormalConjectures/ErdosProblems/1142.lean"
+        >Formal Conjectures · Statement ↗</a
+      >
+    </footer>
+  </body>
+</html>

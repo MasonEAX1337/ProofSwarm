@@ -9,6 +9,10 @@ ProofSwarm is a research system for finding proofs in Lean 4. The aim is to give
 
 [Research roadmap](docs/autonomous-research-roadmap.md) · [Scaling experiment](docs/scaling.md) · [Stable v1.5.0](https://github.com/MasonEAX1337/ProofSwarm/releases/tag/v1.5.0) · [Contributor guide](AGENTS.md)
 
+**[Explore the bounded Erdős 1142 proof](https://proofswarm-erdos-1142.mab8249.chatgpt.site/)** · [Technical paper](research/erdos1142/ProofSwarm.pdf) · [Reproduce the result](research/erdos1142/) · [All 18 assignments](research/erdos1142/panel.csv)
+
+The frozen v3 team solved five of six selected theorems. Solo and four independent writers each solved four. Only the 1969 classification through 2⁴⁴ separated the methods. Two writers supplied essential pieces of the Lean proof. ProofSwarm used 37% more reported tokens than solo overall. A single difference on this panel leaves the broader question open.
+
 **[ProofSwarm v3](docs/swarm.md)** gives four persistent peers a shared research notebook. Each can test ideas in Python, exchange findings, prove a teammate’s lemma or finish the entire proof. The pilot compares them with one persistent writer and four independent writers under equal budgets. The [six-problem evaluation](docs/swarm-panel.md) keeps that architecture fixed and rotates the methods through every execution order. Inspect it with `npm run swarm-panel -- status`.
 
 **[Final comparison results](docs/final-panel-results.md)** · Independent writers solved 6 of 15 problems, a persistent solo writer solved 5 and ProofSwarm solved 3. All 268 completed Lean checks replayed independently. Thirteen specialist calls produced one verified helper and no completed proof that used another writer’s mathematics. The small panel and two interruptions limit generalization. Solo remains the reference strategy.

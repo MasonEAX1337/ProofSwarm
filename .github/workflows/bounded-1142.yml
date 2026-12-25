@@ -1,0 +1,32 @@
+name: Reproduce bounded Erdős 1142
+on:
+  push:
+    paths:
+      - 'research/erdos1142/**'
+      - '.github/workflows/bounded-1142.yml'
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check all outcomes and enumerate the residual cases
+        run: |
+          node --test research/erdos1142/evidence.test.mjs
+          node research/erdos1142/evidence.mjs
+      - run: npm ci
+      - name: Prepare pinned checker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y elan
+          npm run mathlib:setup
+          npm run mathlib:build
+        env:
+          PROOFSWARM_DEBIAN_REGISTRY: mirror.gcr.io/library
+      - name: Replay with statement, term and deletion controls
+        run: node research/erdos1142/replay.ts

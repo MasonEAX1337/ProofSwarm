@@ -1,0 +1,171 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<title>Proof-critical cooperation in Lean | ProofSwarm v3</title>
+<meta name="author" content="ProofSwarm project">
+<style>
+@page{size:letter;margin:0}
+*{box-sizing:border-box}
+body{margin:0;background:#eaeae5;color:#1b2721;font:11.8pt/1.39 Georgia,serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+article{position:relative;background:white;width:8.5in;height:11in;margin:0 auto;padding:.54in .75in .65in;break-after:page}
+article:last-of-type{break-after:auto}
+@media screen{article{margin:20px auto;box-shadow:0 3px 12px #0002}}
+header,footer,.label,caption{font:600 9pt/1.35 Arial,sans-serif;color:#26533a;letter-spacing:.085em;text-transform:uppercase}
+header,footer{display:flex;justify-content:space-between;border-bottom:1px solid #66846c;padding-bottom:10px}
+footer{position:absolute;bottom:.43in;left:.75in;right:.75in;border:0;border-top:1px solid #a2b7a6;padding:10px 0 0;font-size:8.2pt}
+h1,h2,h3{font-weight:normal;color:#103720;letter-spacing:-.035em;line-height:1.1;margin:24px 0 12px}
+h1{font-size:35pt;margin-top:36px}
+h2{font-size:26pt}
+h3{font-size:16pt;margin-top:18px}
+p{margin:9px 0}
+a{color:#135e45;text-underline-offset:2px}
+.lead{font-size:16.5pt;color:#355442;line-height:1.32;margin:14px 0 27px}
+.label{margin-bottom:12px}
+aside{background:#f0f4ec;border-left:3px solid #236538;padding:14px 17px;margin:18px 0}
+aside p{margin:0}
+aside .label{margin-bottom:6px}
+.eq{text-align:center;font-size:14pt;line-height:1.6}
+table{width:100%;border-collapse:collapse;font:10.2pt/1.35 Arial,sans-serif;font-variant-numeric:tabular-nums;margin:18px 0 10px}
+caption{text-align:left;margin-bottom:7px}
+td,th{padding:7px 6px;border-bottom:1px solid #c0cfc2;text-align:right;white-space:nowrap}
+th{background:#e9f0e7}
+td:first-child,th:first-child{text-align:left}
+td b{color:#10532d}
+td em{font-style:normal;color:#924014}
+tr.highlight{background:#faf2e5}
+.note{font:10pt/1.4 Arial,sans-serif;color:#445648}
+code,pre{font:9.5pt/1.5 Menlo,monospace}
+pre{background:#eef3eb;padding:12px}
+code{overflow-wrap:anywhere}
+.chart{font:10pt Arial;margin:17px 0}
+.chart div{display:grid;grid-template-columns:106px 1fr 82px;align-items:center;margin-bottom:9px}
+.chart span{display:flex;height:21px}
+.chart i{background:#276345}
+.chart u{background:#a7bfaa}
+.chart b{text-align:right}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.cols aside{margin:12px 0}
+article{font-size:11.55pt;line-height:1.36}
+article:first-child{font-size:12.25pt;line-height:1.42}
+article:nth-of-type(6){font-size:11pt;line-height:1.32}
+article:nth-of-type(6) .note{font-size:9.5pt;line-height:1.32}
+article:nth-of-type(6) h3{margin:14px 0 8px}
+article:nth-of-type(6) p{margin:7px 0}
+article:nth-of-type(6) pre{margin:9px 0}
+</style></head><body>
+<article>
+<header>ProofSwarm &nbsp; / &nbsp; Technical report <span>V3 &nbsp; · &nbsp; Study 02</span></header>
+<h1>Proof-critical cooperation in Lean</h1>
+<div class="lead">A matched comparison of persistent agents and a case study of the bounded Erdős 1142 theorem</div>
+<div class="label">ProofSwarm project &nbsp; / &nbsp; December 2026 &nbsp; / &nbsp; Working paper</div>
+<aside><div class="label">Abstract</div>
+<p>Can a team assemble a proof that both a persistent individual and four independent writers miss? We ran three methods once each on six selected theorems with equal per-problem limits. Four cooperating writers solved five statements. Each control solved four. Only the bounded Erdős 1142 classification separated them. Two writers supplied essential components of that proof, which Lean checked after assembly. The cooperating team used 37.0% more reported tokens than the solo writer overall. This run demonstrates a concrete mechanism for collaboration. It leaves the frequency and cost effectiveness of that mechanism uncertain.</p></aside>
+<h3>1 &nbsp; What would count as cooperation?</h3>
+<p>Many parallel searches can succeed because one writer finds a proof on its own. We ask a narrower question. Can one writer reduce a theorem to a precise obligation, another writer discharge it, and a checker establish that the assembled proof actually uses both contributions?</p>
+<p>We distinguish three observations. An agent can cite a peer’s note. A finished proof can require a peer’s lemma. A team can solve a problem that both controls miss. These observations need not coincide. We use a compiled dependency check and individual deletion controls to test the second, and matched assignments to measure the third.</p>
+<h3>Scope of the result</h3>
+<p>The decisive task was a formalization of a known 1969 theorem by Mientka and Weitzenkamp. The proof classifies integers through 2⁴⁴. It makes no assertion above that bound. The scientific question here concerns the behavior of the search system.</p>
+<p class="note"><a href="https://github.com/MasonEAX1337/ProofSwarm/tree/codex/autonomous-research/research/erdos1142">Public reproduction package</a> &nbsp; · &nbsp; <a href="https://github.com/MasonEAX1337/ProofSwarm/blob/e974b934cca1581b898e0d109d2bd494609d9391/docs/swarm-panel.md">Frozen protocol</a> &nbsp; · &nbsp; <a href="https://proofswarm-erdos-1142.mab8249.chatgpt.site/">Interactive demonstration</a></p>
+<footer>Proof-critical cooperation in Lean <span>01 / 06</span></footer>
+</article>
+<article>
+<header>ProofSwarm &nbsp; / &nbsp; V3 <span>Study design</span></header>
+<h2>2 &nbsp; Matched search under equal limits</h2>
+<p>We selected six known results from distinct families in the pinned catalogue. We screened family names, modules and aliases against project history and excluded targets with catalogue reference proofs. Selection was manual. The model’s prior training exposure is unknown. An earlier pilot is outside this sample.</p>
+<table><caption>Table 1 &nbsp; Information available within each assignment</caption>
+<tr><th>Method</th><th>Sessions</th><th>Own history</th><th>Peer notebook</th><th>Cross-writer assembly</th></tr>
+<tr><td>Solo</td><td>1</td><td>Yes</td><td>—</td><td>—</td></tr>
+<tr><td>Independent</td><td>4</td><td>Yes</td><td>No</td><td>No</td></tr>
+<tr><td>ProofSwarm</td><td>4</td><td>Yes</td><td>Yes</td><td>Yes</td></tr></table>
+<p>All methods used ChatGPT-authenticated Codex, model identifier <code>gpt-6-astra</code>, at extra-high effort. They received the exact goal, imported definitions, the same reference-name index, isolated Python execution and Lean feedback. Solo could use any strategy. Both teams began with perspectives on structure, computation, alternatives and formalization. Any writer could switch direction. No model supervised the teams.</p>
+<h3>Rounds and information flow</h3>
+<p>Each round began from a fixed snapshot. Up to four calls ran simultaneously. After settlement, one verifier processed submissions in dispatch order. The swarm could share findings, diagnostics and checked reductions with one or two remaining obligations. A writer could spend a turn retrieving archived work. A deterministic runner assembled accepted components. Independent writers retained private work only. No assignment inherited another’s history or unused budget.</p>
+<h3>Resource accounting and stops</h3>
+<p>Each method had one million reported tokens, 40 calls and six hours per theorem across all its writers. Each lane reserved at least 65,000 tokens, increasing with the previous charge, positive growth and a 40,000-token margin. The scheduler could narrow a round to preserve room for verification. It charged all dispatched calls, including concurrent turns alongside a winner. Metering after a round permitted overshoot. None occurred.</p>
+<p>Assignments stopped on verified success, retirement of all writers or insufficient reserve. We ran all six method orders once, serially across assignments. All five unfinished proofs were reserve stops. No assignment was replaced. The <a href="https://github.com/MasonEAX1337/ProofSwarm/blob/e974b934cca1581b898e0d109d2bd494609d9391/server/campaign/swarm.ts">prompts and notebook rules</a> and <a href="https://github.com/MasonEAX1337/ProofSwarm/blob/e974b934cca1581b898e0d109d2bd494609d9391/benchmarks/campaign/swarm.ts">schedule</a> are fixed in the research revision.</p>
+<footer>Protocol &nbsp; / &nbsp; e974b934 <span>02 / 06</span></footer>
+</article>
+<article>
+<header>ProofSwarm &nbsp; / &nbsp; V3 <span>Matched outcomes</span></header>
+<h2>3 &nbsp; One difference in six comparisons</h2>
+<p>Every method solved the same four problems and missed Erdős 867. The sole difference came on Erdős 1142. Three of the five swarm proofs required contributions from distinct sessions. Only one of those three cooperative proofs was unique to the swarm.</p>
+<table><caption>Table 2 &nbsp; Reported tokens and elapsed time (mm:ss) per assignment</caption>
+<tr><th>Problem</th><th>ProofSwarm</th><th>Solo</th><th>Independent</th></tr>
+<tr><td>MathOverflow 75792</td><td>50,786 · 04:38</td><td>40,142 · 08:29</td><td>53,009 · 05:31</td></tr>
+<tr class="highlight"><td>Erdős 1142 *</td><td><b>794,085 · 49:00</b></td><td><em>878,753 · 36:29</em></td><td><em>920,169 · 54:19</em></td></tr>
+<tr><td>Erdős 867</td><td><em>918,154 · 23:28</em></td><td><em>877,808 · 28:11</em></td><td><em>938,447 · 24:54</em></td></tr>
+<tr><td>Graph conjecture 23 *</td><td>560,031 · 22:14</td><td>142,411 · 17:29</td><td>628,348 · 33:40</td></tr>
+<tr><td>Erdős 1194 *</td><td>197,333 · 13:54</td><td>56,913 · 10:55</td><td>307,312 · 21:57</td></tr>
+<tr><td>Erdős 1195</td><td>835,192 · 29:24</td><td>454,191 · 30:37</td><td>877,446 · 43:02</td></tr></table>
+<p class="note">All entries are verified except the five reserve stops shown in brown, namely all of Erdős 867 and both controls on 1142. An asterisk marks a proof with a required cross-writer contribution.</p>
+<div class="chart">
+<p class="label">Figure 1 &nbsp; Total tokens across all six assignments per method</p>
+<div>ProofSwarm<span><i style="width:34.14%"></i><u style="width:55.95%"></u></span><b>3,355,581</b></div>
+<div>Solo<span><i style="width:13.63%"></i><u style="width:52.15%"></u></span><b>2,450,218</b></div>
+<div>Independent<span><i style="width:36.52%"></i><u style="width:63.48%"></u></span><b>3,724,731</b></div>
+<p class="note">Dark green combines uncached input and output. Light green is cached input. Each bar starts at zero. The longest bar represents the independent team’s 3,724,731 reported tokens.</p></div>
+<h3>Comparing the four shared successes</h3>
+<p>ProofSwarm finished faster than solo twice. It spent more tokens on all four, totaling 1,643,342 against 693,657. The corresponding elapsed times were 70m 09s and 67m 30s. Against four independent writers, the swarm was faster and used fewer tokens on each shared success. The independent team took 104m 11s and 1,866,115 tokens.</p>
+<p>Across all six assignments the swarm spent 9.9% fewer tokens and 22.2% less time than independent writers. Solo used the fewest tokens overall. On Erdős 1142 solo stopped after 36m 29s without a proof, so its shorter elapsed time cannot be interpreted as a faster solution.</p>
+<footer>Outcomes &nbsp; / &nbsp; 18 completed assignments <span>03 / 06</span></footer>
+</article>
+<article>
+<header>ProofSwarm &nbsp; / &nbsp; V3 <span>Case study &nbsp; · &nbsp; Mathematics</span></header>
+<h2>4 &nbsp; How the finite classification works</h2>
+<p>For a natural number <i>n</i> &gt; 2, require that <i>n</i> − 2<sup><i>k</i></sup> be prime for every integer <i>k</i> ≥ 1 with 2<sup><i>k</i></sup> &lt; <i>n</i>. The <a href="https://github.com/google-deepmind/formal-conjectures/blob/9097e2f90e66d2f6244209cb1c07f7120d17ec53/FormalConjectures/ErdosProblems/1142.lean">pinned Formal Conjectures statement</a> attributes the following classification to Mientka and Weitzenkamp [1].</p>
+<aside class="eq">For 2 &lt; <i>n</i> ≤ 2⁴⁴, the solutions are exactly {4, 7, 15, 21, 45, 75, 105}.</aside>
+<h3>A divisibility sieve</h3>
+<p>Above 105, <i>n</i> must be odd since <i>n</i> − 2 is prime. For each <i>p</i> in {3, 5, 11, 13, 19, 29, 37}, the first <i>p</i> − 1 positive powers of two cover the nonzero residues modulo <i>p</i>. Lean checks these finite claims. Suppose <i>n</i> &gt; 2<sup><i>p</i>−1</sup> + <i>p</i> and <i>p</i> does not divide <i>n</i>. A matching power then gives a difference divisible by <i>p</i> and strictly larger than <i>p</i>, which contradicts primality.</p>
+<p>Multiply the forced primes to obtain <i>d</i> and write <i>n</i> = <i>d t</i>. Each new threshold adds a prime to the product. For example, from 106 through 1,035 both 3 and 5 are forced, so 8 ≤ <i>t</i> ≤ 69 for <i>d</i> = 15. At 1,036 the condition for 11 becomes strict. The endpoints matter because a difference equal to the divisor may itself be prime.</p>
+<table><caption>Table 3 &nbsp; Exhaustive bands above 105, including both endpoints</caption>
+<tr><th>Upper bound on n</th><th>Product d</th><th>Range of t</th><th>Odd t</th><th>Lemma</th></tr>
+<tr><td>1,035</td><td>15</td><td>8 – 69</td><td>31</td><td>1</td></tr>
+<tr><td>4,109</td><td>165</td><td>7 – 24</td><td>9</td><td>1</td></tr>
+<tr><td>262,163</td><td>2,145</td><td>2 – 122</td><td>60</td><td>1</td></tr>
+<tr><td>268,435,485</td><td>40,755</td><td>7 – 6,586</td><td>3,290</td><td>1</td></tr>
+<tr><td>68,719,476,773</td><td>1,181,895</td><td>228 – 58,143</td><td>28,958</td><td>2</td></tr>
+<tr><td>17,592,186,044,416</td><td>43,730,115</td><td>1,572 – 402,289</td><td>200,359</td><td>2</td></tr></table>
+<h3>What each lemma must supply</h3>
+<p>For each of the 232,707 odd multipliers, produce integers 1 ≤ <i>k</i> ≤ 43 and 1 &lt; <i>q</i> &lt; 200 with 2<sup><i>k</i></sup> + <i>q</i> &lt; <i>d t</i> and <i>q</i> dividing <i>d t</i> − 2<sup><i>k</i></sup>. Any proper divisor suffices. For instance, 135 − 2 = 133 = 7 × 19 provides a witness for d = 15 and t = 9. A separate finite check through 105 proves both directions of the set equality.</p>
+<footer>Bounded variant &nbsp; / &nbsp; Mientka–Weitzenkamp <span>04 / 06</span></footer>
+</article>
+<article>
+<header>ProofSwarm &nbsp; / &nbsp; V3 <span>Case study &nbsp; · &nbsp; Assembly</span></header>
+<h2>5 &nbsp; Where cooperation entered the proof</h2>
+<p>Three writers proposed the same modular shortcut in the opening round. The hard part was making a finite witness search small enough for Lean. The swarm recorded six memory-limit events, solo nine and independent writers eleven. Both deadline events occurred in the independent team. All 26 memory events and both deadlines in the panel were on this task. None of those events disproves a mathematical claim.</p>
+<h3>From a shared idea to a typed interface</h3>
+<p>Rounds two through five produced conditional proofs, failed assemblies and experiments with residue tables. In round six the structure writer’s submission w21 reduced the original statement to the two witness lemmas in Table 3. In round seven the same writer supplied w25 and the formalization writer supplied w28. The other two calls in the final round were charged as well.</p>
+<div class="cols">
+<aside><div class="label">w25 &nbsp; / &nbsp; Structure &nbsp; / &nbsp; 3,390 cases</div>
+<p>For the first four bands, split the multiplier into a block number and an offset modulo 128. Lean checks finite searches inside the blocks, then recovers the requested witnesses by quotient and remainder.</p></aside>
+<aside><div class="label">w28 &nbsp; / &nbsp; Lean &nbsp; / &nbsp; 229,317 cases</div>
+<p>For the two largest bands, store admissible remainders as bits. Lean verifies that each marked bit has a matching power. A balanced scan covers the odd multipliers, with 16 blocks for the final band.</p></aside>
+</div>
+<h3>Testing the dependency</h3>
+<p>The assembled proof instantiates both lemmas in w21. We inspected the constants used by the compiled theorem and deleted each declaration separately. Both deletions broke the corresponding reference. This establishes that this particular proof requires code from two persistent writers. A different writer might have found an alternative proof with another sample or more time.</p>
+<p>Peer citations alone would overcount. On Erdős 1195, 20 of 28 swarm turns cited earlier work, but the final proof did not require a separate peer lemma. Conversely, the swarm’s first-round proof on MathOverflow 75792 preceded any exchange.</p>
+<aside><div class="label">Erdős 1142 &nbsp; / &nbsp; Swarm assignment</div>
+<p>28 calls · 794,085 tokens · 49m 00s elapsed · 33m 49s in Lean<br>26 Lean queries · 8 Python programs with replayed numerical results</p></aside>
+<footer>Dependency evidence &nbsp; / &nbsp; w21 + w25 + w28 <span>05 / 06</span></footer>
+</article>
+<article>
+<header>ProofSwarm &nbsp; / &nbsp; V3 <span>Reproducibility and limitations</span></header>
+<h2>6 &nbsp; Evidence and limits of inference</h2>
+<table><caption>Table 4 &nbsp; Resource accounting, including unsuccessful assignments</caption>
+<tr><th>Method</th><th>Calls</th><th>Input</th><th>Cached</th><th>Output</th><th>Reasoning</th><th>Elapsed</th></tr>
+<tr><td>ProofSwarm</td><td>125</td><td>2,817,189</td><td>2,084,076</td><td>538,392</td><td>372,845</td><td>2:22:38</td></tr>
+<tr><td>Solo</td><td>62</td><td>2,211,562</td><td>1,942,454</td><td>238,656</td><td>153,793</td><td>2:12:10</td></tr>
+<tr><td>Independent</td><td>143</td><td>3,072,386</td><td>2,364,309</td><td>652,345</td><td>439,501</td><td>3:03:25</td></tr></table>
+<p class="note">Cached tokens are in input. Reasoning is in output. Total usage was 9,530,530 reported tokens across 54 sessions. Assignment clocks sum to 7h 38m 12s. First to last ledger event took 7h 39m 53s. Times round independently. Later replays are excluded.</p>
+<h3>What a reader can verify</h3>
+<p>The 18 journals record 275 Lean queries. Of 102 Python runs, 97 reproduced and five failed the output format. All 13 accepted originals passed two checks, independent replay and a blank-proof control. We release assignment metrics and the 1142 proof. Session logs remain private.</p>
+<p>From the <a href="https://github.com/MasonEAX1337/ProofSwarm/tree/codex/autonomous-research/research/erdos1142">research checkout</a>, use Node 24.6 or later. The second command requires the <a href="https://github.com/MasonEAX1337/ProofSwarm/blob/e974b934cca1581b898e0d109d2bd494609d9391/docs/mathlib.md#run-the-checker">pinned Docker setup</a> with Lean 4.33.1. Neither command calls a model.</p>
+<pre>node research/erdos1142/evidence.mjs
+node research/erdos1142/replay.ts</pre>
+<p>The first checks totals and arithmetic by direct search. The second restores the archived wrapper and names, checks the digest and tests the statement, proof and dependencies in fresh workers. Neither reconstructs private model calls.</p>
+<h3>What remains uncertain</h3>
+<p>Omit 1142 and all methods solve four of five. Prompts, sharing and assembly changed together. Memory and reserve rules constrained search. Tokens do not measure price or hardware work. Repeating 1142 could estimate variability. Generalization requires independently sampled families.</p>
+<div class="label" style="margin-top:16px">Sources and related work</div>
+<p class="note">[1] W. E. Mientka and R. C. Weitzenkamp (1969). <i>On f-plentiful numbers.</i> Journal of Combinatorial Theory 7(4), 374–377. Attribution follows the <a href="https://github.com/google-deepmind/formal-conjectures/blob/9097e2f90e66d2f6244209cb1c07f7120d17ec53/FormalConjectures/ErdosProblems/1142.lean">formal statement and bibliography</a>.</p>
+<p class="note"><a href="https://arxiv.org/abs/2306.15626">LeanDojo</a> studies retrieval for theorem proving. <a href="https://arxiv.org/abs/2408.08152">DeepSeek-Prover-V1.5</a> explores search with proof-assistant feedback. We instead study how persistent writers exchange and assemble proof components.</p>
+<footer>ProofSwarm &nbsp; / &nbsp; Working paper <span>06 / 06</span></footer>
+</article></body></html>
