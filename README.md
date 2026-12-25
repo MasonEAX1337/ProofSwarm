@@ -1,142 +1,102 @@
 # ProofSwarm
 
-[![Check proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=codex%2Fautonomous-research)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml?query=branch%3Acodex%2Fautonomous-research)
-[![Check official Mathlib targets](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=codex%2Fautonomous-research)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml?query=branch%3Acodex%2Fautonomous-research)
+[![Proofs and dashboard](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/check.yml?query=branch%3Amain)
+[![Erdős 1142 replay](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/bounded-1142.yml/badge.svg?branch=main)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/bounded-1142.yml?query=branch%3Amain)
+[![Mathlib checks](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml/badge.svg?branch=main)](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/mathlib.yml?query=branch%3Amain)
 
-**Can a team of agents solve hard mathematical problems faster and with less compute than a strong single agent?**
+ProofSwarm studies whether four AI agents can prove a theorem that a strong solo agent misses under the same budget. The agents share a research notebook, test ideas in Python and prove each other’s lemmas. Lean 4 checks the assembled proof.
 
-ProofSwarm is a research system for finding proofs in Lean 4. The aim is to give it a scope and a budget, let it decide where more reasoning is worthwhile, and get back a proof that another machine can check or an account of why the search stopped.
+**[Try the interactive demo](https://proofswarm-erdos-1142.mab8249.chatgpt.site/) · [Read the paper (PDF)](research/erdos1142/ProofSwarm.pdf) · [Inspect the Lean proof](research/erdos1142/Erdos1142.lean) · [Reproduce the result](research/erdos1142/)**
 
-[Research roadmap](docs/autonomous-research-roadmap.md) · [Scaling experiment](docs/scaling.md) · [Stable v1.5.0](https://github.com/MasonEAX1337/ProofSwarm/releases/tag/v1.5.0) · [Contributor guide](AGENTS.md)
+## The proof that separated the teams
 
-**[Explore the bounded Erdős 1142 proof](https://proofswarm-erdos-1142.mab8249.chatgpt.site/)** · [Technical paper](research/erdos1142/ProofSwarm.pdf) · [Reproduce the result](research/erdos1142/) · [All 18 assignments](research/erdos1142/panel.csv)
+On the bounded version of **Erdős 1142**, ProofSwarm finished in **49 minutes** using **28 calls and 794,085 reported tokens**. A persistent solo agent and four independent agents both stopped without a proof when they lacked the reserve for another round.
 
-The frozen v3 team solved five of six selected theorems. Solo and four independent writers each solved four. Only the 1969 classification through 2⁴⁴ separated the methods. Two writers supplied essential pieces of the Lean proof. ProofSwarm used 37% more reported tokens than solo overall. A single difference on this panel leaves the broader question open.
+[![Open the Erdős 1142 demo to test a number and replay the proof. For 105, subtracting 2, 4, 8, 16, 32 and 64 gives six primes.](docs/demo/erdos1142.png)](https://proofswarm-erdos-1142.mab8249.chatgpt.site/)
 
-**[ProofSwarm v3](docs/swarm.md)** gives four persistent peers a shared research notebook. Each can test ideas in Python, exchange findings, prove a teammate’s lemma or finish the entire proof. The pilot compares them with one persistent writer and four independent writers under equal budgets. The [six-problem evaluation](docs/swarm-panel.md) keeps that architecture fixed and rotates the methods through every execution order. Inspect it with `npm run swarm-panel -- status`.
+Which integers greater than 2 and at most 2⁴⁴ give a prime every time you subtract a smaller positive power of two? Exactly **4, 7, 15, 21, 45, 75 and 105**. Mientka and Weitzenkamp proved this [bounded classification in 1969](https://github.com/google-deepmind/formal-conjectures/blob/9097e2f90e66d2f6244209cb1c07f7120d17ec53/FormalConjectures/ErdosProblems/1142.lean). The unrestricted question remains outside the scope of this proof.
 
-**[Final comparison results](docs/final-panel-results.md)** · Independent writers solved 6 of 15 problems, a persistent solo writer solved 5 and ProofSwarm solved 3. All 268 completed Lean checks replayed independently. Thirteen specialist calls produced one verified helper and no completed proof that used another writer’s mathematics. The small panel and two interruptions limit generalization. Solo remains the reference strategy.
+One agent reduced the search to six ranges with 232,707 candidates and proved the four smaller ranges. A second agent handled the two largest with bit masks and a balanced search. **Both contributions mattered.** Lean found both lemmas in the compiled proof. Deleting either one broke the proof at the expected reference.
 
-**[ProofSwarm v2 development](docs/director.md)** · An AI research director selects which drafts to repair, which assumptions to challenge, when to ask for a lemma and when to stop. The [first recovery run](docs/director.md#first-recovery-outcome) solved Erdős 395 before a session interruption. The [continuation](docs/director.md#recovery-continuation-results) verified MathOverflow 486451 and left the hyperperfect case unsolved. Neither recovery demonstrated a required cross-writer lemma. Historical scores stay fixed.
+## How the methods compared
 
-[Autonomous tool development](docs/tool-match.md) lets the director write and run an isolated Python search, inspect its output and choose whether to revise the program, prove the result or ask a specialist. The same controller gives a persistent solo solver and an independent pair identical computational tools, Lean checks and budgets. Run `npm run tool-match -- status` to inspect the comparison.
+Each method attempted the same six selected theorems once. Each had up to one million reported tokens, 40 calls and six hours per theorem. The four-agent teams shared those limits across all four agents. All methods had the same model, Python tools and Lean feedback.
 
-[Selective cooperation](docs/selective.md) lets one persistent solver ask for a specialist while proposing a two-part proof. Once Lean accepts the reduction, the solver and specialist can tackle separate lemmas simultaneously under one budget. Run `npm run selective -- status` to inspect the matched pilot.
-
-The director and writers can also request [bounded numerical experiments](docs/director.md#bounded-numerical-experiments). Two offline searches found no exception to the hyperperfect family through $10^{18}$. Run both locally with `npm run experiment -- benchmark`. The [structural investigation](docs/director.md#structural-investigation) generates and tests prime factor patterns with `npm run experiment -- structural`. Run [automatic candidate recovery](docs/director.md#automatic-candidate-recovery) with `npm run director -- structural recover` to recheck unfinished leads and generate an official Lean submission offline.
-
-The [symbolic investigation](docs/director.md#symbolic-investigation) derives necessary conditions from bounded polynomial equations. It generates Lean proofs and checks them in isolated workers before the director can share a verified condition.
-
-ProofSwarm can now [compare search methods offline](docs/director.md#automatic-strategy-evaluation) and choose a filter for compatible prime-factor searches within the work budget. Unsupported numerical requests return diagnostics.
-
-## What should the next unit of compute buy?
-
-Suppose three attempts at a theorem fail. One found a promising reduction, another proved a prerequisite, and the third hit a misspelled Mathlib name. A useful system would check whether the prerequisite closes the reduction, try the cheap name repair locally, and spend the next long reasoning session on the remaining mathematical gap.
-
-That example describes the intended behavior. The project tests each decision separately so we can tell which ones actually help.
-
-| Question | Evidence that would change the design |
-| --- | --- |
-| Does sustained reasoning unlock harder proofs? | A replayed proof appears after a smaller budget would have stopped the search. Replicate on new problem families. |
-| When should the system continue, branch, or stop? | An adaptive policy solves more distinct problems under matched limits, including the cost of screening and failed attempts. |
-| Does cooperation add anything beyond Lean feedback? | A second writer uses a checked fact from the first in a complete proof. Removing that dependency breaks the proof at the expected step. Then compare with a strong solo writer and independent parallel search. |
-| Can a team save time and compute? | Compare time to first verified proof and total resources across **all** workers at matched success rates. Include coordination, verification, and unsolved cases. |
-
-A verified proof establishes the formal statement. Establishing novelty also requires a search for prior work and independent mathematical review. The project has yet to establish a general advantage for cooperating agents.
-
-## How much search is enough?
-
-The [budget pilot](docs/scaling.md) gives each of three difficult PutnamBench development problems one fresh session at each of three allowances. Up to three writers work at once. They share one isolated Lean verification queue and keep their proof histories separate. This gives us a baseline for a later cooperation test.
-
-| Profile | Sessions | Reported tokens per session | Calls | Time |
+| Method | Verified proofs | Calls | Reported tokens | Total elapsed |
 | --- | ---: | ---: | ---: | ---: |
-| Small | 3 | 500,000 | 12 | 3 h |
-| Standard | 3 | 1,000,000 | 24 | 6 h |
-| Extended | 3 | 3,000,000 | 60 | 12 h |
+| **ProofSwarm v3** | **5 / 6** | 125 | 3,355,581 | 2h 22m 38s |
+| Persistent solo agent | 4 / 6 | 62 | 2,450,218 | 2h 12m 10s |
+| Four independent agents | 4 / 6 | 143 | 3,724,731 | 3h 03m 25s |
 
-These are ceilings. The policy stops on success, stalled progress, or insufficient reserves. Usage arrives after each call and can overshoot. We record total tokens, cached inputs, reasoning, elapsed time, and whether a smaller allowance could have funded the same sequence of attempts. A quick success in the largest profile tells us little about the value of extra compute.
+All three methods solved MathOverflow 75792, graph conjecture 23, Erdős 1194 and Erdős 1195. None solved Erdős 867. Only the bounded Erdős 1142 result changed the ranking.
 
-The problems were selected after earlier failures. Nine sessions on three exposed families can reveal bottlenecks and guide the next experiment. They cannot establish a scaling law.
+ProofSwarm used **37% more tokens than solo** overall. On the four shared successes, it finished faster than solo twice and used more tokens every time. It beat the independent team on both time and tokens on all four. These six cases demonstrate that cooperation can produce a proof with essential contributions from different agents. They leave open how often that advantage will recur.
 
-The [finite-path challenge](docs/trajectory-challenge.md) takes the next step on one structurally different theorem. It checks whether the search needs the larger allowance and which intermediate facts the final proof uses.
+Totals include unsuccessful assignments, verification time and cached input. Reported tokens do not measure dollar cost. [All 18 assignments (CSV)](research/erdos1142/panel.csv) · [Frozen protocol](docs/swarm-panel.md) · [Technical paper](research/erdos1142/ProofSwarm.pdf)
 
-The [adaptive two-writer handoff](docs/checked-handoff.md#adaptive-handoff-on-putnam-1963-b6) demonstrated cooperation on one previously attempted development problem. One writer proved a lemma. A second writer received its checked statement and used it to complete the original proof. Independent replay confirmed the compiled dependency and deleting the lemma broke the proof at the expected step. The writers ran sequentially. A [matched comparison on new families](docs/autonomous-research-roadmap.md#t17t21--scientific-requirements) is still needed to measure speed, cost and solve rate.
+## Reproduce the result
 
-The [three-strategy pilot](docs/comparison.md) completed an audited comparison on one fresh development family. ProofSwarm proposed a reduction and Lean checked it under an explicit assumption. A persistent solo writer, two independent parallel writers and a team sharing a verified lemma each paid for the same opening under equal limits. The ledger and archived checks replayed independently. One family establishes feasibility only.
-
-The [Left to Solve comparison](docs/left-to-solve-ladder.md) tests automatic assembly from up to two independently checked lemmas against a persistent writer and independent parallel search. All three strategies start from the original theorem and pay for their own planning. [The roadmap](docs/autonomous-research-roadmap.md#next-decision--can-the-team-earn-its-cost-on-new-families) separates that engineering test from the evidence required to change the default strategy.
-
-The [adaptive call allocator](docs/left-to-solve-ladder.md#adaptive-call-allocation) can review a completed assignment and show which writers would earn another turn within the same time and token limits. The [Erdős 358 comparison](docs/left-to-solve-ladder.md#prospective-erdős-358-comparison) tests this rule on one pinned theorem. It keeps the first six calls as a baseline and accounts for each additional wave separately.
-
-The [solo-first strategy](docs/solo-first.md) uses Lean feedback to decide when a persistent writer should request help. A missing reference can trigger a single checked local edit. If progress stalls, the writer can ask up to two helpers to prove a verified reduction. Run `node --test tests/solo-first.test.ts` to exercise these decisions without inference. The strategy is experimental.
-
-[Late delegation](docs/specialist.md) lets the controller isolate one missing lemma from a failed proof even after the planning window closes. Lean checks that the rest of the proof works and uses that assumption before a fresh writer receives the lemma. The controller also recovers clipped diagnostics and stops repeated ineffective submissions within each session.
-
-In the [Hindman follow-up](docs/hindman.md#verified-recovery), a fresh specialist proved a missing lemma in two calls. ProofSwarm combined it with an argument recovered offline from a rejected submission. Removing either contribution broke the verified proof. The two sessions used 141,478 reported tokens in total. This known problem had already been attempted, and the run had no solo control.
-
-The [lemma selection pilot](docs/gap-selection.md) asks whether the controller can choose a useful subproblem on a fresh theorem. It screens out likely restatements, checks the remaining proof in Lean and reserves time for a specialist and final verification. The [graph construction follow-up](docs/gap-selection.md#graph-construction-specialist) verified one of two missing lemmas. The original still needs the upper bound. Run `node --test tests/gap-selection.test.ts tests/paired-gaps.test.ts tests/graph-construction.test.ts` offline.
-
-[Counterexample detection](docs/counterexamples.md) uses local bounds to search for failures of an arithmetic argument. Lean checks each example twice. The controller flags recurring arguments, reports any omitted hypotheses and can suggest a checked conditional reduction for a supported prime interval. The writer still has to prove its missing premise. Run `node --test tests/counterexamples.test.ts tests/exploration.test.ts tests/late-handoff.test.ts` offline.
-
-## How a proof earns credit
-
-1. **Select.** Fix the original statement, imports, toolchain, exposure history, policy and budget. Check that the statement loads and an incomplete proof fails.
-2. **Search.** Reserve resources before dispatch. Return Lean diagnostics and checked signatures to the writer. Record what changed and why the controller continued or stopped.
-3. **Verify.** Check the complete proof twice in fresh isolated workers. Check the statement and allowed axioms. Keep intermediate facts separate from complete results.
-4. **Replay.** Reconstruct the run from its ledger. For the budget pilot, check the exact saved file independently, confirm that removing its proof fails, and recheck the proof in the upstream declaration.
-
-A correctly audited stop is useful evidence about the search. It earns zero solved theorems. [Verification and review guide](docs/replication.md)
-
-## Run it
-
-This branch contains the research system and the local workspace. For the stable workspace alone, use the [v1.5.0 release](https://github.com/MasonEAX1337/ProofSwarm/tree/v1.5.0). The checks below use no live model calls.
-
-With Node.js 24.6+ and Git, run the controller tests with simulated writers.
+With Git and Node.js 24.6 or later, check the paper’s tables and independently enumerate the remaining cases. These commands need no model account, private journals or npm packages.
 
 ```sh
-git clone --branch codex/autonomous-research https://github.com/MasonEAX1337/ProofSwarm.git
+git clone https://github.com/MasonEAX1337/ProofSwarm.git
 cd ProofSwarm
-npm ci
-node --test tests/capability.test.ts tests/scaling.test.ts
+node --test research/erdos1142/evidence.test.mjs
+node research/erdos1142/evidence.mjs
 ```
 
-For real Lean checks, install curl, Python 3 and Docker. Start Docker Desktop with Linux containers on macOS. On Linux also install elan. The [Mathlib setup](docs/mathlib.md#run-the-checker) downloads several gigabytes. The [original tactic benchmark](docs/research-history.md#run-it) uses a separate Lean Std installation.
+To check the proof itself, follow the [Docker and Mathlib prerequisites](docs/mathlib.md#run-the-checker). Setup downloads several gigabytes. The replay runs in isolated workers without model calls.
 
 ```sh
+npm ci
 npm run mathlib:setup
 npm run mathlib:build
+node research/erdos1142/replay.ts
+```
+
+Expect seven checks to pass, including statement identity, two fresh proof checks, compiled dependencies and three deletion controls. The [reproduction guide](research/erdos1142/) explains how the annotated proof maps back to the archived bytes and which evidence remains private.
+
+## How the swarm works
+
+1. **Explore in parallel.** Four persistent agents start with different approaches to the same theorem. Each can change direction. There is no AI supervisor.
+2. **Share the work.** Agents can publish findings, test conjectures in isolated Python workers and ask peers to prove precise intermediate statements. Lean checks that a proposed reduction would imply the original goal.
+3. **Assemble and verify.** When every required lemma passes, the runner assembles the proof and checks the original statement and permitted axioms. A failed attempt returns diagnostics to the writers.
+4. **Account for every attempt.** The runner charges all concurrent calls and preserves failures. A search ends with a replayable proof or a recorded reason for stopping.
+
+[Agent prompts and shared notebook](server/campaign/swarm.ts) · [Architecture](docs/swarm.md) · [Scheduler](benchmarks/campaign/swarm.ts) · [Verification policy](docs/replication.md)
+
+## Run the local workspace
+
+After the setup above, start the dashboard with `npm run dev`. Open the [Proof workspace](http://127.0.0.1:3000/#workspace) and choose **Guided demo**. Select **Repair** to see Lean catch a misspelled reference. Once the corrected proof is **Verified twice**, choose **Apply repair** and **Export .lean**.
+
+[Watch the workspace demo](docs/demo/proofswarm-demo.webm) · [Example proof](docs/demo/rectangle_area.lean) · [Workspace guide](docs/proof-workspace.md) · [Stable workspace release v1.5.0](https://github.com/MasonEAX1337/ProofSwarm/releases/tag/v1.5.0)
+
+<details>
+<summary>Campaign rehearsal and optional live research</summary>
+
+Run a rehearsal on controls without calling a model. Open [Campaign](http://127.0.0.1:3000/#campaign) in the running dashboard to inspect the proposed work.
+
+```sh
 npm run doctor
 npm run campaign -- preview --preset first
 npm run campaign -- rehearse --preset first
-npm run dev
 ```
 
-Open [Campaign](http://127.0.0.1:3000/#campaign) to inspect the proposed work. Rehearsals exercise the machinery on controls. A fresh clone has no private journals, so it cannot reconstruct the historical pilot. On the original checkout, `npm run scaling -- status` reads the live ledger without starting a writer.
+Live research uses the [Codex CLI](https://developers.openai.com/codex/cli/) signed in with ChatGPT. Check the account with `codex login status`. There is no paid API fallback. Review the [research policy](AGENTS.md#autonomous-research-authority) before dispatch. Keep credentials and private journals local.
 
-## First verified export
+</details>
 
-For a hands-on introduction, open the [Proof workspace](http://127.0.0.1:3000/#workspace) and select **Guided demo**. Choose **Repair** to see why Lean rejected `Nat.mul_com`. Inspect the change to `Nat.mul_comm`, wait for **Verified twice**, then choose **Apply repair** and **Export .lean**.
+## Research history
 
-[Watch the guided demo](docs/demo/proofswarm-demo.webm) · [Download the example](docs/demo/rectangle_area.lean) · [Workspace guide](docs/proof-workspace.md)
+The evaluated v3 solver is [frozen at e974b934](https://github.com/MasonEAX1337/ProofSwarm/tree/e974b934cca1581b898e0d109d2bd494609d9391). Earlier studies used different designs and problem sets. Their results are separate from the six-theorem comparison above.
 
-![Lean reports an unknown reference and ProofSwarm shows the checked replacement](docs/demo/workspace.png)
+| Research question | Evidence and protocols |
+| --- | --- |
+| How did earlier teams perform? | [15-problem comparison](docs/final-panel-results.md) · [Research history](docs/research-history.md) |
+| Can an AI director recover a stalled proof? | [Erdős 395](docs/director.md#first-recovery-outcome) · [MathOverflow 486451](docs/director.md#recovery-continuation-results) · [Autonomous tool development](docs/tool-match.md) |
+| When does more compute help? | [Sustained search](docs/capability.md) · [Three budgets](docs/scaling.md) · [Finite-path challenge](docs/trajectory-challenge.md) · [Predictive screening](docs/predictive-search.md) |
+| Can agents reuse verified mathematics? | [Checked handoff](docs/checked-handoff.md) · [Three strategies](docs/comparison.md) · [Left to Solve](docs/left-to-solve-ladder.md) · [Selective cooperation](docs/selective.md) |
+| When should a writer request help? | [Solo-first search](docs/solo-first.md) · [Specialist handoff](docs/specialist.md) · [Hindman recovery](docs/hindman.md) · [Lemma selection](docs/gap-selection.md) |
+| How can the system abandon a bad idea? | [Counterexamples](docs/counterexamples.md) · [Structural alternatives](docs/pivot.md) · [Symbolic investigation](docs/director.md#symbolic-investigation) |
 
-Run `npm run demo:check` to check the bundled proof or pass the downloaded file with `npm run demo:check -- "$HOME/Downloads/rectangle_area.lean"`.
-
-## Optional Codex execution
-
-Live research uses a [Codex CLI](https://developers.openai.com/codex/cli/) signed in with ChatGPT. Check the account type with `codex login status`. When you delegate a research objective, the [autonomous research policy](AGENTS.md#autonomous-research-authority) lets the agent choose and record bounded experiments, run them and audit the results without repeated approval prompts. Your scope, spending limits and stop instructions take precedence. There is no paid API fallback. Keep the dashboard on loopback and review exports before sharing. Generated proofs, credentials, research journals and private results stay local.
-
-## Explore the research
-
-| Area | Protocol | Implementation |
-| --- | --- | --- |
-| Autonomous selection and coordinated proof attempts | [Campaign roadmap](docs/autonomous-research-roadmap.md) | [Controller](server/campaign/controller.ts) · [Ledger](server/forecast/ledger.ts) |
-| Sustained search and budget comparisons | [Capability](docs/capability.md) · [Scaling](docs/scaling.md) | [Search loop](server/campaign/capability.ts) · [Parallel runs](server/campaign/scaling.ts) |
-| Autonomous decomposition and matched search | [Three strategies](docs/comparison.md) | [Split detection](server/campaign/decomposition.ts) · [Comparison](server/campaign/comparison.ts) · [Replay](benchmarks/campaign/comparison-replay.ts) |
-| Recovery from a stalled approach | [Structural alternatives](docs/pivot.md) | [Decision rule](server/campaign/pivot.ts) · [Lean controls](benchmarks/campaign/pivot.ts) |
-| Checked dependencies and transfer | [Cooperation test](docs/checked-handoff.md) | [Handoff](server/campaign/handoff.ts) · [Transfer](server/campaign/transfer.ts) · [Lemmas](server/lemmas.ts) |
-| Screening, repair and allocation | [Predictive search](docs/predictive-search.md) · [Earlier experiments](docs/research-history.md) | [Scheduler](server/search.ts) · [Repair](server/workspace/check.ts) |
-| Reproduction | [Evidence and limitations](docs/research.md) · [Review](docs/replication.md) | [Isolated workers](server/mathlib.ts) · [Benchmark checks](benchmarks/minif2f/verify.ts) |
-
-[Research commits](https://github.com/MasonEAX1337/ProofSwarm/commits/codex/autonomous-research/) · [Research CI](https://github.com/MasonEAX1337/ProofSwarm/actions?query=branch%3Acodex%2Fautonomous-research) · [Earlier controlled-search branch](https://github.com/MasonEAX1337/ProofSwarm/tree/research/controlled-search)
+[Research roadmap](docs/autonomous-research-roadmap.md) · [Contributor guide](AGENTS.md) · [Commit history](https://github.com/MasonEAX1337/ProofSwarm/commits/main/) · [GitHub checks](https://github.com/MasonEAX1337/ProofSwarm/actions?query=branch%3Amain)

@@ -1,6 +1,6 @@
 # Reproduce the bounded Erdős 1142 proof
 
-[Interactive demonstration](https://proofswarm-erdos-1142.mab8249.chatgpt.site/) · [Working paper](ProofSwarm.pdf) · [Annotated Lean](Erdos1142.lean) · [All 18 assignments](panel.csv) · [Replay checks](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/bounded-1142.yml?query=branch%3Acodex%2Fautonomous-research)
+[Interactive demonstration](https://proofswarm-erdos-1142.mab8249.chatgpt.site/) · [Working paper](ProofSwarm.pdf) · [Annotated Lean](Erdos1142.lean) · [All 18 assignments](panel.csv) · [Replay checks](https://github.com/MasonEAX1337/ProofSwarm/actions/workflows/bounded-1142.yml?query=branch%3Amain)
 
 Four persistent writers produced a proof that required components from two distinct sessions. On this statement the solo writer and the four independent writers reached their next-round reservation limits without finishing. ProofSwarm completed seven rounds, using 28 calls and 794,085 reported tokens in 49 minutes. **This is one matched observation.** The swarm used 37% more tokens than solo across the full panel and solved one extra theorem.
 
@@ -13,7 +13,7 @@ For integers 2 < n ≤ 2⁴⁴, every difference n − 2ᵏ with positive intege
 Use Node 24.6 or later. Run from the repository root. This first check needs no packages, Docker, secrets or previous research runs.
 
 ```sh
-git clone --branch codex/autonomous-research https://github.com/MasonEAX1337/ProofSwarm.git
+git clone https://github.com/MasonEAX1337/ProofSwarm.git
 cd ProofSwarm
 node --test research/erdos1142/evidence.test.mjs
 node research/erdos1142/evidence.mjs
